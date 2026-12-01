@@ -1,0 +1,37 @@
+# How changes land in Roomlock
+
+Roomlock uses **trunk-based development**: one long-lived branch (`main`) and short-lived feature branches. Environments are selected by the deploy pipeline, not by branches.
+
+## Branches
+
+| Prefix | Use |
+| --- | --- |
+| `feat/` | New behaviour, e.g. `feat/search-api` |
+| `fix/` | Bug fixes |
+| `chore/` | Tooling, CI, dependencies |
+| `docs/` | Documentation only |
+
+Keep branches small and short-lived (ideally merged within a day or two).
+
+## Pull requests
+
+1. Branch from the latest `main`.
+2. Open a PR and fill in the template.
+3. CI must pass: Go lint, migration up/down check, tests, web lint and build, Docker builds.
+4. Squash merge. The PR title becomes the commit on `main`, so write it as a [conventional commit](https://www.conventionalcommits.org/), e.g. `feat(search): filter hotels by price`.
+
+`main` is protected: no direct pushes, and the CI checks are required.
+
+## Environments
+
+| Environment | Deployed when |
+| --- | --- |
+| Local | `make up` |
+| Staging | Every merge to `main` (automatic) |
+| Production | A release tag `vX.Y.Z` is pushed, after manual approval |
+
+Deployments are added in weeks 9–10 of the roadmap. Until then, staging and production are planned, not live.
+
+## Why not `dev` / `staging` / `prod` branches?
+
+Long-lived environment branches drift apart, hide integration problems until a big merge, and make it unclear which commit is running where. With trunk-based development every commit on `main` is releasable, and promoting a build is a pipeline step rather than a merge. See [ADR 0002](docs/adr/0002-trunk-based-development.md).
