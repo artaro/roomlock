@@ -45,8 +45,14 @@ jobs:
           migrate -path migrations -database "$DB" up
           migrate -path migrations -database "$DB" down -all
           migrate -path migrations -database "$DB" up
-      - name: Test
+      - name: Test (unit + Postgres integration)
+        env:
+          TEST_DATABASE_URL: postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable
         run: go test -race -count=1 ./...
+      - name: Seed runs cleanly
+        env:
+          DATABASE_URL: postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable
+        run: go run ./cmd/seed -hotels-per-city 5 -days 10 -reset
       - name: Build
         run: go build ./...
 

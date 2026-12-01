@@ -1,0 +1,51 @@
+package hotel
+
+import (
+	"testing"
+	"time"
+)
+
+var today = time.Date(2027, 1, 10, 15, 0, 0, 0, time.UTC)
+
+func TestParseSearchParams(t *testing.T) {
+	tests := []struct {
+		name      string
+		city      string
+		in, out   string
+		guests    int
+		wantField string // empty means valid
+	}{
+		{"valid", "Bangkok", "2027-01-10", "2027-01-12", 2, ""},
+		{"city required", "  ", "2027-01-10", "2027-01-12", 2, "city"},
+		{"bad check-in", "Bangkok", "10/01/2027", "2027-01-12", 2, "checkIn"},
+		{"bad check-out", "Bangkok", "2027-01-10", "soon", 2, "checkOut"},
+		{"check-in in the past", "Bangkok", "2027-01-09", "2027-01-12", 2, "checkIn"},
+		{"zero nights", "Bangkok", "2027-01-12", "2027-01-12", 2, "checkOut"},
+		{"check-out before check-in", "Bangkok", "2027-01-12", "2027-01-11", 2, "checkOut"},
+		{"31 nights is too long", "Bangkok", "2027-01-10", "2027-02-10", 2, "checkOut"},
+		{"30 nights is fine", "Bangkok", "2027-01-10", "2027-02-09", 2, ""},
+		{"zero guests", "Bangkok", "2027-01-10", "2027-01-12", 0, "guests"},
+		{"too many guests", "Bangkok", "2027-01-10", "2027-01-12", 11, "guests"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := ParseSearchParams(tc.city, tc.in, tc.out, tc.guests, today)
+			if tc.wantField == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if p.Nights() < 1 {
+					t.Fatalf("Nights() = %d, want >= 1", p.Nights())
+				}
+				return
+			}
+			v, ok := err.(*ValidationError)
+			if !ok {
+				t.Fatalf("err = %v, want *ValidationError", err)
+			}
+			if v.Field != tc.wantField {
+				t.Fatalf("field = %q, want %q", v.Field, tc.wantField)
+			}
+		})
+	}
+}

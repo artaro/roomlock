@@ -31,7 +31,7 @@ func TestHealthEndpoints(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewRouter(logger, fakePinger{err: tc.dbErr})
+			h := NewRouter(Deps{Logger: logger, DB: fakePinger{err: tc.dbErr}})
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
 			if rec.Code != tc.status {
