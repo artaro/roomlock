@@ -3,17 +3,16 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"net/http"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/db"
 	"github.com/artaro/roomlock/api/internal/httpapi"
+	"github.com/artaro/roomlock/api/internal/server"
 )
 
 func main() {
@@ -39,29 +38,9 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewRouter(logger, pool),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		logger.Info("api listening", "port", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
-
-	select {
-	case err := <-errCh:
+	ln, err := net.Listen("tcp", ":"+cfg.Port)
+	if err != nil {
 		return err
-	case <-ctx.Done():
-		logger.Info("shutting down")
 	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return server.Serve(ctx, ln, httpapi.NewRouter(logger, pool), cfg.ShutdownTimeout, logger)
 }
