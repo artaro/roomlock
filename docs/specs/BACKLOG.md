@@ -1,14 +1,14 @@
 # Backlog
 
-The ordered list of specs from an empty repo to the finished Roomlock. Specs are written and approved **one at a time, in this order**. While one spec is being implemented, the next one may be drafted.
+The ordered list of specs from an empty repo to the finished Roomlock. This is the only roadmap; other docs link here. Specs are written and approved **one at a time, in this order**. While one spec is being implemented, the next one may be drafted.
 
-Each milestone ends with something demoable.
+Each milestone ends with something demoable. Statuses use the lifecycle in [README.md](README.md#lifecycle).
 
 | # | Spec | Delivers | Main concepts learned | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M1** | **Searchable catalog** | | | | |
-| 001 | Foundation | Repo layout, Go API skeleton, Postgres migrations, Docker Compose, CI, PR workflow | Monorepo, 12-factor config, migrations, CI gates, trunk-based development | none | Done (retroactive spec) |
-| 002 | Hotel search v1 | `GET /hotels` by city, dates and guests, with availability; seed data | Per-night inventory model, SQL CTEs and aggregates, layered architecture, unit vs integration tests | 001 | Implemented in PR #6, needs retroactive spec |
+| 001 | Foundation | Repo layout, Go API skeleton, Postgres migrations, Docker Compose, CI, PR workflow | Monorepo, 12-factor config, migrations, CI gates, trunk-based development | none | Not started (retroactive: code already on `main`, spec to be written) |
+| 002 | Hotel search v1 | `GET /hotels` by city, dates and guests, with availability; seed data | Per-night inventory model, SQL CTEs and aggregates, layered architecture, unit vs integration tests | 001 | Not started (retroactive: code waits in PR #6, which merges after this spec is approved) |
 | 003 | Search refinements | Price and star filters, sorting, cursor pagination | Optional SQL filters, safe dynamic ordering, keyset pagination vs OFFSET | 002 | Not started |
 | 004 | Hotel detail and availability | `GET /hotels/{id}` with rooms left and price per room type | Resource design, 404 vs 400, reusing validation | 002 | Not started |
 | **M2** | **First live demo** | | | | |
@@ -17,7 +17,7 @@ Each milestone ends with something demoable.
 | 007 | Staging deployment | One VPS with k3s, container registry, auto-deploy of `main` to a public staging URL with HTTPS | Containers, Kubernetes basics, Ingress and TLS, continuous deployment, secrets | 006 | Not started |
 | **M3** | **Booking core** | | | | |
 | 008 | Accounts and auth | Sign up, log in, sessions, guest and admin roles | Password hashing (argon2id), JWT vs sessions, middleware, authorization | 001 | Not started |
-| 009 | Room holds: no double booking | Hold a room for 10 minutes with zero oversells under heavy concurrency; idempotent requests; hold expiry | Transactions, row locks (`SELECT … FOR UPDATE`), isolation levels, idempotency keys, background jobs | 004, 008 | Not started |
+| 009 | Room holds: no double booking | Hold a room for 10 minutes with zero oversells under a concurrency test whose load the spec fixes; idempotent requests; hold expiry | Transactions, row locks (`SELECT … FOR UPDATE`), isolation levels, idempotency keys, background jobs | 004, 008 | Not started |
 | 010 | Payment, confirmation and cancellation | Fake payment provider, confirm or release holds, cancel bookings, "My trips" | State machines, failure handling and timeouts, compensating actions | 009 | Not started |
 | 011 | Checkout and account pages | Sign-in, checkout with hold timer, confirmation, My trips UI | Form state, optimistic UI vs server truth, auth in Next.js | 006, 010 | Not started |
 | **M4** | **Reliability and scale** | | | | |
@@ -29,7 +29,7 @@ Each milestone ends with something demoable.
 | 016 | Experiments in the product | Admin screens to create and stop experiments, a results dashboard, and one live experiment on price display | Feature flags, admin authorization, presenting statistics honestly | 011, 015 | Not started |
 | **M6** | **Production and proof** | | | | |
 | 017 | Production release | Production environment promoted by release tags with approval, backups, rate limiting, security headers, runbook | Release management, backup and restore, rate limiting, OWASP basics | 007, 014 | Not started |
-| 018 | Load testing and performance | k6 scenarios for search and booking rush, measured p50/p95, bottlenecks fixed | Load testing, latency percentiles, indexes and `EXPLAIN ANALYZE`, profiling Go | 013, 017 | Not started |
+| 018 | Load testing and performance | k6 scenarios for search and booking rush, measured p50/p95 against targets set in the spec, bottlenecks fixed until targets are met | Load testing, latency percentiles, indexes and `EXPLAIN ANALYZE`, profiling Go | 013, 017 | Not started |
 | 019 | Case study and handoff | README case study with architecture, decisions and measured results, demo video, interview cheat sheet | Technical writing, telling the story of a system | all | Not started |
 
 ## How the old GitHub issues map here

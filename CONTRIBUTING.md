@@ -35,7 +35,7 @@ Keep branches small and short-lived (ideally merged within a day or two).
 | Staging | Every merge to `main` (automatic) |
 | Production | A release tag `vX.Y.Z` is pushed, after manual approval |
 
-Deployments are added in weeks 9–10 of the roadmap. Until then, staging and production are planned, not live.
+Staging is added by spec 007 and production by spec 017 (see the [backlog](docs/specs/BACKLOG.md)). Until then, both are planned, not live.
 
 ## Why not `dev` / `staging` / `prod` branches?
 

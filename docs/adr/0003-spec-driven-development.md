@@ -1,6 +1,6 @@
 # 0003: Spec-driven development
 
-Date: 2026-12-04 · Status: proposed
+Date: 2026-12-04 · Status: accepted
 
 ## Context
 
@@ -13,6 +13,7 @@ Roomlock has to reach a finished, production-style version while the owner spend
 - Implementation PRs reference the spec and the requirement IDs they cover. Tests carry requirement IDs in their names.
 - Specs are updated when reality differs, and get an "Outcome" section with measured results when done.
 - Work follows the ordered backlog in `docs/specs/BACKLOG.md`.
+- Work started before this ADR is covered by retroactive specs: 001 (Foundation, already on `main`) and 002 (Hotel search v1, open in PR #6). PR #6 merges only after spec 002 is approved. No other exemptions.
 
 ## Consequences
 

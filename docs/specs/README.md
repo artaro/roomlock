@@ -12,26 +12,30 @@ The ordered list of specs is in [BACKLOG.md](BACKLOG.md). New specs start from [
 ## Lifecycle
 
 ```
-Draft ──► In review ──► Approved ──► Implementing ──► Done
+Not started ──► Draft ──► In review ──► Approved ──► Implementing ──► Done
             (spec PR)     (merged)     (impl PRs)      (outcomes recorded)
 ```
 
 | Status | What it means | Who moves it |
 | --- | --- | --- |
+| Not started | Listed in the backlog, no spec file yet | Author |
 | Draft | Being written on a `spec/NNN-slug` branch | Author |
 | In review | A PR containing only the spec is open | Author |
-| Approved | Reviewer approved and the spec PR is merged | Reviewer (Art) |
+| Approved | Reviewer approved and the spec PR is merged. No open question that affects a requirement may remain | Reviewer (Art) |
 | Implementing | One or more `feat/` PRs reference the spec | Author |
 | Done | All requirements pass, and the "Outcome" section is filled in with real numbers and lessons | Author, then reviewer confirms |
 
 ## Rules
 
-1. **No code without an approved spec.** An implementation PR must link an Approved spec. Small fixes, dependency bumps and docs are exempt.
+1. **No code without an approved spec.** An implementation PR must link an Approved spec. Exempt: dependency bumps, docs, tooling, and small fixes. A small fix restores behaviour an existing spec already describes; a change that adds or alters behaviour needs a spec, or a spec change (rule 5).
 2. **One spec, one reviewable idea.** A spec should be implementable in about 1 to 5 PRs. If it is bigger, split it.
-3. **Requirements have IDs** (`R1`, `R2`, …) and each one is testable. Tests name the requirement they cover, for example `TestHold_R3_NoOversellUnderConcurrency`.
+3. **Requirements have IDs** (`R1`, `R2`, …) and each one is testable. Tests name the requirement they cover: `TestHold_R3_NoOversellUnderConcurrency` in Go, `test('R3: …')` in Playwright, a `req:R3` tag on k6 scenarios.
 4. **Implementation PRs say which requirements they cover** ("Implements 006 R1–R4").
 5. **Changing an approved spec** goes through a small PR that edits the spec and adds a line to its Changelog. The spec always matches what was built.
-6. **Done means proven.** Each acceptance criterion maps to a test or a measured result written into the spec.
+6. **Done means proven.** Each requirement maps to a test or a measured result written into the spec.
+7. **API contract first.** Every spec that adds or changes an HTTP endpoint includes the OpenAPI change, starting with 002. The web client is generated from it (spec 006).
+8. **Numbers, not adjectives.** Non-functional requirements state a target and the conditions it is measured under. "Fast" or "heavy load" is not a requirement; "p95 under 200 ms at 100 requests/s" is.
+9. **No open questions at approval.** A question that changes a requirement must be answered, and the requirement updated, before the spec PR is merged. Questions that don't affect requirements may stay in section 10.
 
 ## How to read a spec for learning
 
