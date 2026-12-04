@@ -1,0 +1,98 @@
+# NNN: Title
+
+| | |
+| --- | --- |
+| Status | Draft |
+| Depends on | NNN, NNN |
+| Implementation PRs | (filled in later) |
+
+## 1. Summary
+
+Two or three sentences: what this delivers, for whom.
+
+## 2. Why
+
+The problem in plain words. What breaks, or what can't be done, without this?
+
+## 3. Concepts
+
+The ideas a reader needs before the design makes sense. Explain each from scratch in a short paragraph, as if to a frontend engineer new to backend work, and link one good resource for each.
+
+## 4. Scope
+
+**In scope**
+
+-
+
+**Out of scope** (and which spec covers it, if any)
+
+-
+
+## 5. Requirements
+
+Each requirement is testable and has an ID. Use the form "WHEN <situation>, THE system SHALL <behaviour>".
+
+| ID | Requirement |
+| --- | --- |
+| R1 | WHEN …, THE system SHALL … |
+
+Non-functional requirements (performance, security, limits) get IDs too, and must state a number and the conditions it is measured under, e.g. "WHEN 500 clients try to hold the last room at once, THE system SHALL confirm exactly 1 hold".
+
+### Edge cases and failure modes
+
+What happens at the boundaries and when things go wrong: empty results, invalid input, timeouts, retries, concurrent requests, a dependency being down. Each case either has a requirement ID above or is listed as out of scope.
+
+-
+
+### Assumptions
+
+What this spec takes as given without proving it (data volumes, traffic, behaviour of other specs). If an assumption turns out false, the spec is revisited.
+
+-
+
+## 6. Design
+
+How it works: API contract (for any HTTP endpoint, the change to the OpenAPI document, which is the source of truth for the typed web client), data model and migrations, sequence of steps, and diagrams where they help. Include the actual SQL or interfaces for the hard parts.
+
+## 7. Alternatives and trade-offs
+
+| Option | Pros | Cons | Decision |
+| --- | --- | --- | --- |
+| | | | |
+
+## 8. Test plan
+
+| Requirement | How it is proven | Test name or measurement |
+| --- | --- | --- |
+| R1 | Unit / integration / e2e / load test | |
+
+Naming: Go tests `TestThing_R1_Behaviour`, Playwright tests `test('R1: behaviour')`, k6 scenarios tagged `req:R1` with the measured result written into section 11.
+
+## 9. Tasks
+
+The implementation broken into PR-sized steps. Each task lists the requirement IDs it covers, and every requirement appears in at least one task.
+
+- [ ] PR 1: … (R1, R2)
+- [ ] PR 2: … (R3)
+
+## 10. Risks and open questions
+
+Mark any question that affects a requirement with **[BLOCKING]**. The spec cannot be approved while one remains.
+
+-
+
+## 11. Outcome (filled in when Done)
+
+What shipped, measured results, what surprised us, and what we would do differently.
+
+## 12. Interview notes
+
+How to explain this feature and its hardest decision in about two minutes.
+
+## 13. Further reading
+
+-
+
+## Changelog
+
+- YYYY-MM-DD: Draft created.
