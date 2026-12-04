@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Draft (retroactive: the code is already on `main`) |
+| Status | Approved (retroactive: the code is already on `main`) |
 | Depends on | none |
 | Implementation PRs | Already merged: `bc1475c` (skeleton), #1 (PR workflow). Follow-up: see section 9 |
 
@@ -172,3 +172,4 @@ Measured so far: CI takes about 2 minutes per run. A local migration up, down an
 ## Changelog
 
 - 2026-12-04: Retroactive draft created from the code on `main`. Six proof gaps found and listed in section 8.
+- 2026-12-04: Approved (PR #8).
