@@ -17,3 +17,7 @@ next-env.d.ts
 .DS_Store
 .idea/
 .vscode/
+
+# Claude Code harness local state
+.claude/memory/
+.claude/state/
