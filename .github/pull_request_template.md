@@ -1,3 +1,7 @@
+## Spec
+
+<!-- Implementation PRs: link the approved spec and the requirement IDs covered, e.g. "docs/specs/009 — R1–R4". Spec PRs: write "This PR is the spec". Exempt: small fixes, dependency bumps, docs. -->
+
 ## What
 
 <!-- One or two sentences on what this PR changes. -->

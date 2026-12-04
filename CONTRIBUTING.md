@@ -2,6 +2,10 @@
 
 Roomlock uses **trunk-based development**: one long-lived branch (`main`) and short-lived feature branches. Environments are selected by the deploy pipeline, not by branches.
 
+## Specs first
+
+Every feature starts as a spec in [`docs/specs/`](docs/specs/README.md), approved by merging a spec-only PR on a `spec/NNN-slug` branch. Implementation PRs must link an approved spec. See [ADR 0003](docs/adr/0003-spec-driven-development.md).
+
 ## Branches
 
 | Prefix | Use |
@@ -10,6 +14,7 @@ Roomlock uses **trunk-based development**: one long-lived branch (`main`) and sh
 | `fix/` | Bug fixes |
 | `chore/` | Tooling, CI, dependencies |
 | `docs/` | Documentation only |
+| `spec/` | A new or changed spec, with no code |
 
 Keep branches small and short-lived (ideally merged within a day or two).
 
