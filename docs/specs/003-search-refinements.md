@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 002 |
-| Implementation PRs | [#15](https://github.com/artaro/roomlock/pull/15) (filters and sort), pagination to follow |
+| Implementation PRs | [#15](https://github.com/artaro/roomlock/pull/15) (filters and sort), [#16](https://github.com/artaro/roomlock/pull/16) (pagination) |
 
 ## 1. Summary
 
@@ -73,7 +73,7 @@ All requirements apply to `GET /hotels`, on top of every requirement in spec 002
 | R9 | WHEN a request repeats the same search with `cursor` set to the previous response's `nextCursor`, THE system SHALL return the hotels that come next in the R5 order. Following `nextCursor` until it is `null` SHALL return every matching hotel exactly once, in order, as long as the data does not change between requests. |
 | R10 | WHEN a `cursor` is sent with a search that differs from the one that produced it (any of `city`, `checkIn`, `checkOut`, `guests`, `minPrice`, `maxPrice`, `stars`, `minRating` or `sort`), THE system SHALL return 400 on field `cursor`. `limit` may differ between pages. |
 | R11 | WHEN `cursor` is not a cursor this API produced, THE system SHALL return 400 on field `cursor` and SHALL NOT query the database. Not produced by this API means any of these: longer than 256 characters; bad base64url; bad JSON; a version other than 1; a missing field; `k` not a finite decimal matching `^-?[0-9]{1,12}(\.[0-9]{1,2})?$` (so `NaN`, `Infinity` and `abc` are rejected); `id` less than 1. |
-| R12 | WHEN a new parameter is invalid, THE system SHALL return 400 in the 002 R10 format and SHALL NOT query the database. Invalid means any of these: `minPrice` or `maxPrice` not a non-negative decimal with at most 2 decimal places and at most 10 digits before the point; `minPrice` greater than `maxPrice`; `stars` with an entry that is not an integer from 1 to 5, or more than 5 entries; `minRating` not a decimal from 0 to 10 with at most 1 decimal place; `stars` sent more than once (`stars=4&stars=5`) or with spaces (`4, 5`); `sort` not one of `rating`, `price_asc` or `price_desc`; `limit` not an integer from 1 to 50. |
+| R12 | WHEN a new parameter is invalid, THE system SHALL return 400 in the 002 R10 format and SHALL NOT query the database. Invalid means any of these: `minPrice` or `maxPrice` not a non-negative decimal with at most 2 decimal places and at most 10 digits before the point; `minPrice` greater than `maxPrice`; `stars` with an entry that is not an integer from 1 to 5, or more than 5 entries; `minRating` not a decimal from 0 to 10 with at most 1 decimal place; any parameter sent more than once (`stars=4&stars=5`, `limit=10&limit=60`); `stars` with spaces (`4, 5`); `sort` not one of `rating`, `price_asc` or `price_desc`; `limit` not an integer from 1 to 50. |
 | R13 | WHEN an optional parameter is present but empty (`stars=`), THE system SHALL treat it as omitted. |
 | R14 | THE changes SHALL be described in `api/openapi.yaml`, with `info.version` set to `0.3.0`, and the Redocly lint from 002 R12 SHALL pass. |
 | R15 | WHEN a request uses only the parameters of spec 002, THE system SHALL return the same `data` as 002 did. `meta` gains `nextCursor`; nothing else changes. |
@@ -132,10 +132,17 @@ type SearchParams struct {
 
 // Cursor is the position after the last row of the previous page.
 type Cursor struct {
-    V      int    `json:"v"`  // format version, 1
-    Key    string `json:"k"`  // sort_key of the last row, as exact decimal text
-    ID     int64  `json:"id"` // id of the last row
-    Search string `json:"f"`  // fingerprint of the search (R10)
+    Key string // sort_key of the last row, as exact decimal text
+    ID  int64  // id of the last row
+}
+
+// cursorJSON is what the opaque string decodes to. Pointer fields, so a
+// missing field is detected (R11) instead of silently becoming 0 or "".
+type cursorJSON struct {
+    V      *int    `json:"v"`  // format version, 1
+    Key    *string `json:"k"`
+    ID     *int64  `json:"id"`
+    Search *string `json:"f"`  // fingerprint of the search (R10)
 }
 ```
 
@@ -272,9 +279,9 @@ paths:
 
 ## 9. Tasks
 
-- [ ] PR 1: Filters and sorting. `RawQuery`, validation of the new parameters, the extended query, OpenAPI parameters for filters and sort (R1–R6, R12, R13, R14, R15)
-- [ ] PR 2: Pagination. `limit`, `Cursor` encode and decode with fingerprint, `limit + 1` and `nextCursor`, keyset condition, OpenAPI `limit`, `cursor` and `meta.nextCursor` (R7–R11, R12, R14)
-- [ ] After PR 2: measure and record R16 in section 11 (R16)
+- [x] PR 1: Filters and sorting. `RawQuery`, validation of the new parameters, the extended query, OpenAPI parameters for filters and sort (R1–R6, R12, R13, R14, R15)
+- [x] PR 2: Pagination. `limit`, `Cursor` encode and decode with fingerprint, `limit + 1` and `nextCursor`, keyset condition, OpenAPI `limit`, `cursor` and `meta.nextCursor` (R7–R11, R12, R14)
+- [x] After PR 2: measure and record R16 in section 11 (R16)
 
 ## 10. Risks and open questions
 
@@ -286,6 +293,30 @@ paths:
 No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
+
+**Shipped** in [#15](https://github.com/artaro/roomlock/pull/15) (filters and sort) and [#16](https://github.com/artaro/roomlock/pull/16) (pagination). Every requirement from R1 to R15 has a test named after it (section 8). Two of them were mutation-checked: deliberately breaking the code made the test fail.
+
+- Making the sort key compare as text (the trap in section 6) fails `TestSearch_R5_SortOrders`.
+- Dropping `id` from the keyset condition fails `TestSearch_R9_WalkingPagesReturnsEachHotelOnce`. That test walks every page for all 3 sorts and page sizes 1, 2, 7 and 50 over hotels with tied ratings and prices.
+
+**Measured (R16)** on 2026-12-05 in a dev container with Postgres 16.1 and the default seed (500 hotels, 135,810 inventory rows), using exactly the R16 search. It matched 37 hotels: 20 on page 1 and 17 on page 2, with no overlap and `nextCursor: null` on page 2. Timings are over 100 sequential requests each:
+
+| | p50 | p95 | max |
+| --- | --- | --- | --- |
+| Page 1 | 12.0 ms | 15.1 ms | 19.8 ms |
+| Page 2 (via `nextCursor`) | 12.2 ms | 17.2 ms | 34.1 ms |
+
+Target p95 < 100 ms: **met**. Page 2 costs the same as page 1, which is the point of keyset pagination. As with 002, this is single-client latency; concurrency is spec 018.
+
+**What surprised us**
+
+- The text-alias ordering trap was found while prototyping, before any code existed. Writing it into the spec meant the test for it existed from the first PR.
+- The independent reviews caught real problems that reading the spec didn't. The spec review found that a hand-edited cursor (`"k":"abc"`) would have reached Postgres and caused a 500. The code review found that `stars=4&stars=5` would silently be read as `4`.
+- The fingerprint had to be built after defaults and normalization. Otherwise `sort` omitted and `sort=rating` would have been "different searches", and a client following the API's own cursor could have been rejected.
+
+**What we would do differently**
+
+- Prototype the SQL before writing the requirements, every time. That habit is what found the ordering trap.
 
 ## 12. Interview notes
 
@@ -306,3 +337,5 @@ No [BLOCKING] questions.
 - 2026-12-05: Independent review ([comment](https://github.com/artaro/roomlock/pull/13#issuecomment-7435603694)). R11 now validates the cursor's position value and length, so a hand-edited cursor can't cause a 500; the "moving rows" risk corrected (normal bookings move `fromPrice`, not only price edits); R16 states exact parameters; fingerprint is a JSON array after defaults, with `minRating` normalized; `minRating` is a pattern-checked string in OpenAPI; empty `stars` is `nil`; `cursor` has `maxLength: 256`.
 - 2026-12-05: Approved (merged in #13). Status set to Implementing.
 - 2026-12-05: From the independent review of #15: R12 now names the repeated `stars` key and spaces in the list as invalid, so neither is silently misread.
+- 2026-12-05: Done. Pagination shipped in #16; Outcome recorded with R16 measured.
+- 2026-12-05: From the independent review of #16: R12 now rejects any repeated parameter, not only `stars`; the section 6 sketch shows the `Cursor` / `cursorJSON` split as built; `Page` refuses to emit a cursor the API would reject.

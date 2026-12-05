@@ -145,6 +145,9 @@ func TestSearchHotels_R12_BadRequest(t *testing.T) {
 		"maxPrice":  "&minPrice=500&maxPrice=100",
 		"stars":     "&stars=4,,5",
 		"stars ":    "&stars=4&stars=5", // repeated key: 400, not silently "4"
+		"limit":     "&limit=51",
+		"limit ":    "&limit=10&limit=60",
+		"cursor":    "&cursor=a&cursor=b",
 		"minRating": "&minRating=11",
 		"sort":      "&sort=name%3BDROP%20TABLE%20hotels",
 	}
@@ -181,5 +184,66 @@ func TestSearchHotels_R1_PassesFiltersAndSort(t *testing.T) {
 	}
 	if *p.MinPrice != "1000.00" || *p.MaxPrice != "5000.00" || len(p.Stars) != 2 || *p.MinRating != "8.0" || p.Sort != hotel.SortPriceAsc {
 		t.Fatalf("searcher got %+v", p)
+	}
+}
+
+// Spec 003 R11: a malformed cursor is a 400 and the database is never queried.
+func TestSearchHotels_R11_BadCursorNeverQueries(t *testing.T) {
+	for name, c := range map[string]string{
+		"garbage": "not-a-cursor",
+		"key abc": "eyJ2IjoxLCJrIjoiYWJjIiwiaWQiOjUsImYiOiJhYmMifQ", // {"v":1,"k":"abc","id":5,"f":"abc"}
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &fakeSearcher{}
+			rec := httptest.NewRecorder()
+			newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+				"/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&cursor="+c, nil))
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"cursor"`) {
+				t.Fatalf("status = %d, body = %s, want 400 on cursor", rec.Code, rec.Body)
+			}
+			if s.got != nil {
+				t.Fatal("searcher should not be called for a bad cursor")
+			}
+		})
+	}
+}
+
+// Spec 003 R15 and R8: meta gains nextCursor, null on the last page and a
+// string when the searcher returned the extra row.
+func TestSearchHotels_R15_MetaHasNextCursor(t *testing.T) {
+	url := "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&limit=2"
+
+	rec := httptest.NewRecorder()
+	newTestRouter(&fakeSearcher{results: []hotel.Result{{ID: 1}, {ID: 2}}}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	if !strings.Contains(rec.Body.String(), `"nextCursor":null`) || !strings.Contains(rec.Body.String(), `"count":2`) {
+		t.Fatalf("last page body = %s, want count 2 and nextCursor null", rec.Body)
+	}
+
+	rec = httptest.NewRecorder()
+	rows := []hotel.Result{{ID: 1, SortKey: "-9.0"}, {ID: 2, SortKey: "-8.5"}, {ID: 3, SortKey: "-8.0"}}
+	newTestRouter(&fakeSearcher{results: rows}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	var body struct {
+		Data []hotel.Result `json:"data"`
+		Meta struct {
+			Count      int     `json:"count"`
+			NextCursor *string `json:"nextCursor"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Data) != 2 || body.Meta.Count != 2 || body.Meta.NextCursor == nil || *body.Meta.NextCursor == "" {
+		t.Fatalf("body = %s, want 2 rows (extra trimmed) and a nextCursor", rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "-8.5") {
+		t.Fatalf("body = %s, the sort key must not be sent", rec.Body)
+	}
+
+	// The cursor it handed out must be accepted when sent back, and point after row 2.
+	s := &fakeSearcher{}
+	rec = httptest.NewRecorder()
+	newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url+"&cursor="+*body.Meta.NextCursor, nil))
+	if rec.Code != http.StatusOK || s.got == nil || s.got.After == nil || s.got.After.ID != 2 || s.got.After.Key != "-8.5" {
+		t.Fatalf("status = %d, body = %s, after = %+v; want the cursor accepted, after row 2", rec.Code, rec.Body, s.got)
 	}
 }
