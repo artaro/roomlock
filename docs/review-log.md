@@ -122,4 +122,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #31 | 006 | none | none | Light review of the hotel page: no high-confidence findings | - | - |
 | #32 | 006 | none | none | Light review of the stack CI job and measure_pages.sh: no high-confidence findings | - | - |
 | #33 | - | nit | other | `state in DETAILS` on the hotel mockup would also match inherited keys like `toString` | Not reachable: mockupState() whitelists the states; no change | - |
+| #34 | 006 | none | none | Light review of the Done docs and the check_spec_tests.py apostrophe fix: no high-confidence findings | - | - |
 <!-- review-log:end -->

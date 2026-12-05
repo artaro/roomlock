@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Draft |
+| Status | Done |
 | Depends on | 003 (search API), 004 (hotel API), 005 (Harbour components and mockups) |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | #27 (spec), #28, #30, #31, #32 |
 
 ## 1. Summary
 
@@ -324,10 +324,10 @@ Because the log is filtered and never cleared, tests that read it can run in par
 
 ## 9. Tasks
 
-- [ ] PR 1: The foundation, with no new page yet. `gen:api` and its CI check, generated types under the fixtures (R1); the API client and outcomes (R2, R3); `search-url.ts` and the date conversion (R4, R6); `cities.ts`; components take values as props instead of reading fixtures (the mockups pass the fixtures, and every 005 test still passes); the fake API; `API_URL` in `docker-compose.yml`.
-- [ ] PR 2: Home and search pages (R5, R7–R14, R22), with their parts of R2, R4, R23–R26. Screenshots of every search state for Art.
-- [ ] PR 3: The hotel page (R15–R21), with its parts of R23–R26. Screenshots of every hotel state.
-- [ ] PR 4: The stack CI job (R27) and `measure_pages.sh` (R28); record R26 and R28 in section 11, then the Outcome.
+- [x] PR 1: The foundation, with no new page yet. `gen:api` and its CI check, generated types under the fixtures (R1); the API client and outcomes (R2, R3); `search-url.ts` and the date conversion (R4, R6); `cities.ts`; components take values as props instead of reading fixtures (the mockups pass the fixtures, and every 005 test still passes); the fake API; `API_URL` in `docker-compose.yml`.
+- [x] PR 2: Home and search pages (R5, R7–R14, R22), with their parts of R2, R4, R23–R26. Screenshots of every search state for Art.
+- [x] PR 3: The hotel page (R15–R21), with its parts of R23–R26. Screenshots of every hotel state.
+- [x] PR 4: The stack CI job (R27) and `measure_pages.sh` (R28); record R26 and R28 in section 11, then the Outcome.
 
 ## 10. Risks and open questions
 
@@ -341,6 +341,16 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
+Shipped in #28 (typed API client, URL helpers, components on props, the fake API), #30 (home and search pages), #31 (hotel page) and #32 (the real-stack CI job and page timings). All 28 requirements have tests or a recorded measurement, and `check_spec_tests.py` finds every test named in section 8.
+
+**Tests:** 32 Vitest tests, 179 Playwright tests against the fake API (including axe scans of every page state at phone and desktop widths in light and dark, with 0 violations), and 4 Playwright tests against the real Go API and Postgres in the `stack` CI job.
+
+**What changed from the spec while building:**
+- **No `loading.tsx` on the hotel page.** CI caught Update doing nothing about one time in ten. Reproduced locally: after the window had scrolled, `router.push` to the same hotel fetched the new page, but the transition stayed pending forever, so the URL never changed. It happened only with `loading.tsx`. The skeleton now comes from a `<Suspense>` keyed by the URL in `page.tsx`, as on the search page: 0 failures in 60 stressed runs, and the skeleton shows again on each Update.
+- The hotel skeleton has no `<title>` while it streams (Next 15.5 sends the title with the hotel's name), so the axe scan of that one state skips `document-title`.
+- "Hotel not found" is the page's `h1` (a `level` prop on `EmptyState`), not a hidden duplicate heading.
+- Reserve opens a small popover, "Booking opens in a later release.", and makes no API call (R21).
+
 **Measurements (2026-12-05, PR 4).**
 
 - R26, First Load JS from `npm run build` (Node 22, Next.js 15.5.29): `/` 150 kB, `/search` 167 kB, `/hotels/[id]` 148 kB, all under the 170 kB budget. CI checks it on every PR.
@@ -352,6 +362,10 @@ No [BLOCKING] questions.
 | `/hotels/1?…` | 10 ms | 16 ms | 26 ms |
 
 Both p95s are about a tenth of the 300 ms limit. The numbers come from a warm machine with Postgres, the API and Next on the same host, so they leave out network time between services.
+
+**Lessons:**
+- **A fake API plus one real-stack job was the right split.** The fake API made every error state cheap to force (timeouts, 400s, flaky pages); the stack job proved the web reads the real API's prices and 400 bodies the same way.
+- **Treat a rare CI failure as a bug until shown otherwise.** The one-in-ten Update failure looked like a flaky test, but repeating the test under load reproduced a real hang that users would have hit.
 
 ## 12. Interview notes
 
@@ -370,3 +384,4 @@ Both p95s are about a tenth of the 300 ms limit. The numbers come from a warm ma
 
 - 2026-12-05: Draft created. Prototyped first: openapi-typescript's output for the current contract, and `notFound()`'s status in Next 15.5 (200 with `noindex`, with and without `loading.tsx`).
 - 2026-12-05: Independent review (12 should-fix, 15 nits, no blockers; all fixed). Dates cross to the browser only as strings (R6). The count heading lives in the client list so it follows Load more, and a persistent status region announces it (R8). Try again shows the skeleton through `isPending` (R11). `loadHotel` takes only strings, so `cache()` really shares one call (R15). The home page is dynamic, so popular-city dates follow the clock (R22). Controls follow the URL after Back and Forward (R13, R19). Missing and out-of-range `guests` show 1 (R7, R15). The fake API gained filter 400, flaky Load more, slow hotel and invalid-id rows, tagged per test so its log works in parallel, and relative dates. R23 adds the loading, Load-more-error and modal-open scans (72). Load more trusts nothing from the client (R14). Headings for every state, the mobile Sheet's edge cases, the stack job's steps, the pinned packages, and each component's new props are spelled out. The popular cities were checked against the seed.
+- 2026-12-05: Done. Built in #28, #30, #31 and #32. The hotel page's skeleton moved from `loading.tsx` to a URL-keyed Suspense after a Next 15.5 navigation hang (section 11). R26 and R28 measured in section 11.

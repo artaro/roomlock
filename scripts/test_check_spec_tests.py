@@ -3,7 +3,7 @@
 
 Builds a tiny repository in a temp dir with one Done spec, then checks that
 the checker reports a missing web test, accepts an exact and a template-string
-title, and ignores test files under node_modules.
+title (and an apostrophe inside a double-quoted one), and ignores test files under node_modules.
 """
 import pathlib
 import subprocess
@@ -26,6 +26,7 @@ SPEC = """# 999: Fixture
 | R2 | Template title |
 | R3 | Missing title |
 | R4 | Longer than a template prefix |
+| R5 | Apostrophe in a double-quoted title |
 
 ## 8. Test plan
 
@@ -35,6 +36,7 @@ SPEC = """# 999: Fixture
 | R2 | e2e | `999 R2: no axe violations` |
 | R3 | Unit | `999 R3: nobody wrote this test` |
 | R4 | e2e | `999 R2: no axe violations with a modal open` |
+| R5 | Unit | `999 R5: keeps the URL's dates` |
 
 ## 9. Tasks
 """
@@ -54,7 +56,7 @@ def main():
         (root / "web/src/node_modules/x").mkdir(parents=True)
         (root / "web/e2e/.next").mkdir()
         (root / "docs/specs/999-fixture.md").write_text(SPEC)
-        (root / "web/src/a.test.ts").write_text('it("999 R1: exact title matches", () => {});\n')
+        (root / "web/src/a.test.ts").write_text('it("999 R1: exact title matches", () => {});\nit("999 R5: keeps the URL\'s dates", () => {});\n')
         (root / "web/e2e/b.spec.ts").write_text("test(`999 R2: no axe violations (${page})`, async () => {});\n")
         # A matching title under node_modules must not count.
         (root / "web/src/node_modules/x/c.test.ts").write_text('it("999 R3: nobody wrote this test", () => {});\n')
@@ -68,7 +70,7 @@ def main():
             failures.append("the missing R3 test was not reported")
         if "999 R2: no axe violations with a modal open" not in out.stdout:
             failures.append("a plan entry longer than a template title's prefix was not reported")
-        for ok in ("'999 R1", "'999 R2: no axe violations'"):
+        for ok in ("'999 R1", "'999 R2: no axe violations'", "999 R5"):
             if ok in out.stdout:
                 failures.append(f"{ok} was reported although its test exists")
 
