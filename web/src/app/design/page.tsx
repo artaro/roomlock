@@ -24,7 +24,7 @@ import { Price } from "@/components/roomlock/price";
 import { Rating } from "@/components/roomlock/rating";
 import { EmptyState, ErrorState } from "@/components/roomlock/states";
 import { SearchX, ServerCrash } from "lucide-react";
-import { searchResults } from "@/fixtures/search";
+import { SEARCH_VALUES, searchResults } from "@/fixtures/search";
 import { hotelAvailable, hotelNoDates } from "@/fixtures/hotel";
 
 // The component gallery (spec 005 R4). Every section has an id, so
@@ -240,13 +240,13 @@ export default function DesignPage() {
       </Section>
 
       <Section id="search-summary">
-        <div className="max-w-sm"><SearchSummary className="md:flex" /></div>
+        <div className="max-w-sm"><SearchSummary className="md:flex" initial={SEARCH_VALUES} /></div>
       </Section>
 
       <Section id="filters-panel">
         <div className="flex flex-wrap items-start gap-6">
           <Card className="w-[280px] p-4"><FiltersPanel idPrefix="design-filters" /></Card>
-          <FiltersSheet className="lg:inline-flex" count={4} />
+          <FiltersSheet className="lg:inline-flex" />
         </div>
       </Section>
 

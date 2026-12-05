@@ -38,6 +38,8 @@ services:
 
   web:
     build: ./web
+    environment:
+      API_URL: http://api:8080 # read by the Next server at request time (spec 006 R2)
     ports:
       - "3000:3000"
     depends_on:

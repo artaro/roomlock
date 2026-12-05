@@ -9,7 +9,7 @@ import { ResultsList } from "@/components/roomlock/results-list";
 import { EmptyState, ErrorState } from "@/components/roomlock/states";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MOCKUP_EARLIEST, SEARCH, searchEmpty, searchLastPage, searchResults } from "@/fixtures/search";
+import { MOCKUP_EARLIEST, SEARCH, SEARCH_VALUES, searchEmpty, searchLastPage, searchResults } from "@/fixtures/search";
 import { mockupState, type SearchParams } from "@/lib/mockup-state";
 
 // The search page mockup (spec 005 R8): every state from a fixture, by ?state=.
@@ -42,15 +42,15 @@ export default async function SearchMockup({ searchParams }: { searchParams: Sea
     <>
       <SiteHeader />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6" data-state={state}>
-        <div className="hidden md:block"><SearchForm earliest={MOCKUP_EARLIEST} /></div>
-        <SearchSummary earliest={MOCKUP_EARLIEST} />
+        <div className="hidden md:block"><SearchForm earliest={MOCKUP_EARLIEST} initial={SEARCH_VALUES} /></div>
+        <SearchSummary earliest={MOCKUP_EARLIEST} initial={SEARCH_VALUES} />
         <div className="flex gap-6">
           <FiltersSide />
           <section className="min-w-0 flex-1 space-y-4" aria-labelledby="results-heading">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 id="results-heading" className="font-display text-xl font-extrabold">{heading}</h1>
               <div className="flex items-center gap-2">
-                <FiltersSheet count={response.meta.count} />
+                <FiltersSheet />
                 <SortSelect />
               </div>
             </div>

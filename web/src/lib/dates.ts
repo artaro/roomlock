@@ -91,3 +91,30 @@ export function isDayDisabled(day: Date, range: Range | undefined, earliest: Dat
   }
   return false;
 }
+
+// Dates between the URL and the picker (spec 006 R6). Server components pass
+// dates to client components only as YYYY-MM-DD strings: React would send a
+// Date as a UTC instant, which shows as the day before west of UTC.
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** YYYY-MM-DD from the local calendar day (never toISOString, which is UTC). */
+export function toISODate(d: Date): string {
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Local midnight of a YYYY-MM-DD day; undefined if malformed or impossible (2027-02-30). */
+export function fromISODate(s: string | undefined): Date | undefined {
+  const m = s ? ISO_DAY.exec(s) : null;
+  if (!m) return undefined;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d);
+  // new Date rolls 30 Feb over to 2 Mar: a real day reads back the same.
+  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? date : undefined;
+}
+
+/** YYYY-MM-DD for today + n days in UTC (the API's calendar, 002 R10). */
+export function utcDayPlus(now: Date, n: number): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)).toISOString().slice(0, 10);
+}

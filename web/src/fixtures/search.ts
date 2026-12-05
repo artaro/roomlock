@@ -15,6 +15,8 @@ export const searchEmpty: SearchResponse = { data: [], meta: { count: 0, nights:
 export const searchError: ApiError = { error: "internal_error" };
 
 export const SEARCH = { city: "Bangkok", checkIn: new Date(2027, 0, 15), checkOut: new Date(2027, 0, 17), guests: 2 };
+/** The same search as the form's values: dates as YYYY-MM-DD strings (006 R6). */
+export const SEARCH_VALUES = { city: "Bangkok", checkIn: "2027-01-15", checkOut: "2027-01-17", guests: 2 };
 
 // The mockups' "today": their fixed stay must stay pickable after its dates pass,
 // so the pickers that show SEARCH's dates use this instead of the real clock.

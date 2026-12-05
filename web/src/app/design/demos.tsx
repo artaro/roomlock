@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { DateRangePicker } from "@/components/roomlock/date-range-picker";
 import { SearchForm } from "@/components/roomlock/search-form";
 import type { Range } from "@/lib/dates";
+import { SEARCH_VALUES } from "@/fixtures/search";
 
 const day = (d: number) => new Date(2027, 0, d);
 
@@ -61,5 +62,5 @@ export function DateRangePickerDemos() {
 }
 
 export function SearchFormDemo() {
-  return <SearchForm earliest={EARLIEST} />;
+  return <SearchForm earliest={EARLIEST} initial={SEARCH_VALUES} />;
 }
