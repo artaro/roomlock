@@ -52,4 +52,23 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #19 | 004 | blocker | spec-sql-mismatch | Spec SQL `base_price::text` kept the name, so `ORDER BY base_price` sorted text (found by `TestDetail_R9_RoomTypeOrder`, not the reviewer) | Alias `base_price_text`; spec Changelog | P1 |
 | #19 | 004 | - | none | Light review: no high-confidence findings | - | - |
 | #20 | - | - | none | Light review: no high-confidence findings | - | - |
+| #22 | 005 | blocker | spec-accuracy | `--accent` (amber, urgency only) clashed with shadcn's hover, Select and Calendar use; `--secondary`/`--popover`/overlay tokens missing | `accent` neutral, new `urgency`, `secondary`, `popover`, `overlay` tokens with R2 pairs | - |
+| #22 | 005 | should-fix | spec-accuracy | State count was 11, not 12; scans 48 and screenshots 44, not 56/48 | Counts corrected in R8, R12, CI and risks | - |
+| #22 | 005 | should-fix | other: accessibility | shadcn `ring-ring/50` focus ring is 2.25:1 in light; R2b checked only the opaque token | R1 bans opacity on `ring`; design uses opaque rings | - |
+| #22 | 005 | should-fix | missing-edge-test | Modal open states can't stay on `/design`; open picker, Select and Sheet never axe-scanned | Opened via triggers (R4); 6 extra scans with modals open (R12) | - |
+| #22 | 005 | should-fix | other: accessibility | Disabling the focused stepper button at a limit drops focus to body | `aria-disabled` instead of `disabled`; R13b checks focus stays | - |
+| #22 | 005 | should-fix | api-contract | Schema check let fixtures with contradictory fields through; section 7 overclaimed | R10 adds cross-field rules from 003/004; wording fixed | - |
+| #22 | 005 | should-fix | test-robustness | Ajv2020 strict throws on the full OpenAPI doc; pointer escaping not stated | `strict: false`, `addSchema` with escaped JSON pointers | - |
+| #22 | 005 | should-fix | test-robustness | R17 exact match missed template-string titles, scanned node_modules, had no self-test | Prefix match before `${`, skips build dirs, self-test script | - |
+| #22 | 005 | should-fix | test-robustness | R1 hex regex false positives; contrast.ts and test files needed exemptions | Exact regexes and an exemption list in R1 | - |
+| #22 | 005 | should-fix | input-validation | `?state=` repeated, case and array rules not in R8; not-found status unclear | R8 states first value, exact case, 200 for every state | P2 |
+| #22 | 005 | should-fix | input-validation | R7 validation timing, exact UI strings, digit and decimal boundaries missing | Validate on blur and submit; exact copy; boundaries listed | P2 |
+| #22 | 005 | should-fix | null-handling | rating 0 and lat 0 falsy, rating format, empty roomTypes copy, night plural unstated | R9 tests null explicitly and gives every string | P3 |
+| #22 | 005 | nit | missing-edge-test | Exact axe tags not listed | Tags listed in R12 | - |
+| #22 | 005 | nit | other: accessibility | Light primary outside sRGB gamut; test clamps, browser may map differently | Chroma 0.08; R2 gamut rule | - |
+| #22 | 005 | nit | missing-edge-test | earliestCheckIn needed a timeZone parameter; calendar focus target and library not named | Parameter added; focus target and react-day-picker 9 named | - |
+| #22 | 005 | nit | spec-accuracy | R14 lacked the inline-link exception; shadcn h-9 vs 40 px | Exception added; h-10 noted as a deliberate difference | - |
+| #22 | 005 | nit | reproducibility | R16 units, Next 16 drops the column, Size vs First Load figures mixed | Units, Next 15.5 pin and figures clarified | P4 |
+| #22 | 005 | nit | other: accessibility | `color-scheme` property not set | `color-scheme: light dark` in the theme CSS | - |
+| #22 | 005 | nit | spec-accuracy | R15 data:/blob: URLs; prototype used data-theme, not the media query | Ignored in R15; Changelog says so | - |
 <!-- review-log:end -->
