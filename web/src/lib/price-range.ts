@@ -1,5 +1,5 @@
 // The price filter's rules: the API's (spec 003 R12), worded for people (005 R7).
-export const AMOUNT = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
+export const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
 export const FORMAT_ERROR = "Enter an amount like 1500 or 1500.50";
 export const ORDER_ERROR = "Max must not be less than min";
 
@@ -12,11 +12,15 @@ function cents(amount: string): bigint {
 }
 
 /** First failure in R7's order: min's format, max's format, then min <= max. */
-export function validatePriceRange(min: string, max: string): PriceRangeError | null {
+export function validatePriceRange(
+  min: string,
+  max: string
+): PriceRangeError | null {
   const a = min.trim();
   const b = max.trim();
   if (a && !AMOUNT.test(a)) return { field: "min", message: FORMAT_ERROR };
   if (b && !AMOUNT.test(b)) return { field: "max", message: FORMAT_ERROR };
-  if (a && b && cents(b) < cents(a)) return { field: "max", message: ORDER_ERROR };
+  if (a && b && cents(b) < cents(a))
+    return { field: "max", message: ORDER_ERROR };
   return null;
 }

@@ -1,5 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
-import { THEMES, WIDTHS, axeViolations, smallTargets, type PageState } from "./helpers";
+import { expect, type Page, test } from "@playwright/test";
+
+import {
+  axeViolations,
+  type PageState,
+  smallTargets,
+  THEMES,
+  WIDTHS,
+} from "./helpers";
 import { HOTEL_STATES, SEARCH_STATES } from "./pages";
 
 // Accessibility, layout and screenshots of the real pages (006 R23, R25).
@@ -15,25 +22,43 @@ async function open(page: Page, s: PageState) {
 for (const theme of THEMES) {
   for (const size of WIDTHS) {
     for (const s of STATES) {
-      test(`006 R23: no axe violations (${s.name}, ${size.name}, ${theme})`, async ({ browser }) => {
-        const context = await browser.newContext({ colorScheme: theme, viewport: size, reducedMotion: "reduce", deviceScaleFactor: 2 });
+      test(`006 R23: no axe violations (${s.name}, ${size.name}, ${theme})`, async ({
+        browser,
+      }) => {
+        const context = await browser.newContext({
+          colorScheme: theme,
+          viewport: size,
+          reducedMotion: "reduce",
+          deviceScaleFactor: 2,
+        });
         const page = await context.newPage();
         await open(page, s);
         expect(await axeViolations(page, undefined, s.axeSkip)).toEqual([]);
         // Review artifact for Art (CI uploads e2e/screenshots/); not compared.
-        await page.screenshot({ path: `e2e/screenshots/page-${s.name.replaceAll(" ", "-")}-${size.width}-${theme}.png`, fullPage: true });
+        await page.screenshot({
+          path: `e2e/screenshots/page-${s.name.replaceAll(" ", "-")}-${size.width}-${theme}.png`,
+          fullPage: true,
+        });
         await context.close();
       });
     }
   }
 }
 
-test("006 R25: no horizontal scroll and targets at least 24px at 375px", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: "reduce" });
+test("006 R25: no horizontal scroll and targets at least 24px at 375px", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 375, height: 812 },
+    reducedMotion: "reduce",
+  });
   const page = await context.newPage();
   for (const s of STATES) {
     await open(page, s);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${s.name} scrollWidth`).toBeLessThanOrEqual(375);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `${s.name} scrollWidth`
+    ).toBeLessThanOrEqual(375);
     expect(await smallTargets(page), s.name).toEqual([]);
   }
   await context.close();

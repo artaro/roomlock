@@ -10,12 +10,18 @@ export const THEMES = ["light", "dark"] as const;
 export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 /** axe violations as short strings, so a failure says what and where. */
-export async function axeViolations(page: Page, include?: string, skip: string[] = []): Promise<string[]> {
+export async function axeViolations(
+  page: Page,
+  include?: string,
+  skip: string[] = []
+): Promise<string[]> {
   let builder = new AxeBuilder({ page }).withTags(AXE_TAGS);
   if (include) builder = builder.include(include);
   if (skip.length) builder = builder.disableRules(skip);
   const { violations } = await builder.analyze();
-  return violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")}`));
+  return violations.flatMap((v) =>
+    v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")}`)
+  );
 }
 
 /** The 11 mockup states (005 R8), default first. */
@@ -24,7 +30,8 @@ export const MOCKUPS = {
   hotel: ["available", "no-dates", "no-fit", "not-found", "loading", "error"],
 } as const;
 
-export const mockupUrl = (page: keyof typeof MOCKUPS, state: string) => `/design/mockups/${page}?state=${state}`;
+export const mockupUrl = (page: keyof typeof MOCKUPS, state: string) =>
+  `/design/mockups/${page}?state=${state}`;
 
 /** Load a page and wait until its fonts are in, so screenshots and axe see the final text. */
 export async function gotoReady(page: Page, url: string) {
@@ -40,15 +47,22 @@ export const MOCK_API = "http://localhost:3124";
 /** YYYY-MM-DD for today + n days in UTC. Tests use dates relative to today, never fixed ones. */
 export const utcDay = (n: number) => {
   const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)).toISOString().slice(0, 10);
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)
+  )
+    .toISOString()
+    .slice(0, 10);
 };
 /** A 2-night stay two weeks out, matching the fixtures' `nights: 2`. */
 export const D = () => `checkIn=${utcDay(14)}&checkOut=${utcDay(16)}`;
-export const searchUrl = (city: string, extra = "") => `/search?city=${encodeURIComponent(city)}&${D()}&guests=2${extra}`;
+export const searchUrl = (city: string, extra = "") =>
+  `/search?city=${encodeURIComponent(city)}&${D()}&guests=2${extra}`;
 
 type Call = { path: string; query: Record<string, string>; search: string };
 /** The fake API's requests for one city (whole value) or path. */
-export async function apiCalls(filter: { city: string } | { path: string }): Promise<Call[]> {
+export async function apiCalls(
+  filter: { city: string } | { path: string }
+): Promise<Call[]> {
   const q = new URLSearchParams(filter as Record<string, string>);
   return (await fetch(`${MOCK_API}/__calls?${q}`)).json();
 }
@@ -56,16 +70,26 @@ export async function apiCalls(filter: { city: string } | { path: string }): Pro
 /** Interactive elements smaller than 24×24 px, except inline links (WCAG 2.5.8). */
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const sel = 'a[href], button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])';
+    const sel =
+      'a[href], button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])';
     return [...document.querySelectorAll<HTMLElement>(sel)]
       .filter((el) => {
         const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === "hidden") return false;
-        if (el.tagName === "A" && el.parentElement?.tagName === "P") return false;
+        if (
+          r.width === 0 ||
+          r.height === 0 ||
+          getComputedStyle(el).visibility === "hidden"
+        )
+          return false;
+        if (el.tagName === "A" && el.parentElement?.tagName === "P")
+          return false;
         if (el.closest('[aria-hidden="true"]')) return false;
         return r.width < 24 || r.height < 24;
       })
-      .map((el) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`);
+      .map(
+        (el) =>
+          `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`
+      );
   });
 }
 

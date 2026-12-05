@@ -1,7 +1,7 @@
 "use server";
-import { searchHotels } from "@/lib/api/hotels";
-import type { Outcome } from "@/lib/api/client";
 import type { SearchResponse } from "@/fixtures/types";
+import type { Outcome } from "@/lib/api/client";
+import { searchHotels } from "@/lib/api/hotels";
 import type { Search } from "@/lib/search-url";
 
 const MAX_CURSOR = 256;
@@ -13,10 +13,17 @@ const str = (v: unknown) => (typeof v === "string" ? v : undefined);
  * parameters of R4 (never spreading the argument, so `limit` or `minRating`
  * can't ride along) and checks the cursor before calling the API.
  */
-export async function loadMore(search: Search, cursor: string): Promise<Outcome<SearchResponse>> {
-  if (typeof cursor !== "string" || cursor === "" || cursor.length > MAX_CURSOR) return { kind: "error" };
+export async function loadMore(
+  search: Search,
+  cursor: string
+): Promise<Outcome<SearchResponse>> {
+  if (typeof cursor !== "string" || cursor === "" || cursor.length > MAX_CURSOR)
+    return { kind: "error" };
   const s = (search ?? {}) as Record<string, unknown>;
-  const stars = Array.isArray(s.stars) && s.stars.every((x) => typeof x === "string") ? (s.stars as string[]) : undefined;
+  const stars =
+    Array.isArray(s.stars) && s.stars.every((x) => typeof x === "string")
+      ? (s.stars as string[])
+      : undefined;
   return searchHotels({
     city: str(s.city),
     checkIn: str(s.checkIn),

@@ -1,6 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { FiltersSheet, FiltersSide, type FilterValues } from "@/components/roomlock/filters-panel";
+
+import {
+  FiltersSheet,
+  FiltersSide,
+  type FilterValues,
+} from "@/components/roomlock/filters-panel";
 import { SortSelect } from "@/components/roomlock/sort-select";
 import { searchHref, type SearchValues } from "@/lib/search-url";
 
@@ -10,10 +15,15 @@ import { searchHref, type SearchValues } from "@/lib/search-url";
 
 function useApply(values: SearchValues) {
   const router = useRouter();
-  return (patch: Partial<SearchValues>) => router.push(searchHref({ ...values, ...patch }), { scroll: false });
+  return (patch: Partial<SearchValues>) =>
+    router.push(searchHref({ ...values, ...patch }), { scroll: false });
 }
 
-const filters = (v: SearchValues): FilterValues => ({ minPrice: v.minPrice, maxPrice: v.maxPrice, stars: v.stars });
+const filters = (v: SearchValues): FilterValues => ({
+  minPrice: v.minPrice,
+  maxPrice: v.maxPrice,
+  stars: v.stars,
+});
 
 export function SideFilters({ values }: { values: SearchValues }) {
   const apply = useApply(values);
@@ -25,7 +35,10 @@ export function RowControls({ values }: { values: SearchValues }) {
   return (
     <div className="flex items-center gap-2">
       <FiltersSheet initial={filters(values)} onApply={(f) => apply(f)} />
-      <SortSelect value={values.sort ?? "rating"} onChange={(sort) => apply({ sort })} />
+      <SortSelect
+        value={values.sort ?? "rating"}
+        onChange={(sort) => apply({ sort })}
+      />
     </div>
   );
 }

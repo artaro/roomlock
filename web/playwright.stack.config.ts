@@ -10,7 +10,12 @@ export default defineConfig({
   testMatch: "stack.spec.ts",
   fullyParallel: true,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
-  use: { baseURL: `http://localhost:${PORT}`, ...devices["Desktop Chrome"], reducedMotion: "reduce", trace: "off" },
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    ...devices["Desktop Chrome"],
+    reducedMotion: "reduce",
+    trace: "off",
+  },
   webServer: {
     command: `npx next start -p ${PORT}`,
     url: `http://localhost:${PORT}/`,

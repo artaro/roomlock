@@ -26,7 +26,9 @@
   --ring: oklch(0.478 0.226 267);
   --photo: oklch(0.925 0.01 87);
   --overlay: oklch(0.205 0.01 268 / 0.5);
-  --elevation-raised: 0 1px 2px oklch(0.205 0.01 268 / 0.06), 0 4px 12px oklch(0.205 0.01 268 / 0.06);
+  --elevation-raised:
+    0 1px 2px oklch(0.205 0.01 268 / 0.06),
+    0 4px 12px oklch(0.205 0.01 268 / 0.06);
   --elevation-overlay: 0 12px 32px oklch(0.205 0.01 268 / 0.16);
 }
 
@@ -93,12 +95,24 @@
   --radius-2xl: 20px;
   --shadow-raised: var(--elevation-raised);
   --shadow-overlay: var(--elevation-overlay);
-  --font-sans: "Inter Variable", "Noto Sans Thai Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Manrope Variable", "Inter Variable", "Noto Sans Thai Variable", ui-sans-serif, sans-serif;
+  --font-sans:
+    "Inter Variable", "Noto Sans Thai Variable", ui-sans-serif, system-ui,
+    sans-serif;
+  --font-display:
+    "Manrope Variable", "Inter Variable", "Noto Sans Thai Variable",
+    ui-sans-serif, sans-serif;
 }
 
 @layer base {
-  * { @apply border-border; }
-  body { @apply bg-background text-foreground font-sans antialiased; }
-  h1, h2, h3 { @apply font-display tracking-tight; }
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+  }
 }

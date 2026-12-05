@@ -48,15 +48,21 @@ export function readSearch(params: RawParams): Search {
 }
 
 export function readStay(params: RawParams): Stay {
-  return { checkIn: first(params, "checkIn"), checkOut: first(params, "checkOut"), guests: first(params, "guests") };
+  return {
+    checkIn: first(params, "checkIn"),
+    checkOut: first(params, "checkOut"),
+    guests: first(params, "guests"),
+  };
 }
 
 /** Whether a search has what the API requires (R5). */
-export const isComplete = (s: Search) => s.city !== undefined && s.checkIn !== undefined && s.checkOut !== undefined;
+export const isComplete = (s: Search) =>
+  s.city !== undefined && s.checkIn !== undefined && s.checkOut !== undefined;
 
 /** The URL's guests when it is a whole number from 1 to 10, else 1 (R7, R15). */
 export function guestsOrDefault(guests: string | undefined): number {
-  const n = guests !== undefined && /^[0-9]{1,2}$/.test(guests) ? Number(guests) : NaN;
+  const n =
+    guests !== undefined && /^\d{1,2}$/.test(guests) ? Number(guests) : NaN;
   return n >= GUESTS_MIN && n <= GUESTS_MAX ? n : GUESTS_MIN;
 }
 
@@ -105,12 +111,17 @@ export function searchValues(s: Search): SearchValues {
     minPrice: s.minPrice,
     maxPrice: s.maxPrice,
     stars: stars.length ? stars : undefined,
-    sort: (SORTS as readonly string[]).includes(s.sort ?? "") ? (s.sort as Sort) : undefined,
+    sort: (SORTS as readonly string[]).includes(s.sort ?? "")
+      ? (s.sort as Sort)
+      : undefined,
   };
 }
 
 /** A hotel page URL (R8 card links, R19, R20). */
-export function hotelHref(id: number | string, stay: { checkIn?: string; checkOut?: string; guests: number }): string {
+export function hotelHref(
+  id: number | string,
+  stay: { checkIn?: string; checkOut?: string; guests: number }
+): string {
   const q = new URLSearchParams();
   if (stay.checkIn && stay.checkOut) {
     q.set("checkIn", stay.checkIn);
@@ -121,4 +132,4 @@ export function hotelHref(id: number | string, stay: { checkIn?: string; checkOu
 }
 
 /** The hotel id pattern: anything else is not found without an API call (R16, as 004 R3). */
-export const HOTEL_ID = /^[1-9][0-9]{0,18}$/;
+export const HOTEL_ID = /^[1-9]\d{0,18}$/;

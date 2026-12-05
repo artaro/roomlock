@@ -3,7 +3,9 @@
 // described by hand, so a contract change is a compile error, not drift.
 import type { components, operations } from "@/lib/api/schema";
 
-type Json<R> = R extends { content: { "application/json": infer B } } ? B : never;
+type Json<R> = R extends { content: { "application/json": infer B } }
+  ? B
+  : never;
 
 export type HotelSummary = components["schemas"]["HotelSummary"];
 export type HotelDetail = components["schemas"]["HotelDetail"];

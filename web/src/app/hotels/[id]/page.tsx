@@ -1,16 +1,24 @@
+import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { Alert } from "@/components/ui/alert";
-import { SiteHeader } from "@/components/roomlock/site-header";
+import { Suspense } from "react";
+
 import { HotelLoading } from "@/components/roomlock/hotel-loading";
 import { HotelOverview, RoomList } from "@/components/roomlock/hotel-overview";
 import { HotelPhoto } from "@/components/roomlock/hotel-photo";
+import { SiteHeader } from "@/components/roomlock/site-header";
+import { Alert } from "@/components/ui/alert";
 import { loadHotel } from "@/lib/api/hotels";
 import { fromISODate } from "@/lib/dates";
-import { HOTEL_ID, guestsOrDefault, readStay, searchHref, type RawParams } from "@/lib/search-url";
+import {
+  guestsOrDefault,
+  HOTEL_ID,
+  type RawParams,
+  readStay,
+  searchHref,
+} from "@/lib/search-url";
+
 import { HotelBar } from "./hotel-bar";
 import { HotelError } from "./hotel-error";
 
@@ -19,7 +27,8 @@ type Props = {
   searchParams: Promise<RawParams>;
 };
 
-const osm = (lat: number, lng: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+const osm = (lat: number, lng: number) =>
+  `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
 
 /** The hotel for this URL: undefined for an id that can't be one (no API call, R16). */
 async function load({ params, searchParams }: Props) {
@@ -35,12 +44,16 @@ async function load({ params, searchParams }: Props) {
 }
 
 const isNotFound = (r: Awaited<ReturnType<typeof load>>["result"]) =>
-  r === undefined || r.outcome.kind === "not_found" || (r.outcome.kind === "invalid" && r.outcome.field === "id");
+  r === undefined ||
+  r.outcome.kind === "not_found" ||
+  (r.outcome.kind === "invalid" && r.outcome.field === "id");
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const { result } = await load(props);
-  if (isNotFound(result)) return { title: "Hotel not found · Roomlock", robots: { index: false } };
-  if (result!.outcome.kind === "ok") return { title: `${result!.outcome.data.data.name} · Roomlock` };
+  if (isNotFound(result))
+    return { title: "Hotel not found · Roomlock", robots: { index: false } };
+  if (result!.outcome.kind === "ok")
+    return { title: `${result!.outcome.data.data.name} · Roomlock` };
   return { title: "Hotel · Roomlock" };
 }
 
@@ -52,7 +65,12 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
  */
 export default async function HotelPage(props: Props) {
   const { id } = await props.params;
-  const key = `${id}?${new URLSearchParams(Object.entries(await props.searchParams).flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x]) : v === undefined ? [] : [[k, v]])))}`;
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(await props.searchParams)) {
+    for (const x of Array.isArray(v) ? v : [v])
+      if (x !== undefined) query.append(k, x);
+  }
+  const key = `${id}?${query}`;
   return (
     <Suspense
       key={key}
@@ -75,7 +93,10 @@ async function Hotel(props: Props) {
   if (isNotFound(result)) notFound();
   const { outcome, staleLink } = result!;
   const guests = staleLink ? 1 : guestsOrDefault(stay.guests);
-  const datesValid = !staleLink && fromISODate(stay.checkIn) !== undefined && fromISODate(stay.checkOut) !== undefined;
+  const datesValid =
+    !staleLink &&
+    fromISODate(stay.checkIn) !== undefined &&
+    fromISODate(stay.checkOut) !== undefined;
   const checkIn = datesValid ? stay.checkIn : undefined;
   const checkOut = datesValid ? stay.checkOut : undefined;
 
@@ -84,7 +105,10 @@ async function Hotel(props: Props) {
     return (
       <>
         <SiteHeader homeHref="/" />
-        <main className="mx-auto max-w-4xl space-y-6 px-4 py-6" data-state="error">
+        <main
+          className="mx-auto max-w-4xl space-y-6 px-4 py-6"
+          data-state="error"
+        >
           <HotelError />
         </main>
       </>
@@ -100,20 +124,39 @@ async function Hotel(props: Props) {
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
         <Link
           href={back}
-          className="inline-flex min-h-6 items-center gap-1 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+          className="text-primary focus-visible:ring-ring inline-flex min-h-6 items-center gap-1 rounded-sm text-sm outline-none hover:underline focus-visible:ring-[3px]"
         >
           <ArrowLeft className="size-4" aria-hidden />
           Back to results
         </Link>
         <HotelPhoto className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />
         <HotelOverview hotel={hotel} mapHref={osm} />
-        {staleLink && <Alert>We couldn&apos;t use the dates or guests in this link. Choose them again to see prices.</Alert>}
-        <HotelBar key={`${id}?${checkIn}&${checkOut}&${guests}`} id={id} checkIn={checkIn} checkOut={checkOut} guests={guests} />
+        {staleLink && (
+          <Alert>
+            We couldn&apos;t use the dates or guests in this link. Choose them
+            again to see prices.
+          </Alert>
+        )}
+        <HotelBar
+          key={`${id}?${checkIn}&${checkOut}&${guests}`}
+          id={id}
+          checkIn={checkIn}
+          checkOut={checkOut}
+          guests={guests}
+        />
         <section aria-labelledby="rooms-heading" className="space-y-2">
-          <h2 id="rooms-heading" className="font-display text-lg font-extrabold">
+          <h2
+            id="rooms-heading"
+            className="font-display text-lg font-extrabold"
+          >
             Rooms
           </h2>
-          <RoomList rooms={hotel.roomTypes} nights={meta.nights} guests={guests} reserveNote />
+          <RoomList
+            rooms={hotel.roomTypes}
+            nights={meta.nights}
+            guests={guests}
+            reserveNote
+          />
         </section>
       </main>
     </>

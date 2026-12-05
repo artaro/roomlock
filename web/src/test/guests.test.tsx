@@ -1,17 +1,24 @@
-import { afterEach, expect, test } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { loadOpenApi } from "./openapi";
+import { afterEach, expect, test } from "vitest";
+
 import { GuestsStepper } from "@/components/roomlock/guests-stepper";
 import { GUESTS_MAX, GUESTS_MIN } from "@/lib/limits";
 
+import { loadOpenApi } from "./openapi";
+
 afterEach(cleanup);
 
-type Param = { name: string; schema: { minimum: number; maximum: number; default: number } };
+type Param = {
+  name: string;
+  schema: { minimum: number; maximum: number; default: number };
+};
 
 test("005 R6: guests limits match the OpenAPI contract", () => {
   const doc = loadOpenApi();
   for (const path of ["/hotels", "/hotels/{id}"]) {
-    const guests = (doc.paths[path].get.parameters as Param[]).find((p) => p.name === "guests")!;
+    const guests = (doc.paths[path].get.parameters as Param[]).find(
+      (p) => p.name === "guests"
+    )!;
     expect(guests, path).toBeDefined();
     expect(guests.schema.minimum, path).toBe(GUESTS_MIN);
     expect(guests.schema.maximum, path).toBe(GUESTS_MAX);

@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+
 import { formatTHB } from "@/lib/money";
 
 test("005 R11: formats THB without floating point", () => {
