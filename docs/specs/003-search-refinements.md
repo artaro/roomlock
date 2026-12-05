@@ -72,12 +72,12 @@ All requirements apply to `GET /hotels`, on top of every requirement in spec 002
 | R8 | WHEN more hotels match after the last one returned, THE system SHALL set `meta.nextCursor` to a non-empty string; otherwise it SHALL set `meta.nextCursor` to `null`. |
 | R9 | WHEN a request repeats the same search with `cursor` set to the previous response's `nextCursor`, THE system SHALL return the hotels that come next in the R5 order. Following `nextCursor` until it is `null` SHALL return every matching hotel exactly once, in order, as long as the data does not change between requests. |
 | R10 | WHEN a `cursor` is sent with a search that differs from the one that produced it (any of `city`, `checkIn`, `checkOut`, `guests`, `minPrice`, `maxPrice`, `stars`, `minRating` or `sort`), THE system SHALL return 400 on field `cursor`. `limit` may differ between pages. |
-| R11 | WHEN `cursor` is not a cursor this API produced (bad base64, bad JSON, unknown version, missing fields), THE system SHALL return 400 on field `cursor`. |
-| R12 | WHEN a new parameter is invalid, THE system SHALL return 400 in the 002 R10 format and SHALL NOT query the database. Invalid means any of these: `minPrice` or `maxPrice` not a non-negative decimal with at most 2 decimal places and at most 10 digits before the point; `minPrice` greater than `maxPrice`; `stars` with an entry that is not an integer from 1 to 5, or more than 5 entries; `minRating` not a number from 0 to 10 with at most 1 decimal place; `sort` not one of `rating`, `price_asc` or `price_desc`; `limit` not an integer from 1 to 50. |
+| R11 | WHEN `cursor` is not a cursor this API produced, THE system SHALL return 400 on field `cursor` and SHALL NOT query the database. Not produced by this API means any of these: longer than 256 characters; bad base64url; bad JSON; a version other than 1; a missing field; `k` not a finite decimal matching `^-?[0-9]{1,12}(\.[0-9]{1,2})?$` (so `NaN`, `Infinity` and `abc` are rejected); `id` less than 1. |
+| R12 | WHEN a new parameter is invalid, THE system SHALL return 400 in the 002 R10 format and SHALL NOT query the database. Invalid means any of these: `minPrice` or `maxPrice` not a non-negative decimal with at most 2 decimal places and at most 10 digits before the point; `minPrice` greater than `maxPrice`; `stars` with an entry that is not an integer from 1 to 5, or more than 5 entries; `minRating` not a decimal from 0 to 10 with at most 1 decimal place; `sort` not one of `rating`, `price_asc` or `price_desc`; `limit` not an integer from 1 to 50. |
 | R13 | WHEN an optional parameter is present but empty (`stars=`), THE system SHALL treat it as omitted. |
 | R14 | THE changes SHALL be described in `api/openapi.yaml`, with `info.version` set to `0.3.0`, and the Redocly lint from 002 R12 SHALL pass. |
 | R15 | WHEN a request uses only the parameters of spec 002, THE system SHALL return the same `data` as 002 did. `meta` gains `nextCursor`; nothing else changes. |
-| R16 | WHEN the database holds the default seed, a search for one city with 3 nights, 2 guests, all four filters set and `sort=price_asc` SHALL complete with p95 under 100 ms, for both the first page and the page after it, measured over 100 sequential requests each against a local API and Postgres. |
+| R16 | WHEN the database holds the default seed, the search `city=Bangkok`, `checkIn` 7 days from today, `checkOut` 3 days later, `guests=2`, `minPrice=1000`, `maxPrice=50000`, `stars=3,4,5`, `minRating=6`, `sort=price_asc`, `limit=20` (37 matches on the seed, so 2 pages) SHALL complete with p95 under 100 ms, both for the first page and for the second page reached by sending that response's `nextCursor`, measured over 100 sequential requests each against a local API and Postgres. |
 
 ### Edge cases and failure modes
 
@@ -90,9 +90,10 @@ All requirements apply to `GET /hotels`, on top of every requirement in spec 002
 - Exactly `limit` matches: one page, `nextCursor: null`, because the extra row is not there (R8).
 - Changing `limit` between pages: allowed; the next page simply has a different size (R10).
 - A hotel is booked out between page 1 and page 2: it disappears from later pages. Hotels already shown don't shift, and no other hotel is skipped or repeated (keyset, R9).
-- A hotel's price changes between pages under a price sort: it may be seen twice or not at all, because its position moved. Accepted; section 10 explains why.
+- A hotel's `fromPrice` changes between pages under a price sort: it may be seen twice or not at all, because its position moved. This happens through **normal bookings**, not only price edits: when a guest books out a hotel's cheapest room type, `fromPrice` jumps to its next room type. A booking can also move a hotel into or out of the price filter range. Accepted; section 10 explains why.
 - A cursor whose `checkIn` has since moved into the past: rejected by the normal 002 R10 date check, as for any request.
-- Edited or forged cursor that still decodes: it only moves the starting position within the same public search, so it can't reveal anything (section 10).
+- Edited or forged cursor that still decodes and passes R11: it only moves the starting position within the same public search, so it can't reveal anything (section 10). A cursor whose `k` is not a valid decimal (`abc`, `NaN`) never reaches Postgres (R11).
+- `stars=` (empty): the parser returns `nil`, not an empty list, because `'{}'` in SQL would match no hotel at all (R13).
 - `cursor` together with different filters: 400, not a silently wrong page (R10).
 
 ### Assumptions
@@ -122,8 +123,8 @@ type SearchParams struct {
     Guests            int
     MinPrice          *string // decimal string, nil = no filter
     MaxPrice          *string
-    Stars             []int   // nil = no filter
-    MinRating         *string
+    Stars             []int   // nil = no filter; never an empty non-nil slice (R13)
+    MinRating         *string // decimal string, 1 decimal place
     Sort              Sort
     Limit             int     // 1..50, default 20
     After             *Cursor // nil = first page
@@ -140,9 +141,17 @@ type Cursor struct {
 
 Prices and ratings stay decimal strings in Go and are cast to `numeric` in SQL, so no float rounding happens on the way (same rule as 002).
 
-**Fingerprint (R10).** The first 12 characters of the hex SHA-256 of a canonical string built from the search fields, for example `v1|bangkok|2027-01-10|2027-01-13|2|4000.00||4,5|7.5|price_asc`. The city is lowercased and trimmed, prices are normalized to 2 decimals and stars are sorted with duplicates removed, so equivalent searches give the same fingerprint. `limit` and `cursor` are not part of it.
+**Fingerprint (R10).** The first 12 characters of the hex SHA-256 of a canonical JSON array of the search fields, built **after** validation and defaults, for example `[1,"bangkok","2027-01-10","2027-01-13",2,"4000.00",null,[4,5],"7.5","price_asc"]`. Equivalent searches give the same fingerprint:
 
-**Encoding.** `base64.RawURLEncoding` of the JSON above. URL-safe, so it needs no escaping in a query string.
+- the city is trimmed and lowercased;
+- prices are normalized to 2 decimals (`4000` → `"4000.00"`) and `minRating` to 1 (`7` → `"7.0"`);
+- stars are sorted with duplicates removed;
+- defaults are filled in first, so leaving out `sort` and sending `sort=rating` are the same search;
+- an omitted filter is `null`.
+
+A JSON array, rather than joining fields with a separator such as `|`, means a city name containing the separator can't make two different searches look the same. `limit` and `cursor` are not part of it.
+
+**Encoding.** `base64.RawURLEncoding` of the JSON above. URL-safe, so it needs no escaping in a query string. Decoding checks the length (at most 256 characters) before doing anything else, then every field (R11), so a hand-edited cursor can't make Postgres fail with a 500.
 
 **The query** (`api/internal/hotel/repository.go`). The 002 query, with filters in the join, the sort key computed after grouping, and the keyset condition on top:
 
@@ -209,10 +218,10 @@ paths:
           style: form
           explode: false
           schema: { type: array, maxItems: 5, items: { type: integer, minimum: 1, maximum: 5 } }
-        - { name: minRating, in: query, required: false, schema: { type: number, minimum: 0, maximum: 10 } }
+        - { name: minRating, in: query, required: false, schema: { type: string, pattern: "^(10(\\.0)?|[0-9](\\.[0-9])?)$" }, description: "0 to 10, at most 1 decimal place" }
         - { name: sort,      in: query, required: false, schema: { type: string, enum: [rating, price_asc, price_desc], default: rating } }
         - { name: limit,     in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
-        - { name: cursor,    in: query, required: false, schema: { type: string }, description: "meta.nextCursor from the previous page. Opaque." }
+        - { name: cursor,    in: query, required: false, schema: { type: string, maxLength: 256 }, description: "meta.nextCursor from the previous page. Opaque." }
       responses:
         "200":
           content:
@@ -254,9 +263,9 @@ paths:
 | R8 | Integration | `TestSearch_R8_NextCursorOnlyWhenMore` (limit+1 rows, exactly limit rows, fewer) |
 | R9 | Integration | `TestSearch_R9_WalkingPagesReturnsEachHotelOnce` (for every sort and limits 1, 2, 7 and 50: follow cursors to the end and compare with one unpaginated query) |
 | R10 | Unit | `TestParseSearchParams_R10_CursorBoundToSearch` (table: change each bound field in turn; changing `limit` is allowed) |
-| R11 | Unit | `TestDecodeCursor_R11_RejectsMalformed` (bad base64, bad JSON, version 2, missing key) |
+| R11 | Unit | `TestDecodeCursor_R11_RejectsMalformed` (257 characters, bad base64, bad JSON, version 2, missing field, `k` of `abc`, `NaN` and `Infinity`, `id` 0) and `TestSearchHotels_R11_BadCursorNeverQueries` |
 | R12 | Unit (table-driven) | `TestParseSearchParams_R12_Validation` and `TestSearchHotels_R12_BadRequest` (asserts the searcher was not called) |
-| R13 | Unit | `TestParseSearchParams_R13_EmptyMeansOmitted` |
+| R13 | Unit | `TestParseSearchParams_R13_EmptyMeansOmitted` (asserts `Stars == nil`, not an empty slice) |
 | R14 | CI step | The Redocly lint from 002, on the updated file |
 | R15 | Integration + unit | All 002 tests pass unchanged; `TestSearchHotels_R15_MetaHasNextCursor` |
 | R16 | Measured | Same method as 002 R15, recorded in section 11 for page 1 and page 2 |
@@ -269,8 +278,8 @@ paths:
 
 ## 10. Risks and open questions
 
-- **Moving rows under a price sort.** Keyset pagination guarantees no duplicates or gaps only while a row's sort key doesn't change. A price can change between pages (spec 009 holds change availability, not price, so in practice only an admin price edit would do this). A snapshot cursor that freezes results would fix it, but it needs server-side state per search. Not worth it for a hotel list; noted as a trade-off in the Outcome.
-- **Forged cursors.** A client can hand-edit a cursor that still decodes and matches the fingerprint. The worst result is starting the same public list at a different position. The fingerprint stops cross-search reuse, which is the case that would produce confusing pages.
+- **Moving rows under a price sort.** Keyset pagination guarantees no duplicates or gaps only while a row's sort key doesn't change. Under a price sort the key is `fromPrice`, and ordinary bookings change it: when a hotel's cheapest room type sells out, `fromPrice` becomes the next room type's price, and the hotel moves down the list. Once holds exist (spec 009), this will happen during normal traffic, not only after an admin price edit. The effect is a hotel seen twice or missed while paging, never an unbookable hotel shown, because availability is checked on every page. A snapshot cursor that freezes results would fix it, but it needs server-side state per search. Not worth it for a hotel list; re-checked in the Outcome.
+- **Forged cursors.** A client can hand-edit a cursor that still decodes, passes R11 and matches the fingerprint. The worst result is starting the same public list at a different position. R11 stops malformed values before they reach Postgres, and the fingerprint stops cross-search reuse, which is the case that would produce confusing pages.
 - **Generic plans.** Postgres may switch prepared statements to a generic plan after 5 executions, ignoring which filters are `NULL`. Harmless at seed size; spec 018 measures at larger volume and can split the query per filter combination if needed.
 - **Validation is getting long.** `ParseSearchParams` grows from 4 to 11 inputs. The design moves raw values into a `RawQuery` struct so the signature stays readable. If 004 needs the same date checks, extract them then.
 
@@ -294,3 +303,4 @@ No [BLOCKING] questions.
 ## Changelog
 
 - 2026-12-05: Draft created. Query prototyped against the default seed before writing the design.
+- 2026-12-05: Independent review ([comment](https://github.com/artaro/roomlock/pull/13#issuecomment-7435603694)). R11 now validates the cursor's position value and length, so a hand-edited cursor can't cause a 500; the "moving rows" risk corrected (normal bookings move `fromPrice`, not only price edits); R16 states exact parameters; fingerprint is a JSON array after defaults, with `minRating` normalized; `minRating` is a pattern-checked string in OpenAPI; empty `stars` is `nil`; `cursor` has `maxLength: 256`.
