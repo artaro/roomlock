@@ -71,4 +71,17 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #22 | 005 | nit | reproducibility | R16 units, Next 16 drops the column, Size vs First Load figures mixed | Units, Next 15.5 pin and figures clarified | P4 |
 | #22 | 005 | nit | other: accessibility | `color-scheme` property not set | `color-scheme: light dark` in the theme CSS | - |
 | #22 | 005 | nit | spec-accuracy | R15 data:/blob: URLs; prototype used data-theme, not the media query | Ignored in R15; Changelog says so | - |
+| #22 | 005 | should-fix | spec-accuracy | Harbour revision: Assumptions said ฿ renders from Inter; neither bundled font has U+0E3F | Bundled Noto Sans Thai third in both stacks; verified in Chromium | - |
+| #22 | 005 | should-fix | test-robustness | Contrast parser format excluded `--overlay` alpha and the oklch values inside elevation shadows | Regex accepts `/ A`; gamut check covers every oklch(); alpha tokens out of pairs | - |
+| #22 | 005 | should-fix | reproducibility | R12 modal scans didn't name page and width for picker and Select | Search page at 1280×800 for both; Sheets at 375×812 | - |
+| #22 | 005 | should-fix | missing-edge-test | Lazy calendar: focus while loading and axe/keyboard tests racing the load undefined | Focus stays on trigger until mount; tests wait for the day grid | - |
+| #22 | 005 | should-fix | missing-edge-test | No stated way to prove the calendar loads only on open; R5 missing from CI e2e list | Request-recording test described; R5 added to CI step 2 | - |
+| #22 | 005 | should-fix | missing-edge-test | 44 px control heights stated in R14 but untested | `005 R14: controls are 44px tall` test | - |
+| #22 | 005 | nit | spec-accuracy | Dark `--destructive` in gamut only by the 0.0001 margin of the tolerance | Chroma 0.143 | - |
+| #22 | 005 | nit | spec-accuracy | Tokens paragraph: "adds four" omitted elevation and radius; hue wording wrong for light ink | Reworded | - |
+| #22 | 005 | nit | test-robustness | R1 shadow ban missed the bare `shadow` class | Pattern added; drop and inset shadows named | - |
+| #22 | 005 | nit | other: scope-creep | Checkbox kept though star filters became ToggleChips | Kept with a reason (011 terms checkbox) | - |
+| #22 | 005 | nit | reproducibility | Mobile/desktop switches had no named breakpoints | md, sm and lg named per component | - |
+| #22 | 005 | nit | missing-edge-test | Picker could open on a fully disabled month (earliest check-in next month) | Opens on the earliest check-in's month; edge case added | - |
+| #22 | 005 | nit | spec-accuracy | Hotel page's sticky dates-and-guests bar unnamed and unscanned | Reuses DateRangePicker and GuestsStepper; covered by the search page scan | - |
 <!-- review-log:end -->
