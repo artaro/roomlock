@@ -39,7 +39,7 @@ jobs:
           version: latest
           working-directory: api
       - name: Every spec requirement has its test (rule 6)
-        run: python3 ../scripts/check_spec_tests.py
+        run: python3 ../scripts/check_spec_tests.py && python3 ../scripts/test_check_spec_tests.py
       - name: Review findings patterns (warns only, never fails)
         run: python3 ../scripts/review_patterns.py
       - name: OpenAPI contract lint (Redocly)
@@ -78,7 +78,20 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npx tsc --noEmit
+      - name: Unit tests (Vitest)
+        run: npm test
       - run: npm run build
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Accessibility, keyboard and layout tests (Playwright + axe)
+        run: npm run e2e
+      - name: Upload mockup screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mockup-screenshots
+          path: web/e2e/screenshots/
+          if-no-files-found: ignore
 
   images:
     name: Docker images build

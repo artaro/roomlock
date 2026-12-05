@@ -1,26 +1,104 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+  --background: oklch(0.985 0.003 106);
+  --foreground: oklch(0.205 0.01 268);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.205 0.01 268);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.01 268);
+  --muted: oklch(0.957 0.005 106);
+  --muted-foreground: oklch(0.493 0.025 268);
+  --primary: oklch(0.478 0.226 267);
+  --primary-foreground: oklch(1 0 0);
+  --primary-subtle: oklch(0.95 0.021 274);
+  --secondary: oklch(0.957 0.005 106);
+  --secondary-foreground: oklch(0.205 0.01 268);
+  --accent: oklch(0.957 0.005 106);
+  --accent-foreground: oklch(0.205 0.01 268);
+  --urgency: oklch(0.964 0.031 78);
+  --urgency-foreground: oklch(0.479 0.112 60);
+  --destructive: oklch(0.531 0.194 29);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.918 0.005 107);
+  --input: oklch(0.62 0.017 266);
+  --ring: oklch(0.478 0.226 267);
+  --photo: oklch(0.925 0.01 87);
+  --overlay: oklch(0.205 0.01 268 / 0.5);
+  --elevation-raised: 0 1px 2px oklch(0.205 0.01 268 / 0.06), 0 4px 12px oklch(0.205 0.01 268 / 0.06);
+  --elevation-overlay: 0 12px 32px oklch(0.205 0.01 268 / 0.16);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.177 0.009 264);
+    --foreground: oklch(0.96 0.004 106);
+    --card: oklch(0.217 0.013 264);
+    --card-foreground: oklch(0.96 0.004 106);
+    --popover: oklch(0.217 0.013 264);
+    --popover-foreground: oklch(0.96 0.004 106);
+    --muted: oklch(0.259 0.014 262);
+    --muted-foreground: oklch(0.731 0.017 266);
+    --primary: oklch(0.739 0.134 272);
+    --primary-foreground: oklch(0.177 0.009 264);
+    --primary-subtle: oklch(0.299 0.079 269);
+    --secondary: oklch(0.259 0.014 262);
+    --secondary-foreground: oklch(0.96 0.004 106);
+    --accent: oklch(0.259 0.014 262);
+    --accent-foreground: oklch(0.96 0.004 106);
+    --urgency: oklch(0.298 0.044 76);
+    --urgency-foreground: oklch(0.865 0.117 76);
+    --destructive: oklch(0.759 0.143 26);
+    --destructive-foreground: oklch(0.177 0.009 264);
+    --border: oklch(0.301 0.016 264);
+    --input: oklch(0.548 0.02 264);
+    --ring: oklch(0.739 0.134 272);
+    --photo: oklch(0.271 0.012 78);
+    --overlay: oklch(0 0 0 / 0.6);
+    --elevation-raised: 0 1px 2px oklch(0 0 0 / 0.4);
+    --elevation-overlay: 0 12px 32px oklch(0 0 0 / 0.5);
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-urgency: var(--urgency);
+  --color-urgency-foreground: var(--urgency-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-photo: var(--photo);
+  --color-overlay: var(--overlay);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 20px;
+  --shadow-raised: var(--elevation-raised);
+  --shadow-overlay: var(--elevation-overlay);
+  --font-sans: "Inter Variable", "Noto Sans Thai Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Manrope Variable", "Inter Variable", "Noto Sans Thai Variable", ui-sans-serif, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground font-sans antialiased; }
+  h1, h2, h3 { @apply font-display tracking-tight; }
 }
