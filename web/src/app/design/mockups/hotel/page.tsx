@@ -3,12 +3,11 @@ import { ArrowLeft, SearchX, ServerCrash } from "lucide-react";
 import { SiteHeader } from "@/components/roomlock/site-header";
 import { DateRangePicker } from "@/components/roomlock/date-range-picker";
 import { GuestsStepper } from "@/components/roomlock/guests-stepper";
+import { HotelLoading } from "@/components/roomlock/hotel-loading";
 import { HotelOverview, RoomList } from "@/components/roomlock/hotel-overview";
 import { HotelPhoto } from "@/components/roomlock/hotel-photo";
 import { EmptyState, ErrorState } from "@/components/roomlock/states";
-import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { hotelAvailable, hotelNoDates, hotelNoFit, NO_FIT_GUESTS } from "@/fixtures/hotel";
 import { MOCKUP_EARLIEST, SEARCH } from "@/fixtures/search";
 import { mockupState, type SearchParams } from "@/lib/mockup-state";
@@ -45,15 +44,7 @@ export default async function HotelMockup({ searchParams }: { searchParams: Sear
             <ErrorState icon={ServerCrash} title="We couldn't load this hotel" help="Something went wrong on our side." action="Try again" />
           </>
         )}
-        {state === "loading" && (
-          <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading hotel">
-            <Skeleton className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />
-            <Skeleton className="h-8 w-2/3" />
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-16 w-full" />
-            <Card className="space-y-4 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</Card>
-          </div>
-        )}
+        {state === "loading" && <HotelLoading />}
         {(state === "available" || state === "no-dates" || state === "no-fit") && (
           <>
             <HotelPhoto className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />

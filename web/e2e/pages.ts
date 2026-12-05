@@ -1,11 +1,11 @@
 import { expect, type Page } from "@playwright/test";
-import { searchUrl, type PageState } from "./helpers";
+import { D, searchUrl, type PageState } from "./helpers";
 
 const text = (t: string | RegExp) => async (page: Page) => {
   await expect(page.getByText(t).first()).toBeVisible();
 };
 
-/** Home and search states (006 R23). PR 3 adds the hotel's. */
+/** Home and search states (006 R23). */
 export const SEARCH_STATES: PageState[] = [
   { name: "home", url: () => "/", ready: text("Popular cities") },
   { name: "search results", url: () => searchUrl("Bangkok"), ready: text("4+ hotels in Bangkok") },
@@ -31,4 +31,32 @@ export const SEARCH_STATES: PageState[] = [
       await expect(page.getByText("We couldn't load more hotels.")).toBeVisible();
     },
   },
+];
+
+/** Hotel states (006 R23). The fake API serves hotel 1 for ids 1–99. */
+export const HOTEL_STATES: PageState[] = [
+  { name: "hotel available", url: () => `/hotels/1?${D()}&guests=2`, ready: text("Only 2 left") },
+  { name: "hotel no-dates", url: () => "/hotels/1", ready: text("Add dates to see prices") },
+  { name: "hotel no-fit", url: () => `/hotels/1?${D()}&guests=5`, ready: text("No rooms fit 5 guests. Try fewer guests.") },
+  { name: "hotel stale-link", url: () => "/hotels/1?checkIn=2026-01-01&checkOut=2026-01-03&guests=2", ready: text("We couldn't use the dates or guests in this link.") },
+  {
+    name: "hotel loading",
+    url: () => `/hotels/800?${D()}&guests=2`,
+    waitUntil: "commit",
+    // Next 15.5 streams metadata: the <title> comes with the hotel's name, after
+    // the API answers, so the skeleton has none yet (spec 006 section 7).
+    axeSkip: ["document-title"],
+    ready: async (page) => {
+      await expect(page.getByRole("status", { name: "Loading hotel" })).toBeVisible();
+    },
+  },
+  {
+    name: "hotel not-found",
+    url: () => "/hotels/404",
+    // By heading: the streamed <title> has the same text.
+    ready: async (page) => {
+      await expect(page.getByRole("heading", { level: 1, name: "Hotel not found" })).toBeVisible();
+    },
+  },
+  { name: "hotel error", url: () => "/hotels/500", ready: text("We couldn't load this hotel") },
 ];
