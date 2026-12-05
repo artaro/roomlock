@@ -7,6 +7,7 @@ export const MOCK_API_PORT = 3124;
 
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: "stack.spec.ts", // the real stack's tests (playwright.stack.config.ts)
   fullyParallel: true,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   use: {

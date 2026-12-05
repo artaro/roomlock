@@ -120,4 +120,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #28 | 006 | should-fix | missing-edge-test | SortSelect was uncontrolled, so Back/Forward didn't update the shown sort | Keyed by its value | - |
 | #30 | 006 | none | none | Light review of the home and search pages: no high-confidence findings | - | - |
 | #31 | 006 | none | none | Light review of the hotel page: no high-confidence findings | - | - |
+| #32 | 006 | none | none | Light review of the stack CI job and measure_pages.sh: no high-confidence findings | - | - |
 <!-- review-log:end -->
