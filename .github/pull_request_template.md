@@ -26,6 +26,7 @@
 
 - [ ] CI is green
 - [ ] Independent AI review done at the level CONTRIBUTING.md sets for this kind of PR, findings fixed or answered
+- [ ] Review findings logged in `docs/review-log.md`, tagged with a category (CONTRIBUTING.md, "Learning from review findings")
 - [ ] Tests added or updated for new behaviour
 - [ ] Migrations are reversible (up and down)
 - [ ] Requirement IDs covered are listed above, and tests carry them in their names
