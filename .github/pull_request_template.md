@@ -4,7 +4,7 @@
 
 ## AI review
 
-<!-- Findings from the independent reviewer (code, security, spec coverage) and how each was resolved: fixed, or answered with a reason. "Skipped: docs only" is fine where it applies. -->
+<!-- Findings from the independent reviewer and how each was resolved: fixed, or answered with a reason. Spec PRs: full review. Code PRs: light review (plus security review for auth, booking or payment). "Skipped: docs only" is fine where it applies. See CONTRIBUTING.md. -->
 
 ## Spec
 
@@ -25,7 +25,7 @@
 ## Checklist
 
 - [ ] CI is green
-- [ ] Independent AI review done, findings fixed or answered
+- [ ] Independent AI review done at the level CONTRIBUTING.md sets for this kind of PR, findings fixed or answered
 - [ ] Tests added or updated for new behaviour
 - [ ] Migrations are reversible (up and down)
 - [ ] Requirement IDs covered are listed above, and tests carry them in their names
