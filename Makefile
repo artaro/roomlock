@@ -1,4 +1,4 @@
-.PHONY: up down logs seed test lint lint-api check-specs
+.PHONY: up down logs seed test lint lint-api check-specs review-patterns
 
 up:      ## Start the full local stack
 	docker compose up --build
@@ -23,6 +23,10 @@ lint: lint-api check-specs
 # Checks that every requirement in the specs names a test that exists.
 check-specs:
 	python3 scripts/check_spec_tests.py
+
+# Warns about review findings that keep repeating (never fails).
+review-patterns:
+	python3 scripts/review_patterns.py
 
 # Lints the OpenAPI contract. Version pinned to match CI.
 lint-api:

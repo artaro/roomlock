@@ -54,6 +54,11 @@ What this spec takes as given without proving it (data volumes, traffic, behavio
 
 How it works: API contract (for any HTTP endpoint, the change to the OpenAPI document, which is the source of truth for the typed web client), data model and migrations, sequence of steps, and diagrams where they help. Include the actual SQL or interfaces for the hard parts.
 
+**Before review** ([prevention rule P1](../../CONTRIBUTING.md#prevention-rules)):
+
+- [ ] Every requirement about ordering, equality, or consistency between two endpoints was run against seed data, and the query and its result are pasted here.
+- [ ] Every column cast to text for output (`price::text`) has a new name, so `ORDER BY` can't sort the text by accident.
+
 ## 7. Alternatives and trade-offs
 
 | Option | Pros | Cons | Decision |

@@ -49,6 +49,49 @@ The author fixes every real finding in the same PR, and replies on the PR to exp
 
 This lighter scheme applies from spec 004 on (decided 2026-12-05, to cut review cost); 002 and 003 had full reviews on every PR.
 
+## Learning from review findings
+
+A finding fixed once is good. The same kind of finding fixed in three PRs is a gap in the process. So every finding is logged and tagged, CI looks for repeats, and repeats turn into prevention rules.
+
+1. **Log.** At the end of every review, the reviewer appends one row per finding to [`docs/review-log.md`](docs/review-log.md): PR, spec, severity (`blocker`, `should-fix`, `nit`), category, a one-line summary, the fix, and the prevention rule that covers it (`-` if none). A review with no findings gets one row with category `none`. The author fills in the fix column when resolving.
+2. **Tag.** The category comes from the fixed list below. When none fits, the reviewer writes `other: <suggested-name>`, for example `other: timezone-handling`, and never forces a finding into a category that doesn't fit: a wrong label hides the pattern.
+3. **Spot.** [`scripts/review_patterns.py`](scripts/review_patterns.py) runs in CI (`make review-patterns` locally) and prints warnings. It **never fails the build**. It warns when:
+   - a category shows up in 2 or more PRs and some of those findings have no prevention rule;
+   - a blocker has no prevention rule;
+   - the same `other:` name shows up in 2 or more PRs, so it should be promoted to the list (the next PR proposes it, and Art approves it like a rule);
+   - more than 20% of findings are `other`, so the list is too narrow and needs a refresh.
+4. **Prevent.** A warning leads to a proposed prevention rule (below). Art approves every rule and every new category, by merging the PR that adds it.
+
+### Finding categories
+
+<!-- categories:start -->
+| Category | Use for |
+| --- | --- |
+| `spec-sql-mismatch` | A requirement and the SQL or design that should satisfy it disagree, or the SQL doesn't do what the spec says |
+| `null-handling` | NULL, nil, empty or missing values handled wrongly (scan errors, `null` vs `[]`, nil vs empty slice) |
+| `input-validation` | Bad, repeated, oversized or ambiguous input accepted, rejected wrongly, or checked in an undefined order |
+| `missing-edge-test` | A behaviour or edge case with no test, or a test that can't fail when the code is wrong |
+| `api-contract` | OpenAPI, response shape, status codes or error bodies wrong or inconsistent |
+| `perf` | Too slow, or a query or loop that won't scale |
+| `naming-style` | Naming or structure that misleads a reader |
+<!-- categories:end -->
+
+Plus `other: <suggested-name>` when none fits, and `none` for a review with no findings.
+
+### Prevention rules
+
+Each rule names the category it guards and the PR that triggered it. A rule takes the strongest form that works:
+
+1. **A CI check**: a script that fails or warns. Strongest, because it can't be forgotten.
+2. **A template item**: a checklist line in the spec or PR template.
+3. **A CLAUDE.md rule**: an instruction to the AI author. Weakest, used only when the first two can't express it.
+
+Rows in the review log name the rule that now guards against them (`P1`, …), so CI stops warning about a pattern once a rule covers it.
+
+| Rule | Category | Triggered by | Form | Rule |
+| --- | --- | --- | --- | --- |
+| P1 | `spec-sql-mismatch` | #18 (2 blockers), #19 | Spec template item ([`docs/specs/_template.md`](docs/specs/_template.md), section 6) | Every requirement about ordering, equality, or consistency between two endpoints is run against seed data before review, with the query and its result pasted into the spec. Any column cast to text for output gets a new name. |
+
 ## Environments
 
 | Environment | Deployed when |
