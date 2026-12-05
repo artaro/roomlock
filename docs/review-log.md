@@ -51,4 +51,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #18 | 004 | nit | other: spec-accuracy | Section 6 misdescribed what the prototype's SUM added | Corrected | - |
 | #19 | 004 | blocker | spec-sql-mismatch | Spec SQL `base_price::text` kept the name, so `ORDER BY base_price` sorted text (found by `TestDetail_R9_RoomTypeOrder`, not the reviewer) | Alias `base_price_text`; spec Changelog | P1 |
 | #19 | 004 | - | none | Light review: no high-confidence findings | - | - |
+| #20 | - | - | none | Light review: no high-confidence findings | - | - |
 <!-- review-log:end -->
