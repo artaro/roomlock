@@ -1,8 +1,9 @@
-import Link from "next/link";
 import { SearchX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+
 import { SiteHeader } from "@/components/roomlock/site-header";
 import { EmptyState } from "@/components/roomlock/states";
+import { Button } from "@/components/ui/button";
 
 // An unknown or malformed hotel id (006 R16). Next adds noindex; the status is
 // 200 because the page streams (spec 006, section 7).

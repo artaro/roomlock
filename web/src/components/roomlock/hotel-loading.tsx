@@ -4,7 +4,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** The hotel page's skeleton (005 R8 loading; the 006 hotel page's Suspense fallback). */
 export function HotelLoading() {
   return (
-    <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading hotel">
+    <div
+      className="space-y-4"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading hotel"
+    >
       <Skeleton className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />
       <Skeleton className="h-8 w-2/3" />
       <Skeleton className="h-4 w-40" />

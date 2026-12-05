@@ -27,7 +27,10 @@ export default defineConfig({
     {
       command: `npx next start -p ${PORT}`,
       url: `http://localhost:${PORT}/design`,
-      env: { API_URL: `http://localhost:${MOCK_API_PORT}`, API_TIMEOUT_MS: "4000" },
+      env: {
+        API_URL: `http://localhost:${MOCK_API_PORT}`,
+        API_TIMEOUT_MS: "4000",
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },

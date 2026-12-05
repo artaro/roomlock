@@ -1,8 +1,11 @@
 import "server-only";
+
 import createClient from "openapi-fetch";
-import type { paths } from "./schema";
+
 import type { DetailResponse, SearchResponse } from "@/fixtures/types";
 import type { Search, Stay } from "@/lib/search-url";
+
+import type { paths } from "./schema";
 
 // The only way the web talks to the API (spec 006 R2, R3). It runs on the
 // Next server only: `server-only` makes the build fail if a client component
@@ -28,9 +31,15 @@ export type SearchQuery = Search & { cursor?: string };
  * The API functions, bound to an environment, a fetch and a logger, so unit
  * tests can pass fakes. Pages use the default instance below.
  */
-export function makeApi(env: Env = process.env, fetchImpl: typeof fetch = (...a) => fetch(...a), log: Log = defaultLog) {
+export function makeApi(
+  env: Env = process.env,
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+  log: Log = defaultLog
+) {
   function client() {
-    const baseUrl = env.API_URL || (env.NODE_ENV === "production" ? undefined : "http://localhost:8080");
+    const baseUrl =
+      env.API_URL ||
+      (env.NODE_ENV === "production" ? undefined : "http://localhost:8080");
     if (!baseUrl) return null;
     return createClient<paths>({
       baseUrl,
@@ -45,27 +54,55 @@ export function makeApi(env: Env = process.env, fetchImpl: typeof fetch = (...a)
   };
 
   /** Runs one call and maps its response to an Outcome (R3). Never throws. */
-  async function call<T>(operation: string, run: (c: NonNullable<ReturnType<typeof client>>, init: { cache: RequestCache; signal: AbortSignal }) => Promise<{ data?: unknown; error?: unknown; response: Response }>): Promise<Outcome<T>> {
+  async function call<T>(
+    operation: string,
+    run: (
+      c: NonNullable<ReturnType<typeof client>>,
+      init: { cache: RequestCache; signal: AbortSignal }
+    ) => Promise<{ data?: unknown; error?: unknown; response: Response }>
+  ): Promise<Outcome<T>> {
     const start = Date.now();
     const done = (o: Outcome<T>, detail: Record<string, unknown>) => {
-      if (o.kind === "error" || o.kind === "invalid") log({ msg: "api call failed", operation, ...detail, duration_ms: Date.now() - start });
+      if (o.kind === "error" || o.kind === "invalid")
+        log({
+          msg: "api call failed",
+          operation,
+          ...detail,
+          duration_ms: Date.now() - start,
+        });
       return o;
     };
     const c = client();
     if (!c) return done({ kind: "error" }, { error: "API_URL is not set" });
     try {
-      const { data, error, response } = await run(c, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs()) });
+      const { data, error, response } = await run(c, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs()),
+      });
       const status = response.status;
-      if (status === 200 && data !== undefined) return done({ kind: "ok", data: data as T }, { status });
+      if (status === 200 && data !== undefined)
+        return done({ kind: "ok", data: data as T }, { status });
       if (status === 404) return done({ kind: "not_found" }, { status });
       if (status === 400 && isErrorBody(error)) {
-        return done({ kind: "invalid", field: error.details?.field ?? "", message: error.details?.message ?? "" }, { status });
+        return done(
+          {
+            kind: "invalid",
+            field: error.details?.field ?? "",
+            message: error.details?.message ?? "",
+          },
+          { status }
+        );
       }
       return done({ kind: "error" }, { status });
     } catch (e) {
       // Network failure, the timeout, or a 200 whose body isn't JSON.
       // DOMException (the timeout) isn't always an Error subclass across realms, so read its name.
-      const name = typeof e === "object" && e !== null && typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "unknown";
+      const name =
+        typeof e === "object" &&
+        e !== null &&
+        typeof (e as { name?: unknown }).name === "string"
+          ? (e as { name: string }).name
+          : "unknown";
       return done({ kind: "error" }, { error: name });
     }
   }
@@ -89,7 +126,7 @@ export function makeApi(env: Env = process.env, fetchImpl: typeof fetch = (...a)
             cursor: q.cursor,
           },
         },
-      }),
+      })
     );
   }
 
@@ -98,14 +135,27 @@ export function makeApi(env: Env = process.env, fetchImpl: typeof fetch = (...a)
       c.GET("/hotels/{id}", {
         ...init,
         // id is a string that matched HOTEL_ID; forwarded as the URL gave it.
-        params: { path: { id: id as unknown as number }, query: { checkIn: stay.checkIn, checkOut: stay.checkOut, guests: stay.guests as unknown as number | undefined } },
-      }),
+        params: {
+          path: { id: id as unknown as number },
+          query: {
+            checkIn: stay.checkIn,
+            checkOut: stay.checkOut,
+            guests: stay.guests as unknown as number | undefined,
+          },
+        },
+      })
     );
   }
 
   return { searchHotels, getHotel };
 }
 
-function isErrorBody(e: unknown): e is { error: string; details?: { field?: string; message?: string } } {
-  return typeof e === "object" && e !== null && typeof (e as { error?: unknown }).error === "string";
+function isErrorBody(
+  e: unknown
+): e is { error: string; details?: { field?: string; message?: string } } {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    typeof (e as { error?: unknown }).error === "string"
+  );
 }

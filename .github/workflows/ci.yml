@@ -79,6 +79,8 @@ jobs:
       - name: Generated API types match api/openapi.yaml (spec 006 R1)
         run: npm run gen:api && git diff --exit-code -- src/lib/api/schema.ts
       - run: npm run lint
+      - name: Formatting (Prettier)
+        run: npm run format:check
       - run: npx tsc --noEmit
       - name: Unit tests (Vitest)
         run: npm test

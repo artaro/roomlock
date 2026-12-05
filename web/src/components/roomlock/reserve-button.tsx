@@ -1,6 +1,10 @@
 "use client";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
 /** Reserve, until booking exists: an honest note, no request (006 R21). Checkout replaces it in 011. */
 export function ReserveButton({ roomName }: { roomName: string }) {

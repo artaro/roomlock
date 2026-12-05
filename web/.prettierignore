@@ -4,3 +4,8 @@ out
 build
 pnpm-lock.yaml
 package-lock.json
+next-env.d.ts
+src/lib/api/schema.ts
+e2e/screenshots
+test-results
+playwright-report

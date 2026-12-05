@@ -1,12 +1,11 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-
 import { FlatCompat } from "@eslint/eslintrc";
 import eslintConfigPrettier from "eslint-config-prettier";
 import checkFile from "eslint-plugin-check-file";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
 import sonarjs from "eslint-plugin-sonarjs";
+import { dirname } from "path";
 import tseslint from "typescript-eslint";
+import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -33,7 +32,7 @@ export default tseslint.config(
           selector:
             "ImportDeclaration[source.value='react'] > ImportNamespaceSpecifier",
           message:
-            "ห้ามใช้ Namespace Import กับ 'react' กรุณาใช้ Named Import แทน เช่น import { useState, useEffect } from 'react'",
+            "Don't use a namespace import for 'react'. Use named imports instead, e.g. import { useState, useEffect } from 'react'.",
         },
       ],
 
@@ -58,7 +57,7 @@ export default tseslint.config(
       "simple-import-sort/exports": "error",
       "check-file/folder-naming-convention": [
         "error",
-        { "src/**/": "KEBAB_CASE" },
+        { "src/**/": "NEXT_JS_APP_ROUTER_CASE" }, // kebab-case, plus [id] and (group)
       ],
 
       // --- Reduce DRY ---
@@ -66,7 +65,19 @@ export default tseslint.config(
     },
   },
   {
-    ignores: [".next/**", "node_modules/**", "out/**", "build/**"],
+    // Tests talk to local servers (the fake API, Next on localhost) over http.
+    files: ["e2e/**", "src/test/**"],
+    rules: { "sonarjs/no-clear-text-protocols": "off" },
+  },
+  {
+    ignores: [
+      ".next/**",
+      "node_modules/**",
+      "out/**",
+      "build/**",
+      "next-env.d.ts",
+      "src/lib/api/schema.ts", // generated (spec 006 R1)
+    ],
   },
   eslintConfigPrettier
 );

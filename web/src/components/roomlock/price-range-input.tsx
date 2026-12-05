@@ -1,8 +1,9 @@
 "use client";
-import * as React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { validatePriceRange, type PriceRangeError } from "@/lib/price-range";
+import { type PriceRangeError, validatePriceRange } from "@/lib/price-range";
 
 /**
  * Min and max total price (005 R7). Validates when a field loses focus and
@@ -29,14 +30,16 @@ export function PriceRangeInput({
   /** After a check that passed: on blur and on submit (Enter) (006 R13's side panel). */
   onCommit?: (min: string, max: string) => void;
 }) {
-  const [min, setMin] = React.useState(min0);
-  const [max, setMax] = React.useState(max0);
-  const [err, setErr] = React.useState<PriceRangeError | null>(() => (validateNow ? validatePriceRange(min0, max0) : null));
-  const ref = React.useRef<HTMLFieldSetElement>(null);
-  const values = React.useRef({ min, max });
+  const [min, setMin] = useState(min0);
+  const [max, setMax] = useState(max0);
+  const [err, setErr] = useState<PriceRangeError | null>(() =>
+    validateNow ? validatePriceRange(min0, max0) : null
+  );
+  const ref = useRef<HTMLFieldSetElement>(null);
+  const values = useRef({ min, max });
   values.current = { min, max };
 
-  const check = React.useCallback(() => {
+  const check = useCallback(() => {
     const e = validatePriceRange(values.current.min, values.current.max);
     setErr(e);
     onValidityChange?.(e === null);
@@ -45,21 +48,29 @@ export function PriceRangeInput({
   }, [onValidityChange, onCommit]);
 
   // Validate on submit of the enclosing form, if there is one.
-  React.useEffect(() => {
+  useEffect(() => {
     const form = ref.current?.form;
     if (!form) return;
     form.addEventListener("submit", check);
     return () => form.removeEventListener("submit", check);
   }, [check]);
 
-  const field = (key: "min" | "max", label: string, val: string, set: (s: string) => void) => {
+  const field = (
+    key: "min" | "max",
+    label: string,
+    val: string,
+    set: (s: string) => void
+  ) => {
     const id = `${idPrefix}-${key}`;
     const bad = err?.field === key;
     return (
       <div className="grid min-w-0 gap-1.5">
         <Label htmlFor={id}>{label}</Label>
         <div className="relative">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground" aria-hidden>
+          <span
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm"
+            aria-hidden
+          >
             ฿
           </span>
           <Input
@@ -77,7 +88,10 @@ export function PriceRangeInput({
             // Enter applies too (006 R13). A form with two fields and no submit
             // button never submits on Enter, so it's handled here.
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.currentTarget.form?.querySelector('[type="submit"]')) {
+              if (
+                e.key === "Enter" &&
+                !e.currentTarget.form?.querySelector('[type="submit"]')
+              ) {
                 e.preventDefault();
                 check();
               }
@@ -87,7 +101,7 @@ export function PriceRangeInput({
           />
         </div>
         {bad && (
-          <p id={`${id}-error`} className="text-xs text-destructive">
+          <p id={`${id}-error`} className="text-destructive text-xs">
             {err.message}
           </p>
         )}

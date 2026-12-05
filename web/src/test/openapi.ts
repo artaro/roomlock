@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { parse } from "yaml";
 
 // api/openapi.yaml, read by the tests that check the web against the contract (005 R6, R10).
