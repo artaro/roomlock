@@ -135,3 +135,51 @@ func TestSearchHotels_R8_EmptyIsArray(t *testing.T) {
 		t.Fatalf("body = %s, want \"data\":[] and \"count\":0", rec.Body)
 	}
 }
+
+// Spec 003 R12: invalid new parameters are a 400 on their field and never
+// reach the database.
+func TestSearchHotels_R12_BadRequest(t *testing.T) {
+	base := "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12"
+	cases := map[string]string{
+		"minPrice":  "&minPrice=abc",
+		"maxPrice":  "&minPrice=500&maxPrice=100",
+		"stars":     "&stars=4,,5",
+		"stars ":    "&stars=4&stars=5", // repeated key: 400, not silently "4"
+		"minRating": "&minRating=11",
+		"sort":      "&sort=name%3BDROP%20TABLE%20hotels",
+	}
+	for field, extra := range cases {
+		t.Run(field, func(t *testing.T) {
+			s := &fakeSearcher{}
+			rec := httptest.NewRecorder()
+			newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, base+extra, nil))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", rec.Code)
+			}
+			if !strings.Contains(rec.Body.String(), `"field":"`+strings.TrimSpace(field)+`"`) {
+				t.Fatalf("body = %s, want field %q", rec.Body, field)
+			}
+			if s.got != nil {
+				t.Fatal("searcher should not be called for invalid input")
+			}
+		})
+	}
+}
+
+// Spec 003 R1–R5: the handler passes every filter and the sort to the searcher.
+func TestSearchHotels_R1_PassesFiltersAndSort(t *testing.T) {
+	s := &fakeSearcher{}
+	rec := httptest.NewRecorder()
+	newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&minPrice=1000&maxPrice=5000&stars=5,4&minRating=8&sort=price_asc", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	p := s.got
+	if p == nil || p.MinPrice == nil || p.MaxPrice == nil || p.MinRating == nil {
+		t.Fatalf("searcher got %+v, want every filter set", p)
+	}
+	if *p.MinPrice != "1000.00" || *p.MaxPrice != "5000.00" || len(p.Stars) != 2 || *p.MinRating != "8.0" || p.Sort != hotel.SortPriceAsc {
+		t.Fatalf("searcher got %+v", p)
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/artaro/roomlock/api/internal/hotel"
@@ -22,24 +21,22 @@ type errorBody struct {
 }
 
 // GET /hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=2
+//
+//	&minPrice=1000&maxPrice=5000&stars=4,5&minRating=8&sort=price_asc (spec 003, all optional)
 func searchHotels(logger *slog.Logger, hotels HotelSearcher, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-
-		guests := 1
-		if g := q.Get("guests"); g != "" {
-			n, err := strconv.Atoi(g)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, errorBody{
-					Error:   "invalid_request",
-					Details: &hotel.ValidationError{Field: "guests", Message: "must be a number"},
-				})
-				return
-			}
-			guests = n
+		if len(q["stars"]) > 1 { // stars=4&stars=5 would otherwise silently become 4
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid_request", Details: &hotel.ValidationError{
+				Field: "stars", Message: "send one comma-separated value, e.g. stars=4,5",
+			}})
+			return
 		}
-
-		params, err := hotel.ParseSearchParams(q.Get("city"), q.Get("checkIn"), q.Get("checkOut"), guests, now())
+		params, err := hotel.ParseSearchParams(hotel.RawQuery{
+			City: q.Get("city"), CheckIn: q.Get("checkIn"), CheckOut: q.Get("checkOut"), Guests: q.Get("guests"),
+			MinPrice: q.Get("minPrice"), MaxPrice: q.Get("maxPrice"), Stars: q.Get("stars"),
+			MinRating: q.Get("minRating"), Sort: q.Get("sort"),
+		}, now())
 		if err != nil {
 			v, _ := err.(*hotel.ValidationError)
 			writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid_request", Details: v})
