@@ -4,24 +4,50 @@
 For every spec in docs/specs/:
   * every requirement ID in section 5 appears in the section 8 test plan;
   * every Go test named in section 8 (`TestX_R3_...`, or a `TestX_R3_*`
-    prefix) exists as a func in api/**/*_test.go.
+    prefix) exists as a func in api/**/*_test.go;
+  * every web test named in section 8 (`005 R5: title`) exists as a
+    test(...) or it(...) title in web/src/**/*.test.ts(x) or
+    web/e2e/**/*.spec.ts (spec 005 R17). A title built from a template
+    string (`005 R12: no axe violations (${state})`) matches on its text
+    before the first `${`.
 
 Specs with status Done fail the build on any problem. Specs still being
 implemented only get warnings, because their tests land PR by PR.
 Rows proven by a measurement or a CI step name no test and are skipped.
 
 Run from the repository root: python3 scripts/check_spec_tests.py
+(or pass another root, as scripts/test_check_spec_tests.py does).
 """
 import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parent.parent
 SPECS = sorted((ROOT / "docs" / "specs").glob("[0-9][0-9][0-9]-*.md"))
+SKIP_DIRS = {"node_modules", ".next"}
 
 tests = set()
 for f in (ROOT / "api").rglob("*_test.go"):
     tests.update(re.findall(r"^func (Test\w+)\(", f.read_text(), re.M))
+
+
+def web_files():
+    for base, pattern in (("web/src", "*.test.ts"), ("web/src", "*.test.tsx"), ("web/e2e", "*.spec.ts")):
+        for f in (ROOT / base).rglob(pattern):
+            if not SKIP_DIRS.intersection(f.parts):
+                yield f
+
+
+WEB_TITLE = re.compile(r"""\b(?:test|it)\(\s*['"`](\d{3} R\d+:[^'"`$]*)(\$\{)?""")
+web_exact, web_prefix = set(), set()
+for f in web_files():
+    for title, templated in WEB_TITLE.findall(f.read_text()):
+        # "005 R12: no axe violations (${x})" -> "005 R12: no axe violations"
+        (web_prefix if templated else web_exact).add(title.rstrip(" ([-,:") if templated else title)
+
+
+def web_test_exists(name):
+    return name in web_exact or any(name.startswith(p) or p.startswith(name) for p in web_prefix)
 
 
 def section(text, n):
@@ -52,6 +78,10 @@ for spec in SPECS:
         elif name not in tests:
             problems.append(f"{name} is in the test plan but not in the code")
 
+    for name in sorted(set(re.findall(r"`(\d{3} R\d+:[^`]+)`", plan))):
+        if not web_test_exists(name):
+            problems.append(f"web test '{name}' is in the test plan but not in web/")
+
     for p in problems:
         level = "error" if strict else "warning"
         print(f"{level}: {spec.name} ({status}): {p}")
@@ -60,5 +90,5 @@ for spec in SPECS:
     else:
         warnings += len(problems)
 
-print(f"checked {len(SPECS)} specs against {len(tests)} tests: {errors} errors, {warnings} warnings")
+print(f"checked {len(SPECS)} specs against {len(tests)} Go tests and {len(web_exact) + len(web_prefix)} web tests: {errors} errors, {warnings} warnings")
 sys.exit(1 if errors else 0)
