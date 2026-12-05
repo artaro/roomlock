@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import type { RoomType } from "@/fixtures/types";
+import { HotelPhoto } from "./hotel-photo";
 import { Price } from "./price";
 
 /** One room type (005 R9): price, "Only N left", sold out, or no dates. */
@@ -13,7 +14,10 @@ export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number |
   const fewLeft = a !== null && a.available && a.roomsLeft >= 1 && a.roomsLeft <= 3;
   return (
     <div className={cn("flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between", soldOut && "text-muted-foreground")}>
-      <div className="min-w-0 space-y-1">
+      <div className="flex min-w-0 items-center gap-3">
+        {/* Photo slot: a placeholder until the API has room images (backlog). */}
+        <HotelPhoto className="aspect-[4/3] w-24 shrink-0 rounded-lg [&_svg]:size-5" />
+        <div className="min-w-0 space-y-1">
         {/* "Only N left" sits by the name: it is this room type that is running out. */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="font-display font-bold">{room.name}</h3>
@@ -22,6 +26,7 @@ export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number |
         <div className="inline-flex items-center gap-1 text-sm text-muted-foreground">
           <Users className="size-3.5" aria-hidden />
           Up to {plural(room.capacity, "guest", "guests")}
+        </div>
         </div>
       </div>
       {/* Price is always right-aligned next to Reserve, so nothing beside it moves it. */}
