@@ -101,6 +101,64 @@ jobs:
           path: web/e2e/screenshots/
           if-no-files-found: ignore
 
+  stack:
+    name: Pages on the real stack (spec 006 R27)
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: roomlock
+          POSTGRES_PASSWORD: roomlock
+          POSTGRES_DB: roomlock
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U roomlock -d roomlock"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Migrate and seed (50 hotels per city, 30 days)
+        working-directory: api
+        run: |
+          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.18.3
+          migrate -path migrations -database "$DATABASE_URL" up
+          go run ./cmd/seed -hotels-per-city 50 -days 30 -reset
+      - name: Start the API
+        working-directory: api
+        run: |
+          go build -o /tmp/roomlock-api ./cmd/api
+          nohup /tmp/roomlock-api > /tmp/api.log 2>&1 &
+          for _ in $(seq 60); do curl -sf http://localhost:8080/readyz && exit 0; sleep 1; done
+          cat /tmp/api.log; exit 1
+      - run: npm ci
+        working-directory: web
+      - name: Build
+        working-directory: web
+        run: npm run build
+      - name: Install Chromium for Playwright
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Pages against the API (Playwright)
+        working-directory: web
+        env:
+          API_URL: http://localhost:8080
+        run: npm run e2e:stack
+      - name: API log
+        if: failure()
+        run: cat /tmp/api.log
+
   images:
     name: Docker images build
     runs-on: ubuntu-latest
