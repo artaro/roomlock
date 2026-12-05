@@ -89,4 +89,31 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #24 | 005 | should-fix | test-robustness | R15 font check used document.fonts.check(), which passes when no face of the family exists | Asserts a loaded Noto Sans Thai face; mutation-checked by dropping the import | - |
 | #25 | 005 | should-fix | test-robustness | Mockup pickers used the real clock while showing a fixed 15–17 Jan 2027 stay, so the R13a test and the mockup break after that date | Mockups pin earliest check-in to 5 Jan 2027 (no-dates keeps the real clock); R13a also runs with the clock at 1 Mar 2027 | - |
 | #25 | 005 | should-fix | other | CI build step piped into tee without pipefail, so a failed next build showed green | Build step runs with shell: bash (-eo pipefail) | - |
+| #27 | 006 | should-fix | other: timezone-handling | Date objects crossing the RSC boundary shift the URL day west of UTC (R6) | Only YYYY-MM-DD strings cross; e2e in America/Los_Angeles | - |
+| #27 | 006 | should-fix | spec-sql-mismatch | aria-live heading inside keyed Suspense is remounted, so the count is never announced (R8) | Persistent announcer outside the boundary | - |
+| #27 | 006 | should-fix | spec-accuracy | Heading n = hotels shown but rendered on the server, can't follow Load more (R8/R14) | h1 rendered by the client ResultsList | - |
+| #27 | 006 | should-fix | spec-sql-mismatch | router.refresh in a transition never shows the skeleton on Try again (R11) | ErrorState swaps to the skeleton while isPending | - |
+| #27 | 006 | should-fix | spec-sql-mismatch | React cache() keys objects by reference; getHotel(id, q) makes 2 calls (R15) | loadHotel takes only strings and does R17's retry | P1 |
+| #27 | 006 | should-fix | spec-sql-mismatch | Home page is pre-rendered at build, so popular-city dates freeze (R22) | await connection(); test compares with server clock | - |
+| #27 | 006 | should-fix | missing-edge-test | Filter and form controls don't re-sync from the URL on back/forward (R13) | Controls keyed by canonical URL; back test added | - |
+| #27 | 006 | should-fix | null-handling | Missing guests: shown and linked value undefined across search and hotel pages | Absent guests = 1 everywhere (R4, R7, R15) | P3 |
+| #27 | 006 | should-fix | input-validation | Out-of-range/malformed URL guests and stale dates in stepper/picker undefined | Stepper shows 1; R17 bar starts empty | P2 |
+| #27 | 006 | should-fix | test-robustness | Fake API can't produce filter 400, Load-more failure+retry, page 2; only-005-fixtures claim untrue | Badfilter, Flaky rows; e2e.ts fixtures validated | - |
+| #27 | 006 | should-fix | test-robustness | no-fit test URL repeats guests, so first value 2 is used and no-fit isn't reached | R23 URLs written in full | - |
+| #27 | 006 | should-fix | test-robustness | /__calls read-and-clear races under fullyParallel | Log filtered by city tag or path, never cleared | - |
+| #27 | 006 | nit | spec-accuracy | Component prop changes understated | Each component's new props listed in Scope | - |
+| #27 | 006 | nit | input-validation | loadMore trusts the client's search object; thrown action unhandled | Picks R4 keys, caps cursor, client catches throws | P2 |
+| #27 | 006 | nit | input-validation | Mobile Sheet invalid price, no-op apply, stray stars values unspecified | Stated in R13 with a test | P2 |
+| #27 | 006 | nit | spec-accuracy | Back to results breaks R4's guests rule and carries stale dates | R20 follows R4, drops rejected dates | - |
+| #27 | 006 | nit | naming-style | hotels vs stays mixed despite one-vocabulary claim | Real pages say hotels everywhere | - |
+| #27 | 006 | nit | spec-accuracy | Headings for empty/invalid/error states and skeleton city unspecified | Each state's h1 stated | - |
+| #27 | 006 | nit | spec-accuracy | No-JS search claim untrue | Assumption reworded | - |
+| #27 | 006 | nit | spec-accuracy | Stack job is the fourth job; missing Playwright install and DATABASE_URL | Fixed in section 6 | - |
+| #27 | 006 | nit | docs-trail | openapi-fetch and server-only not pinned | Pinned in Scope | - |
+| #27 | 006 | nit | api-contract | stars forwarding shape ambiguous | Sent as a string array, serialised stars=4,5 | - |
+| #27 | 006 | nit | test-robustness | Fixed 2027 dates in tests will be in the past within weeks | Relative dates; mock checks today | - |
+| #27 | 006 | nit | missing-edge-test | R23 drops modal-open, loading and Load-more-error scans | Added: 72 scans | - |
+| #27 | 006 | nit | missing-edge-test | No mock for invalid id / invalid other field; no-fit fixture has another id | Rows added; id rewritten; other field unit-tested | - |
+| #27 | 006 | nit | input-validation | 400 with non-JSON body: invalid or error undefined | R3: error | P2 |
+| #27 | 006 | nit | spec-sql-mismatch | Popular-city seed claim unverified; not-found.tsx and titles missing | Seed counts pasted; tree and titles added | P1 |
 <!-- review-log:end -->
