@@ -7,7 +7,7 @@ export function Calendar({ className, classNames, ...props }: DayPickerProps) {
   return (
     <DayPicker
       showOutsideDays={false}
-      labels={{ labelDayButton: (d, m) => `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "long", year: "numeric", weekday: "long" })}${m.selected ? ", selected" : ""}` }}
+      labels={{ labelDayButton: (d, m) => `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}, ${d.toLocaleDateString("en-GB", { weekday: "long" })}${m.selected ? ", selected" : ""}` }}
       className={cn("p-1", className)}
       classNames={{
         months: "relative flex flex-col gap-4 sm:flex-row",
@@ -22,9 +22,9 @@ export function Calendar({ className, classNames, ...props }: DayPickerProps) {
         week: "mt-1 flex",
         day: "relative size-10 p-0 text-center text-sm",
         day_button: "size-10 rounded-md outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none",
-        range_start: "rounded-l-md bg-accent [&>button]:bg-primary [&>button]:text-primary-foreground",
-        range_end: "rounded-r-md bg-accent [&>button]:bg-primary [&>button]:text-primary-foreground",
-        range_middle: "bg-accent text-accent-foreground [&>button]:rounded-none",
+        range_start: "rounded-l-md bg-primary-subtle [&>button]:bg-primary [&>button]:text-primary-foreground",
+        range_end: "rounded-r-md bg-primary-subtle [&>button]:bg-primary [&>button]:text-primary-foreground",
+        range_middle: "bg-primary-subtle text-foreground [&>button]:rounded-none",
         selected: "",
         today: "font-semibold underline underline-offset-4",
         disabled: "text-muted-foreground opacity-50",

@@ -11,7 +11,7 @@ export const RANGE = { from: new Date(2027, 0, 15), to: new Date(2027, 0, 17) };
 
 export function SearchForm({ openDates }: { openDates?: boolean }) {
   return (
-    <form className="grid gap-3 rounded-xl border bg-card p-3 shadow-sm md:grid-cols-[1.3fr_1.6fr_1fr_auto] md:items-end" onSubmit={(e) => e.preventDefault()}>
+    <form className="grid gap-3 rounded-2xl bg-card p-3 shadow-raised md:grid-cols-[1.3fr_1.6fr_1fr_auto] md:items-end" onSubmit={(e) => e.preventDefault()}>
       <div className="grid gap-1.5">
         <Label htmlFor="city">Where</Label>
         <div className="relative">
@@ -27,7 +27,7 @@ export function SearchForm({ openDates }: { openDates?: boolean }) {
         <span id="guests-label" className="text-sm font-medium leading-none">Guests</span>
         <GuestsStepper value={2} labelId="guests-label" />
       </div>
-      <Button type="submit" className="md:w-auto"><Search />Search</Button>
+      <Button type="submit" className="md:w-auto md:px-6"><Search />Search</Button>
     </form>
   );
 }

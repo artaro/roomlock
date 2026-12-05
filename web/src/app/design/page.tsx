@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ToggleChip } from "@/components/ui/toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card } from "@/components/ui/card";
@@ -20,7 +21,7 @@ import { hotelAvailable } from "@/fixtures/hotel";
 
 export const metadata: Metadata = { title: "Design system · Roomlock", robots: { index: false } };
 
-const TOKENS = ["background", "foreground", "card", "muted", "muted-foreground", "primary", "primary-foreground", "secondary", "accent", "urgency", "urgency-foreground", "destructive", "border", "input", "ring"];
+const TOKENS = ["background", "foreground", "card", "muted", "muted-foreground", "primary", "primary-foreground", "primary-subtle", "secondary", "urgency", "urgency-foreground", "destructive", "border", "input", "ring", "photo"];
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
@@ -52,9 +53,9 @@ export default function DesignPage() {
 
         <Section id="type" title="Type scale">
           <div className="space-y-2">
-            <p className="text-3xl font-semibold tracking-tight">Riverside Teak House <span className="text-sm font-normal text-muted-foreground">3xl / page title</span></p>
-            <p className="text-xl font-semibold">4 hotels in Bangkok <span className="text-sm font-normal text-muted-foreground">xl / section</span></p>
-            <p className="text-lg font-semibold">Garden Double <span className="text-sm font-normal text-muted-foreground">lg / card title</span></p>
+            <p className="font-display text-4xl font-extrabold tracking-tight">Riverside Teak House <span className="text-sm font-normal text-muted-foreground">3xl / page title</span></p>
+            <p className="font-display text-[28px] font-bold">4 hotels in Bangkok <span className="text-sm font-normal text-muted-foreground">xl / section</span></p>
+            <p className="font-display text-xl font-bold">Garden Double <span className="text-sm font-normal text-muted-foreground">lg / card title</span></p>
             <p>Breakfast is served on the river terrace. <span className="text-sm text-muted-foreground">base / body</span></p>
             <p className="text-sm text-muted-foreground">Sleeps 2 · total for 2 nights <span>sm / meta</span></p>
           </div>
@@ -87,6 +88,10 @@ export default function DesignPage() {
               <div className="flex items-center gap-2"><Checkbox id="c3" disabled /><Label htmlFor="c3">Disabled</Label></div>
             </div>
           </div>
+        </Section>
+
+        <Section id="toggle-chip" title="ToggleChip">
+          <div className="flex flex-wrap gap-2"><ToggleChip defaultPressed>5 stars</ToggleChip><ToggleChip>4 stars</ToggleChip><ToggleChip disabled>3 stars</ToggleChip></div>
         </Section>
 
         <Section id="date-range-picker" title="DateRangePicker">

@@ -8,11 +8,11 @@ export function Stars({ n }: { n: number }) {
   );
 }
 export function Rating({ value }: { value: number | null }) {
-  if (value === null) return <Badge variant="outline">New</Badge>;
+  if (value === null) return <Badge variant="outline" className="w-fit rounded-full">New</Badge>;
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="rounded-md bg-primary px-1.5 py-0.5 text-sm font-semibold text-primary-foreground tabular-nums">{value.toFixed(1)}</span>
-      <span className="text-sm text-muted-foreground">{value >= 9 ? "Exceptional" : value >= 8 ? "Excellent" : value >= 7 ? "Very good" : "Good"}</span>
+    <span className="inline-flex w-fit items-center gap-1.5">
+      <span className="rounded-md bg-foreground px-1.5 py-0.5 text-sm font-bold text-background tabular-nums">{value.toFixed(1)}</span>
+      <span className="text-sm font-semibold">{value >= 9 ? "Exceptional" : value >= 8 ? "Excellent" : value >= 7 ? "Very good" : "Good"}</span>
     </span>
   );
 }

@@ -3,9 +3,15 @@ import * as React from "react";
 import type { DateRange } from "react-day-picker";
 import { CalendarDays } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Calendar } from "@/components/ui/calendar";
+import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { NIGHTS_MAX } from "@/lib/limits";
+
+// Loaded only when the picker opens, so react-day-picker stays out of First Load JS (R16).
+const Calendar = dynamic(() => import("@/components/ui/calendar").then((m) => m.Calendar), {
+  ssr: false,
+  loading: () => <div className="h-[340px] w-[296px] animate-pulse rounded-md bg-muted" aria-hidden />,
+});
 
 const fmt = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const nightsBetween = (a: Date, b: Date) => Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
@@ -28,13 +34,14 @@ export function DateRangePicker({ value, onChange, earliest, defaultOpen, id, cl
   ];
   return (
     <Popover defaultOpen={defaultOpen}>
-      <PopoverTrigger id={id} className={cn("flex h-10 w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring", !range?.from && "text-muted-foreground", className)}>
+      <PopoverTrigger id={id} className={cn("flex h-11 w-full items-center gap-2 rounded-md border border-input bg-card px-3 text-left text-[15px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring", !range?.from && "text-muted-foreground", className)}>
         <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <span className="truncate">{rangeLabel(range)}</span>
       </PopoverTrigger>
-      <PopoverContent className="w-auto">
+      <PopoverContent className="w-auto" onOpenAutoFocus={(e) => e.preventDefault()}>
         <Calendar
           mode="range"
+          autoFocus
           numberOfMonths={1}
           defaultMonth={range?.from ?? earliest}
           selected={range}

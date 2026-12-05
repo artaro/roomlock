@@ -11,7 +11,7 @@ export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number |
   return (
     <div className={cn("flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between", soldOut && "text-muted-foreground")}>
       <div className="space-y-1">
-        <div className="font-medium">{room.name}</div>
+        <div className="font-display font-bold">{room.name}</div>
         <div className="inline-flex items-center gap-1 text-sm text-muted-foreground"><Users className="size-3.5" aria-hidden />Sleeps {room.capacity}</div>
       </div>
       <div className="flex items-center justify-between gap-4 sm:justify-end">
@@ -19,12 +19,12 @@ export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number |
         {soldOut && <span className="text-sm">Sold out for these dates</span>}
         {a !== null && a.available && a.totalPrice !== null && (
           <>
-            <div className="text-right">
-              <div className="flex items-center justify-end gap-2">
+            <div className="sm:text-right">
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                 {a.roomsLeft <= 3 && <Badge variant="urgency">Only {a.roomsLeft} left</Badge>}
-                <Price amount={a.totalPrice} className="text-lg font-semibold tabular-nums" />
+                <Price amount={a.totalPrice} className="font-display text-lg font-extrabold tabular-nums" />
               </div>
-              <div className="text-xs text-muted-foreground">total for {nights} {nights === 1 ? "night" : "nights"}</div>
+              <div className="text-xs text-muted-foreground">total, {nights} {nights === 1 ? "night" : "nights"}</div>
             </div>
             <Button>Reserve</Button>
           </>
