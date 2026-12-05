@@ -341,6 +341,18 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
+**Measurements (2026-12-05, PR 4).**
+
+- R26, First Load JS from `npm run build` (Node 22, Next.js 15.5.29): `/` 150 kB, `/search` 167 kB, `/hotels/[id]` 148 kB, all under the 170 kB budget. CI checks it on every PR.
+- R28, `scripts/measure_pages.sh` on the default seed (500 hotels, 90 days), Go API and `next start` on one 4-core cloud container (Xeon 2.1 GHz), 10 warm-up then 100 sequential requests, dates today + 7 to + 10, 2 guests:
+
+| Page | p50 | p95 | max |
+|---|---|---|---|
+| `/search?city=Bangkok&…` | 25 ms | 32 ms | 35 ms |
+| `/hotels/1?…` | 10 ms | 16 ms | 26 ms |
+
+Both p95s are about a tenth of the 300 ms limit. The numbers come from a warm machine with Postgres, the API and Next on the same host, so they leave out network time between services.
+
 ## 12. Interview notes
 
 "The search page is a server component, so the browser never talks to the Go API: Next calls it on the server, with types generated from our OpenAPI file. If someone changes the contract and forgets the web, CI fails because the generated file is stale. The whole search lives in the URL, so reload, back and sharing just work, and the form and filters only change the URL. Every API call ends in one of four outcomes (ok, invalid, not found, error), and TypeScript makes each page handle all four. That's how an old link with past dates shows a friendly 'pick new dates' instead of a crash. Results stream in behind a skeleton, with the Suspense boundary keyed by the URL so each new search shows it again. The trade-off I found in a prototype is that streaming fixes the status at 200, so an unknown hotel gets `noindex` rather than a real 404. Most page tests run against a small fake API that serves fixtures validated against the contract, so I can force a timeout or a 500. One CI job then runs everything against the real Go API and Postgres, and checks the price on a search card equals the cheapest room on the hotel page."

@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "e2e": "playwright test --trace off",
+    "e2e:stack": "playwright test --config playwright.stack.config.ts --trace off",
     "gen:api": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.ts"
   },
   "dependencies": {
