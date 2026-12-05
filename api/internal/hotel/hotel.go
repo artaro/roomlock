@@ -5,6 +5,9 @@ package hotel
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,8 +16,36 @@ const (
 	dateLayout   = "2006-01-02"
 	maxNights    = 30
 	maxGuests    = 10
+	maxStarsList = 5
 	defaultLimit = 20
 )
+
+// Sort is a validated sort order. Only these values ever reach SQL, so the
+// user's text never becomes part of a query (spec 003, "safe dynamic ordering").
+type Sort string
+
+const (
+	SortRating    Sort = "rating" // default: best rated first, unrated last
+	SortPriceAsc  Sort = "price_asc"
+	SortPriceDesc Sort = "price_desc"
+)
+
+var (
+	// Up to 10 digits before the point and 2 after (NUMERIC(12,2)).
+	priceRe = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,2})?$`)
+	// 0 to 10 with at most one decimal place.
+	ratingRe = regexp.MustCompile(`^(10(\.0)?|[0-9](\.[0-9])?)$`)
+)
+
+// RawQuery holds the query-string values exactly as received. Empty means
+// omitted (spec 003 R13).
+type RawQuery struct {
+	City, CheckIn, CheckOut, Guests string
+	MinPrice, MaxPrice              string
+	Stars                           string // comma-separated, e.g. "4,5"
+	MinRating                       string
+	Sort                            string
+}
 
 // SearchParams is a validated hotel search request.
 type SearchParams struct {
@@ -22,7 +53,15 @@ type SearchParams struct {
 	CheckIn  time.Time // first night of the stay
 	CheckOut time.Time // day the guest leaves (not a night that is booked)
 	Guests   int
-	Limit    int
+	// Optional filters (spec 003). nil means "no filter". Prices and the
+	// rating stay decimal strings, normalized ("4000" -> "4000.00"), so no
+	// float rounding happens before Postgres casts them to numeric.
+	MinPrice  *string
+	MaxPrice  *string
+	Stars     []int // sorted, no duplicates; never an empty non-nil slice (R13)
+	MinRating *string
+	Sort      Sort
+	Limit     int
 }
 
 // Nights is the number of nights between check-in and check-out.
@@ -46,17 +85,17 @@ func IsValidationError(err error) bool {
 
 // ParseSearchParams turns raw query-string values into SearchParams.
 // `today` is passed in, rather than read from the clock, so tests are deterministic.
-func ParseSearchParams(city, checkIn, checkOut string, guests int, today time.Time) (SearchParams, error) {
-	city = strings.TrimSpace(city)
+func ParseSearchParams(raw RawQuery, today time.Time) (SearchParams, error) {
+	city := strings.TrimSpace(raw.City)
 	if city == "" {
 		return SearchParams{}, &ValidationError{"city", "is required"}
 	}
 
-	in, err := time.Parse(dateLayout, checkIn)
+	in, err := time.Parse(dateLayout, raw.CheckIn)
 	if err != nil {
 		return SearchParams{}, &ValidationError{"checkIn", "must be a date like 2027-01-31"}
 	}
-	out, err := time.Parse(dateLayout, checkOut)
+	out, err := time.Parse(dateLayout, raw.CheckOut)
 	if err != nil {
 		return SearchParams{}, &ValidationError{"checkOut", "must be a date like 2027-01-31"}
 	}
@@ -69,14 +108,98 @@ func ParseSearchParams(city, checkIn, checkOut string, guests int, today time.Ti
 		return SearchParams{}, &ValidationError{"checkOut", "must be after checkIn"}
 	}
 
-	p := SearchParams{City: city, CheckIn: in, CheckOut: out, Guests: guests, Limit: defaultLimit}
+	p := SearchParams{City: city, CheckIn: in, CheckOut: out, Guests: 1, Sort: SortRating, Limit: defaultLimit}
 	if p.Nights() > maxNights {
 		return SearchParams{}, &ValidationError{"checkOut", fmt.Sprintf("stay cannot be longer than %d nights", maxNights)}
 	}
-	if guests < 1 || guests > maxGuests {
-		return SearchParams{}, &ValidationError{"guests", fmt.Sprintf("must be between 1 and %d", maxGuests)}
+
+	if raw.Guests != "" { // spec 002 R9: omitted means 1
+		n, err := strconv.Atoi(raw.Guests)
+		if err != nil || n < 1 || n > maxGuests {
+			return SearchParams{}, &ValidationError{"guests", fmt.Sprintf("must be a whole number from 1 to %d", maxGuests)}
+		}
+		p.Guests = n
+	}
+
+	if err := parseFilters(raw, &p); err != nil {
+		return SearchParams{}, err
 	}
 	return p, nil
+}
+
+// parseFilters validates the optional spec 003 parameters (R12, R13).
+func parseFilters(raw RawQuery, p *SearchParams) error {
+	var minCents, maxCents int64
+	if raw.MinPrice != "" {
+		s, cents, ok := normalizePrice(raw.MinPrice)
+		if !ok {
+			return &ValidationError{"minPrice", "must be an amount like 1500 or 1500.50"}
+		}
+		p.MinPrice, minCents = &s, cents
+	}
+	if raw.MaxPrice != "" {
+		s, cents, ok := normalizePrice(raw.MaxPrice)
+		if !ok {
+			return &ValidationError{"maxPrice", "must be an amount like 1500 or 1500.50"}
+		}
+		p.MaxPrice, maxCents = &s, cents
+	}
+	if p.MinPrice != nil && p.MaxPrice != nil && minCents > maxCents {
+		return &ValidationError{"maxPrice", "must not be less than minPrice"}
+	}
+
+	if raw.Stars != "" {
+		parts := strings.Split(raw.Stars, ",")
+		if len(parts) > maxStarsList {
+			return &ValidationError{"stars", fmt.Sprintf("can list at most %d values", maxStarsList)}
+		}
+		seen := map[int]bool{}
+		for _, part := range parts {
+			n, err := strconv.Atoi(part)
+			if err != nil || n < 1 || n > 5 {
+				return &ValidationError{"stars", "must be numbers from 1 to 5, separated by commas"}
+			}
+			if !seen[n] {
+				seen[n] = true
+				p.Stars = append(p.Stars, n)
+			}
+		}
+		sort.Ints(p.Stars)
+	}
+
+	if raw.MinRating != "" {
+		if !ratingRe.MatchString(raw.MinRating) {
+			return &ValidationError{"minRating", "must be a number from 0 to 10 with at most 1 decimal place"}
+		}
+		s := raw.MinRating
+		if !strings.Contains(s, ".") {
+			s += ".0"
+		}
+		p.MinRating = &s
+	}
+
+	switch Sort(raw.Sort) {
+	case "":
+		// default stays SortRating (R6)
+	case SortRating, SortPriceAsc, SortPriceDesc:
+		p.Sort = Sort(raw.Sort)
+	default:
+		return &ValidationError{"sort", "must be one of rating, price_asc, price_desc"}
+	}
+	return nil
+}
+
+// normalizePrice checks a price and returns it with exactly 2 decimals,
+// plus its value in cents for comparing min and max without floats.
+func normalizePrice(s string) (string, int64, bool) {
+	if !priceRe.MatchString(s) {
+		return "", 0, false
+	}
+	whole, frac, _ := strings.Cut(s, ".")
+	frac = (frac + "00")[:2]
+	w, _ := strconv.ParseInt(whole, 10, 64) // at most 10 digits: fits
+	f, _ := strconv.ParseInt(frac, 10, 64)
+	return strconv.FormatInt(w, 10) + "." + frac, w*100 + f, true
 }
 
 // Result is one hotel in the search results.

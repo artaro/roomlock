@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Implementing |
 | Depends on | 002 |
 | Implementation PRs | (filled in later) |
 
@@ -304,3 +304,4 @@ No [BLOCKING] questions.
 
 - 2026-12-05: Draft created. Query prototyped against the default seed before writing the design.
 - 2026-12-05: Independent review ([comment](https://github.com/artaro/roomlock/pull/13#issuecomment-7435603694)). R11 now validates the cursor's position value and length, so a hand-edited cursor can't cause a 500; the "moving rows" risk corrected (normal bookings move `fromPrice`, not only price edits); R16 states exact parameters; fingerprint is a JSON array after defaults, with `minRating` normalized; `minRating` is a pattern-checked string in OpenAPI; empty `stars` is `nil`; `cursor` has `maxLength: 256`.
+- 2026-12-05: Approved (merged in #13). Status set to Implementing.

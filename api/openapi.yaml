@@ -1,8 +1,8 @@
-# Source of truth for the HTTP API (spec 002 section 6). Lint: make lint-api
+# Source of truth for the HTTP API (specs 002 and 003, section 6). Lint: make lint-api
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.2.0
+  version: 0.3.0
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -17,9 +17,20 @@ paths:
         - { name: checkIn,  in: query, required: true,  schema: { type: string, format: date } }
         - { name: checkOut, in: query, required: true,  schema: { type: string, format: date } }
         - { name: guests,   in: query, required: false, schema: { type: integer, minimum: 1, maximum: 10, default: 1 } }
+        - { name: minPrice,  in: query, required: false, schema: { type: string, pattern: "^[0-9]{1,10}(\\.[0-9]{1,2})?$" }, description: "Lowest total stay price, THB" }
+        - { name: maxPrice,  in: query, required: false, schema: { type: string, pattern: "^[0-9]{1,10}(\\.[0-9]{1,2})?$" }, description: "Highest total stay price, THB" }
+        - name: stars
+          in: query
+          required: false
+          description: "Comma-separated star ratings, e.g. 4,5"
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 5, items: { type: integer, minimum: 1, maximum: 5 } }
+        - { name: minRating, in: query, required: false, schema: { type: string, pattern: "^(10(\\.0)?|[0-9](\\.[0-9])?)$" }, description: "0 to 10, at most 1 decimal place" }
+        - { name: sort,      in: query, required: false, schema: { type: string, enum: [rating, price_asc, price_desc], default: rating } }
       responses:
         "200":
-          description: Matching hotels, best rated first, at most 20
+          description: Matching hotels in the requested order, at most 20
           content:
             application/json:
               schema:
