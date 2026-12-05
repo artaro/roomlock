@@ -15,6 +15,8 @@ export function PriceRangeInput({
   idPrefix = "price",
   validateNow,
   onValidityChange,
+  onChange,
+  onCommit,
 }: {
   min?: string;
   max?: string;
@@ -22,6 +24,10 @@ export function PriceRangeInput({
   /** Show the error for the initial values at once (/design's error states). */
   validateNow?: boolean;
   onValidityChange?: (valid: boolean) => void;
+  /** Every edit, for a parent that holds the values (006 R13's Sheet). */
+  onChange?: (min: string, max: string) => void;
+  /** After a check that passed: on blur and on submit (Enter) (006 R13's side panel). */
+  onCommit?: (min: string, max: string) => void;
 }) {
   const [min, setMin] = React.useState(min0);
   const [max, setMax] = React.useState(max0);
@@ -34,8 +40,9 @@ export function PriceRangeInput({
     const e = validatePriceRange(values.current.min, values.current.max);
     setErr(e);
     onValidityChange?.(e === null);
+    if (e === null) onCommit?.(values.current.min, values.current.max);
     return e;
-  }, [onValidityChange]);
+  }, [onValidityChange, onCommit]);
 
   // Validate on submit of the enclosing form, if there is one.
   React.useEffect(() => {
@@ -61,7 +68,11 @@ export function PriceRangeInput({
             className="pl-7"
             placeholder={key === "min" ? "No min" : "No max"}
             value={val}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => {
+              set(e.target.value);
+              const next = { ...values.current, [key]: e.target.value };
+              onChange?.(next.min, next.max);
+            }}
             onBlur={check}
             aria-invalid={bad || undefined}
             aria-describedby={bad ? `${id}-error` : undefined}

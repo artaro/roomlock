@@ -7,7 +7,8 @@ import { Rating, Stars } from "./rating";
 import { RoomTypeRow } from "./room-type-row";
 
 /** The hotel page's heading block (005 R9): map link and description only when present. */
-export function HotelOverview({ hotel }: { hotel: HotelDetail }) {
+/** On the real page the map link opens OpenStreetMap in a new tab (006 R20); the mockups keep "#map". */
+export function HotelOverview({ hotel, mapHref }: { hotel: HotelDetail; mapHref?: (lat: number, lng: number) => string }) {
   const hasMap = hotel.lat !== null && hotel.lng !== null; // 0 is a real coordinate
   return (
     <div className="space-y-3">
@@ -19,8 +20,13 @@ export function HotelOverview({ hotel }: { hotel: HotelDetail }) {
           {hotel.city}
         </span>
         {hasMap && (
-          <a href="#map" className="inline-flex min-h-6 items-center rounded-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring">
+          <a
+            href={mapHref ? mapHref(hotel.lat!, hotel.lng!) : "#map"}
+            {...(mapHref ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+            className="inline-flex min-h-6 items-center rounded-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+          >
             View on map
+            {mapHref && <span className="sr-only"> (opens in a new tab)</span>}
           </a>
         )}
       </div>

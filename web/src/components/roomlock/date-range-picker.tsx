@@ -23,9 +23,11 @@ type Props = {
   className?: string;
   /** The visible label's id: the trigger is named "<label> <range>", so its name contains its text. */
   labelId: string;
+  /** Marks the trigger invalid and links its error message (006 R7, R19). */
+  errorId?: string;
 };
 
-export function DateRangePicker({ value, onChange, earliest: fixedEarliest, id, className, labelId }: Props) {
+export function DateRangePicker({ value, onChange, earliest: fixedEarliest, id, className, labelId, errorId }: Props) {
   const valueId = React.useId();
   const [range, setRange] = React.useState<Range | undefined>(value);
   // Computed in the browser on first open: the calendar never renders on the server.
@@ -47,6 +49,8 @@ export function DateRangePicker({ value, onChange, earliest: fixedEarliest, id, 
       <PopoverTrigger
         id={id}
         aria-labelledby={`${labelId} ${valueId}`}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
         className={cn(
           "flex h-11 w-full items-center gap-2 rounded-md border border-input bg-card px-3 text-left text-[15px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
           !range?.from && "text-muted-foreground",

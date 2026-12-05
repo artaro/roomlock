@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "gen:api": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -26,9 +27,11 @@
     "clsx": "^2.1.1",
     "lucide-react": "^1.88.0",
     "next": "15.5.29",
+    "openapi-fetch": "0.17.0",
     "react": "19.1.0",
     "react-day-picker": "9.14.0",
     "react-dom": "19.1.0",
+    "server-only": "0.0.1",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
@@ -47,6 +50,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
     "jsdom": "26.1.0",
+    "openapi-typescript": "7.13.0",
     "playwright-core": "1.63.0",
     "tailwindcss": "^4",
     "typescript": "^5",
