@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | In review |
-| Depends on | 002 |
+| Depends on | 002, 003 |
 | Implementation PRs | (filled in later) |
 
 ## 1. Summary
@@ -53,30 +53,32 @@ It is also the first endpoint that addresses one thing by its id. That raises qu
 | --- | --- |
 | R1 | WHEN `GET /hotels/{id}` names an existing hotel, THE system SHALL return 200 with `{"data": Hotel, "meta": {"nights": n}}`, where `Hotel` has `id`, `name`, `city`, `stars`, `rating` (null when unrated), `description`, `lat`, `lng` (null when unknown) and `roomTypes`. |
 | R2 | WHEN no hotel has that id, THE system SHALL return 404 `{"error": "not_found"}`. |
-| R3 | WHEN `{id}` is not a whole number from 1 to 9223372036854775807, THE system SHALL return 400 on field `id` and SHALL NOT query the database. |
+| R3 | WHEN `{id}` does not match `^[1-9][0-9]{0,18}$` or is greater than 9223372036854775807, THE system SHALL return 400 on field `id` and SHALL NOT query the database. So `+1` and `007` are rejected, and each hotel has exactly one URL. |
 | R4 | WHEN `checkIn` and `checkOut` are given, THE system SHALL give each room type `availability` = `{"available": bool, "roomsLeft": int, "totalPrice": string or null}`. `available` is true only if the room type has a free room on every night from `checkIn` up to but not including `checkOut` (the 002 R2 and R3 rule). `roomsLeft` is the smallest number of free rooms on any night of the stay, or 0 when not available. `totalPrice` is the sum of the nightly prices as a 2-decimal string, or `null` when not available. |
-| R5 | WHEN neither `checkIn` nor `checkOut` is given, THE system SHALL set every room type's `availability` to `null` and `meta.nights` to `null`. |
-| R6 | WHEN only one of `checkIn` and `checkOut` is given, THE system SHALL return 400 on the missing one. |
-| R7 | WHEN dates or guests are given, THE system SHALL validate them exactly as 002 R10 does, with the same fields and messages, through code shared with search. |
+| R5 | WHEN neither `checkIn` nor `checkOut` is given (an empty value such as `checkIn=` counts as not given, as in 003 R13), THE system SHALL set every room type's `availability` to `null` and `meta.nights` to `null`. |
+| R6 | WHEN only one of `checkIn` and `checkOut` is given, and it is a valid date, THE system SHALL return 400 on the missing one. Checks run in this order: first each given value's format (R7), then the pair, then the date-range rules. So `?checkIn=abc` alone is a 400 on `checkIn`. |
+| R7 | WHEN dates or guests are given, THE system SHALL apply the same rules, with the same fields and messages, as `GET /hotels` does today, through code shared with search. The rules: `checkIn` and `checkOut` real `YYYY-MM-DD` dates; `checkIn` not before today (UTC); `checkOut` after `checkIn`; at most 30 nights; `guests` a whole number from 1 to 10. |
 | R8 | THE system SHALL list only room types with `capacity >= guests`, where `guests` defaults to 1. A hotel where none fit SHALL return 200 with `"roomTypes": []`, not 404. |
-| R9 | WHEN dates are given, THE system SHALL order room types with available ones first, then by `totalPrice` ascending, then by `id`. WHEN dates are not given, it SHALL order them by `basePrice` ascending, then by `id`. |
-| R10 | WHEN a hotel appears in `GET /hotels` results for some city, dates and guests, `GET /hotels/{id}` with the same dates and guests SHALL show at least one available room type, and the lowest `totalPrice` among them SHALL equal the search result's `fromPrice`. |
+| R9 | WHEN dates are given, THE system SHALL order room types with available ones first, then by `totalPrice` ascending (unavailable ones have none), then by `basePrice` ascending, then by `id`. WHEN dates are not given, it SHALL order them by `basePrice` ascending, then by `id`. |
+| R10 | For any search without `minPrice` or `maxPrice` (price filters change `fromPrice` on purpose, 003 R1), search and detail SHALL agree both ways, for the same dates and guests. **(a)** A hotel in the search results SHALL have at least one available room type in `GET /hotels/{id}`, and the lowest of their `totalPrice` values SHALL equal its `fromPrice`. **(b)** A hotel in that city with an available room type in `GET /hotels/{id}` SHALL appear in the search results, across all pages. |
 | R11 | WHEN the database query fails, THE system SHALL return 500 `{"error": "internal_error"}` with no internal details, and SHALL log the error. |
-| R12 | WHEN any query parameter is sent more than once, THE system SHALL return 400 on that field (as 003 R12). |
+| R12 | WHEN `checkIn`, `checkOut` or `guests` is sent more than once, THE system SHALL return 400 on that field (as 003 R12). Other query parameters are ignored. |
 | R13 | THE endpoint SHALL be described in `api/openapi.yaml` with `info.version` 0.4.0, `Error.error` SHALL gain `not_found`, and the Redocly lint SHALL pass. |
-| R14 | WHEN the database holds the default seed, `GET /hotels/{id}` for a 3-night, 2-guest stay SHALL complete with p95 under 50 ms, measured over 100 sequential requests across 20 different hotel ids against a local API and Postgres. |
+| R14 | WHEN the database holds the default seed, `GET /hotels/{id}?checkIn=<today+7>&checkOut=<today+10>&guests=2` SHALL complete with p95 under 50 ms, measured over 100 sequential requests cycling through hotel ids 1 to 20 (5 each), against a local API and Postgres. |
 
 ### Edge cases and failure modes
 
-- `/hotels/0`, `/hotels/-1`, `/hotels/abc`, `/hotels/1.5`, `/hotels/99999999999999999999` (too large for int64): 400 on `id` (R3).
-- `/hotels/` with a trailing slash: chi treats it as a different route, so it's a 404 from the router, the same as any unknown path (spec 001 R7).
+- `/hotels/0`, `/hotels/-1`, `/hotels/abc`, `/hotels/1.5`, `/hotels/+1`, `/hotels/007`, `/hotels/9223372036854775808` (one more than int64 allows): 400 on `id` (R3).
+- `/hotels/` and `/hotels/42/` with a trailing slash: chi treats them as different routes, so they're a 404 from the router, the same as any unknown path (spec 001 R7). That 404 is the router's plain-text body, not the JSON `not_found` of R2. Making every unknown route answer in JSON is out of scope here (noted for spec 017).
+- Past dates, for example on a shared link opened a week later: 400 on `checkIn` (R7), so the page can't show availability. The web app (006) should then reload the hotel without dates rather than show an error.
 - A room type with no inventory rows for some night of the stay: listed with `available: false`, `roomsLeft: 0` and `totalPrice: null`. It isn't hidden (R4, LEFT JOIN).
 - A room type full on only one night: not available, `roomsLeft` 0 (R4, the bottleneck night).
 - A room type full only on the check-out date: available (R4 uses the 002 R3 rule).
 - A hotel with no room types at all: 200 with `roomTypes: []` (R8).
 - `guests=10` at a hotel whose biggest room sleeps 4: 200 with `roomTypes: []` (R8).
 - Dates given and a valid hotel id that doesn't exist: 404, not a validation error (R2). Validation runs first, so bad dates on an unknown hotel are a 400 (R7 before R2).
-- Unknown query parameters such as `city` and `sort`: ignored, as in 002.
+- Unknown query parameters such as `city` and `sort`: ignored, as in 002, even when repeated (R12).
+- `checkIn=` with an empty value: treated as not given (R5).
 
 ### Assumptions
 
@@ -89,12 +91,16 @@ It is also the first endpoint that addresses one thing by its id. That raises qu
 
 **Refactor (no behaviour change for search).**
 
-- `parseStay(checkIn, checkOut, guests string, today time.Time) (Stay, error)` moves out of `ParseSearchParams`. `Stay` holds `CheckIn`, `CheckOut` and `Guests`. Search's tests stay unchanged and must still pass.
+- `parseStay(checkIn, checkOut string, today time.Time) (Stay, error)` and `parseGuests(raw string) (int, error)` move out of `ParseSearchParams`. `Stay` holds only `CheckIn` and `CheckOut`, because detail accepts `guests` without dates. Search calls both, and its tests stay unchanged and must still pass. Detail calls `parseGuests` always, and calls `parseStay` only when a date is given, after the R6 pair check.
 - `writeError(w, status, code, *ValidationError)` in `httpapi/errors.go` replaces the inline `errorBody` writes. Spec 002's risk section predicted this extraction for when a second endpoint arrived.
 
 **Go types:**
 
 ```go
+type Stay struct {
+    CheckIn, CheckOut time.Time
+}
+
 type DetailParams struct {
     Stay   *Stay // nil when no dates were given (R5)
     Guests int   // default 1, applies with or without dates (R8)
@@ -152,7 +158,7 @@ WITH rooms AS (
     GROUP BY rt.id
 )
 SELECT id, name, capacity, base_price::text, available,
-       CASE WHEN available THEN min_free ELSE 0 END    AS rooms_left,
+       CASE WHEN available THEN COALESCE(min_free, 0) ELSE 0 END AS rooms_left,  -- NULL without dates
        CASE WHEN available THEN stay_total::text END   AS total_price
 FROM rooms
 ORDER BY available DESC,                                          -- R9
@@ -160,9 +166,9 @@ ORDER BY available DESC,                                          -- R9
          base_price, id
 ```
 
-Without dates every row has `available = (0 = 0)`, which is true, and `stay_total` is NULL, so the order falls through to `base_price, id`. That is exactly R9's no-dates order. The Go code then sets `Availability` to nil (R5), so that meaningless `true` never reaches the client.
+Without dates every row has `available = (0 = 0)`, which is true, and `stay_total` is NULL, so the order falls through to `base_price, id`. That is exactly R9's no-dates order. `min_free` is NULL as well, and the `COALESCE` keeps it scannable into a Go `int`, which can't hold NULL. Otherwise every request without dates would be a 500. The Go code then sets `Availability` to nil (R5), so that meaningless `true` and 0 never reach the client.
 
-The prototype also showed why `total_price` must be nulled when unavailable. Before that change, a sold-out Family Suite reported a total of 17,107.20, because `SUM` adds the prices of the nights that do have rows.
+The prototype also showed why `total_price` must be nulled when unavailable. Before that change, a sold-out Family Suite reported a total of 17,107.20, because `SUM` adds every night in range that has a row, the full nights included.
 
 **API contract** (changes to `api/openapi.yaml`):
 
@@ -175,7 +181,7 @@ paths:
       operationId: getHotel
       summary: One hotel with its room types, and availability when dates are given
       parameters:
-        - { name: id,       in: path,  required: true,  schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: id,       in: path,  required: true,  schema: { type: integer, format: int64, minimum: 1, maximum: 9223372036854775807 } }
         - { name: checkIn,  in: query, required: false, schema: { type: string, format: date }, description: "With checkOut; both or neither" }
         - { name: checkOut, in: query, required: false, schema: { type: string, format: date }, description: "With checkIn; both or neither" }
         - { name: guests,   in: query, required: false, schema: { type: integer, minimum: 1, maximum: 10, default: 1 } }
@@ -221,17 +227,17 @@ components:
         capacity:     { type: integer, minimum: 1 }
         basePrice:    { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: "Typical nightly price, THB" }
         availability:
-          oneOf:
-            - type: "null"
-            - type: object
-              required: [available, roomsLeft, totalPrice]
-              properties:
-                available:  { type: boolean }
-                roomsLeft:  { type: integer, minimum: 0 }
-                totalPrice: { type: [string, "null"], pattern: "^[0-9]+\\.[0-9]{2}$", description: "Total for the stay, THB; null when not available" }
+          type: [object, "null"]
+          description: "null when the request has no dates"
+          required: [available, roomsLeft, totalPrice]
+          properties:
+            available:  { type: boolean }
+            roomsLeft:  { type: integer, minimum: 0 }
+            totalPrice: { type: [string, "null"], pattern: "^[0-9]+\\.[0-9]{2}$", description: "Total for the stay, THB; null when not available" }
     Error:
       properties:
         error: { type: string, enum: [invalid_request, not_found, internal_error] }
+        # details.field can now also be "id"
   responses:
     NotFound:
       description: No hotel with this id
@@ -255,14 +261,14 @@ components:
 | --- | --- | --- |
 | R1 | Integration + unit | `TestDetail_R1_ReturnsHotelAndRoomTypes`, `TestGetHotel_R1_OK` |
 | R2 | Integration + unit | `TestDetail_R2_UnknownIDIsNotFound`, `TestGetHotel_R2_NotFound` |
-| R3 | Unit | `TestGetHotel_R3_BadIDNeverQueries` (0, -1, abc, 1.5, 2^63) |
+| R3 | Unit | `TestGetHotel_R3_BadIDNeverQueries` (0, -1, abc, 1.5, +1, 007, 2^63) and the largest valid id, 9223372036854775807, reaching the repository |
 | R4 | Integration | `TestDetail_R4_AvailabilityPerRoomType` (free every night; full one night; missing row; full only on check-out; roomsLeft is the minimum) |
 | R5 | Integration | `TestDetail_R5_NoDatesMeansNullAvailability` |
-| R6 | Unit | `TestParseDetailParams_R6_DatesComeAsAPair` |
-| R7 | Unit | `TestParseDetailParams_R7_SameValidationAsSearch` (the 002 R10 cases, run through both parsers, must give the same field and message); the 002 and 003 tests pass unchanged |
+| R6 | Unit | `TestParseDetailParams_R6_DatesComeAsAPair` (incl. `checkIn=abc` alone → `checkIn`, and empty values) |
+| R7 | Unit | `TestParseDetailParams_R7_SameValidationAsSearch` (the date and guests cases from the search tests cases, run through both parsers, must give the same field and message); the 002 and 003 tests pass unchanged |
 | R8 | Integration | `TestDetail_R8_OnlyRoomTypesThatFit` (includes a hotel where none fit) |
-| R9 | Integration | `TestDetail_R9_RoomTypeOrder` (with and without dates) |
-| R10 | Integration | `TestDetail_R10_AgreesWithSearch` (seeds a small deterministic data set, searches 3 cities, and checks every result against the detail endpoint) |
+| R9 | Integration | `TestDetail_R9_RoomTypeOrder` (with dates, including two unavailable room types ordered by `basePrice`, and without dates) |
+| R10 | Integration | `TestDetail_R10_AgreesWithSearch`: builds a fixture in the test (3 cities, about 30 hotels, room types with mixed full, missing and free nights), then for several stays checks (a) every search result against detail and (b) every detail-available hotel against all search pages |
 | R11 | Unit | `TestGetHotel_R11_InternalError` |
 | R12 | Unit | `TestGetHotel_R12_RepeatedParameter` |
 | R13 | CI step | Redocly lint |
@@ -296,3 +302,4 @@ No [BLOCKING] questions.
 ## Changelog
 
 - 2026-12-05: Draft created. Room-type query prototyped against the default seed before writing the design; the prototype found that SUM reports a total for sold-out room types.
+- 2026-12-05: Independent review ([comment](https://github.com/artaro/roomlock/pull/18#issuecomment-7436290166)). R10 is limited to searches without price filters and checks both directions. R9 states the `basePrice` tie-break the SQL already used. R7 lists its rules instead of pointing at 002. R6 sets the order of checks. Empty dates count as omitted. R3 is a strict pattern. R12 covers only this endpoint's parameters. R14 gives exact inputs. The SQL `COALESCE`s `rooms_left` so requests without dates don't fail to scan. `guests` is parsed apart from the dates. The OpenAPI `id` has a maximum and `availability` is a nullable object. Depends on 002 and 003.
