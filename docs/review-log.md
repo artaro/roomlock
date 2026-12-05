@@ -87,4 +87,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #24 | 005 | should-fix | test-robustness | Spec-test checker let a longer plan entry match a shorter template-title prefix, so a missing test could pass | Match only the title prefix against the entry; self-test case added | - |
 | #24 | 005 | should-fix | missing-edge-test | Self-test's node_modules fixture sat where the checker never looks, so the skip was untested | Fixtures moved under web/src/node_modules and web/e2e/.next | - |
 | #24 | 005 | should-fix | test-robustness | R15 font check used document.fonts.check(), which passes when no face of the family exists | Asserts a loaded Noto Sans Thai face; mutation-checked by dropping the import | - |
+| #25 | 005 | should-fix | test-robustness | Mockup pickers used the real clock while showing a fixed 15–17 Jan 2027 stay, so the R13a test and the mockup break after that date | Mockups pin earliest check-in to 5 Jan 2027 (no-dates keeps the real clock); R13a also runs with the clock at 1 Mar 2027 | - |
+| #25 | 005 | should-fix | other | CI build step piped into tee without pipefail, so a failed next build showed green | Build step runs with shell: bash (-eo pipefail) | - |
 <!-- review-log:end -->

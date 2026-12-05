@@ -41,9 +41,11 @@ test("005 R13: star chips toggle with the keyboard", async ({ page }) => {
 test("005 R14: controls are 44px tall", async ({ page }) => {
   await page.goto("/design");
   const controls = {
-    "Button default": page.getByRole("button", { name: "Search", exact: true }),
+    "Button default": page.getByRole("button", { name: "Search", exact: true }).first(),
     Input: page.locator("#in-default"),
     "Select trigger": page.locator("#sort"),
+    "DateRangePicker trigger": page.locator("#drp-0"),
+    GuestsStepper: page.getByRole("group", { name: "Guests", exact: true }).first(),
   };
   for (const [name, el] of Object.entries(controls)) {
     const box = await el.boundingBox();

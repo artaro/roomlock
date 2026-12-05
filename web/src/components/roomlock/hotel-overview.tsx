@@ -1,0 +1,52 @@
+import { MapPin } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { plural } from "@/lib/dates";
+import type { HotelDetail, RoomType } from "@/fixtures/types";
+import { Rating, Stars } from "./rating";
+import { RoomTypeRow } from "./room-type-row";
+
+/** The hotel page's heading block (005 R9): map link and description only when present. */
+export function HotelOverview({ hotel }: { hotel: HotelDetail }) {
+  const hasMap = hotel.lat !== null && hotel.lng !== null; // 0 is a real coordinate
+  return (
+    <div className="space-y-3">
+      <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{hotel.name}</h1>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+        <Stars n={hotel.stars} />
+        <span className="inline-flex items-center gap-1">
+          <MapPin className="size-3.5" aria-hidden />
+          {hotel.city}
+        </span>
+        {hasMap && (
+          <a href="#map" className="inline-flex min-h-6 items-center rounded-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring">
+            View on map
+          </a>
+        )}
+      </div>
+      <Rating value={hotel.rating} />
+      {hotel.description !== "" && <p className="max-w-prose leading-relaxed">{hotel.description}</p>}
+    </div>
+  );
+}
+
+/** Room types in the API's order, or the no-fit message (005 R9). */
+export function RoomList({ rooms, nights, guests }: { rooms: RoomType[]; nights: number | null; guests: number }) {
+  if (rooms.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
+        No rooms fit {plural(guests, "guest", "guests")}. Try fewer guests.
+      </p>
+    );
+  }
+  return (
+    <Card className="px-4">
+      {rooms.map((r, i) => (
+        <div key={r.id}>
+          {i > 0 && <Separator />}
+          <RoomTypeRow room={r} nights={nights} />
+        </div>
+      ))}
+    </Card>
+  );
+}

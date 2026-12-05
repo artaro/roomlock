@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Self-test for check_first_load_js.py (spec 005 R16)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_first_load_js import check, first_load_kb  # noqa: E402
+
+LOG = """
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    4.71 kB         107 kB
+├ ○ /design                              22.9 kB         179 kB
+├ ƒ /design/mockups/hotel                 2.7 kB         142 kB
+└ ƒ /design/mockups/search                 422 B         157 kB
+"""
+
+assert first_load_kb(LOG, "/design/mockups/search") == 157.0
+assert first_load_kb(LOG, "/design/mockups/hotel") == 142.0
+assert check(LOG) == []
+
+over = LOG.replace("157 kB", "170.1 kB")
+assert check(over) == ["/design/mockups/search: First Load JS 170.1 kB is over 170 kB"], check(over)
+
+mb = LOG.replace("142 kB", "1.2 MB")
+assert "over" in check(mb)[0]
+assert first_load_kb(LOG.replace("142 kB", "900 B"), "/design/mockups/hotel") == 0.9
+
+missing = LOG.replace("/design/mockups/hotel ", "/design/mockups/hotels")
+assert check(missing) == ["/design/mockups/hotel: no First Load JS found in the build output"], check(missing)
+assert len(check("Route (app)  Size\n")) == 2  # Next 16: no column at all
+
+print("check_first_load_js self-test passed")

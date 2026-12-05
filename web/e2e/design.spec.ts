@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { THEMES, WIDTHS, axeViolations } from "./helpers";
 
 const SECTIONS = ["tokens", "type", "button", "badge", "input", "checkbox", "toggle-chip", "select",
-  "popover", "calendar", "card", "skeleton", "alert", "sheet"];
+  "popover", "calendar", "card", "skeleton", "alert", "sheet", "date-range-picker", "guests-stepper",
+  "price-range-input", "search-form", "search-summary", "filters-panel", "hotel-card", "hotel-photo",
+  "room-type-row", "price-rating", "states"];
 
 test("005 R4: design page shows every component section", async ({ page }) => {
   await page.goto("/design");
@@ -39,7 +41,7 @@ for (const theme of THEMES) {
       const context = await browser.newContext({ colorScheme: theme, viewport: size, reducedMotion: "reduce" });
       const page = await context.newPage();
       await page.goto("/design");
-      await page.locator("h2#sheet").waitFor();
+      await page.locator("h2#states").waitFor();
       expect(await axeViolations(page)).toEqual([]);
       await context.close();
     });
