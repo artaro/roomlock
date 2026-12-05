@@ -50,7 +50,14 @@
     "playwright-core": "1.63.0",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "3.2.7",
+    "vitest": "4.1.12",
     "yaml": "2.9.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
+  },
+  "overrides": {
+    "postcss": "8.5.34"
   }
 }
