@@ -5,7 +5,8 @@ import type { Sort } from "@/lib/search-url";
 /** The sort order (006 R13): "Best rated" when the URL has none or an unknown one. */
 export function SortSelect({ value = "rating", onChange }: { value?: Sort; onChange?: (s: Sort) => void }) {
   return (
-    <Select defaultValue={value} onValueChange={(v) => onChange?.(v as Sort)}>
+    // Keyed by the value, so a new URL (Back, Forward, a new search) shows its sort.
+    <Select key={value} defaultValue={value} onValueChange={(v) => onChange?.(v as Sort)}>
       <SelectTrigger className="w-48" aria-label="Sort by">
         <SelectValue />
       </SelectTrigger>

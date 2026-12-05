@@ -85,8 +85,15 @@ export function FiltersPanel({
   );
 }
 
-/** Desktop: each change applies at once (006 R13). */
-export function FiltersSide({ initial, onApply }: { initial?: FilterValues; onApply?: (v: FilterValues) => void }) {
+/**
+ * Desktop: each change applies at once (006 R13). Keyed by its starting
+ * values, so a new URL (a new search, Back, Forward) remounts it with them.
+ */
+export function FiltersSide(props: { initial?: FilterValues; onApply?: (v: FilterValues) => void }) {
+  return <FiltersSideInner key={JSON.stringify(props.initial ?? {})} {...props} />;
+}
+
+function FiltersSideInner({ initial, onApply }: { initial?: FilterValues; onApply?: (v: FilterValues) => void }) {
   const current = React.useRef<FilterValues>(initial ?? {});
   const apply = (patch: FilterValues) => {
     const next = { ...current.current, ...patch };
