@@ -16,3 +16,18 @@ export async function axeViolations(page: Page, include?: string): Promise<strin
   const { violations } = await builder.analyze();
   return violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")}`));
 }
+
+/** The 11 mockup states (005 R8), default first. */
+export const MOCKUPS = {
+  search: ["results", "last-page", "loading", "empty", "error"],
+  hotel: ["available", "no-dates", "no-fit", "not-found", "loading", "error"],
+} as const;
+
+export const mockupUrl = (page: keyof typeof MOCKUPS, state: string) => `/design/mockups/${page}?state=${state}`;
+
+/** Load a page and wait until its fonts are in, so screenshots and axe see the final text. */
+export async function gotoReady(page: Page, url: string) {
+  const res = await page.goto(url);
+  await page.evaluate(() => document.fonts.ready);
+  return res;
+}

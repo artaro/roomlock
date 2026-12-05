@@ -12,7 +12,20 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleChip } from "@/components/ui/toggle";
-import { CalendarDemo, PopoverDemo } from "./demos";
+import { CalendarDemo, DateRangePickerDemos, PopoverDemo, SearchFormDemo } from "./demos";
+import { GuestsStepper } from "@/components/roomlock/guests-stepper";
+import { PriceRangeInput } from "@/components/roomlock/price-range-input";
+import { SearchSummary } from "@/components/roomlock/search-summary";
+import { FiltersPanel, FiltersSheet } from "@/components/roomlock/filters-panel";
+import { HotelCard } from "@/components/roomlock/hotel-card";
+import { HotelPhoto } from "@/components/roomlock/hotel-photo";
+import { RoomTypeRow } from "@/components/roomlock/room-type-row";
+import { Price } from "@/components/roomlock/price";
+import { Rating } from "@/components/roomlock/rating";
+import { EmptyState, ErrorState } from "@/components/roomlock/states";
+import { SearchX, ServerCrash } from "lucide-react";
+import { searchResults } from "@/fixtures/search";
+import { hotelAvailable, hotelNoDates } from "@/fixtures/hotel";
 
 // The component gallery (spec 005 R4). Every section has an id, so
 // /design#button links straight to it. Not for search engines.
@@ -29,6 +42,10 @@ const SECTIONS = [
   ["input", "Input and Label"], ["checkbox", "Checkbox"], ["toggle-chip", "ToggleChip"], ["select", "Select"],
   ["popover", "Popover"], ["calendar", "Calendar"], ["card", "Card and Separator"], ["skeleton", "Skeleton"],
   ["alert", "Alert"], ["sheet", "Sheet"],
+  ["date-range-picker", "DateRangePicker"], ["guests-stepper", "GuestsStepper"], ["price-range-input", "PriceRangeInput"],
+  ["search-form", "SearchForm"], ["search-summary", "SearchSummary"], ["filters-panel", "FiltersPanel"],
+  ["hotel-card", "HotelCard"], ["hotel-photo", "HotelPhoto"], ["room-type-row", "RoomTypeRow"],
+  ["price-rating", "Price and Rating"], ["states", "EmptyState and ErrorState"],
 ] as const;
 
 const title = Object.fromEntries(SECTIONS) as Record<(typeof SECTIONS)[number][0], string>;
@@ -195,6 +212,83 @@ export default function DesignPage() {
             </div>
           </SheetContent>
         </Sheet>
+      </Section>
+      <Section id="date-range-picker">
+        <p className="max-w-prose text-sm text-muted-foreground">Open any of them to see the calendar. Days before 5 January 2027 are disabled here, so the page looks the same every day.</p>
+        <DateRangePickerDemos />
+      </Section>
+
+      <Section id="guests-stepper">
+        <div className="grid max-w-3xl gap-4 sm:grid-cols-3">
+          <GuestsStepper value={1} label="Guests, at the minimum" />
+          <GuestsStepper value={2} label="Guests" />
+          <GuestsStepper value={10} label="Guests, at the maximum" />
+        </div>
+      </Section>
+
+      <Section id="price-range-input">
+        <div className="grid max-w-3xl gap-6 sm:grid-cols-2">
+          <PriceRangeInput idPrefix="pr-empty" />
+          <PriceRangeInput idPrefix="pr-valid" min="1500" max="6000.50" />
+          <PriceRangeInput idPrefix="pr-format" min="1,500" validateNow />
+          <PriceRangeInput idPrefix="pr-order" min="6000" max="1500" validateNow />
+        </div>
+      </Section>
+
+      <Section id="search-form">
+        <SearchFormDemo />
+      </Section>
+
+      <Section id="search-summary">
+        <div className="max-w-sm"><SearchSummary className="md:flex" /></div>
+      </Section>
+
+      <Section id="filters-panel">
+        <div className="flex flex-wrap items-start gap-6">
+          <Card className="w-[280px] p-4"><FiltersPanel idPrefix="design-filters" /></Card>
+          <FiltersSheet className="lg:inline-flex" count={4} />
+        </div>
+      </Section>
+
+      <Section id="hotel-card">
+        <ul className="max-w-3xl space-y-3">
+          {[searchResults.data[0], searchResults.data[1], searchResults.data[2]].map((h) => (
+            <li key={h.id}><HotelCard hotel={h} nights={2} /></li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section id="hotel-photo">
+        <HotelPhoto className="aspect-[16/9] w-72 rounded-xl" />
+      </Section>
+
+      <Section id="room-type-row">
+        <Card className="max-w-3xl px-4">
+          {hotelAvailable.data.roomTypes.map((r, i) => (
+            <div key={r.id}>{i > 0 && <Separator />}<RoomTypeRow room={r} nights={2} /></div>
+          ))}
+          <Separator />
+          <RoomTypeRow room={hotelNoDates.data.roomTypes[0]} nights={null} />
+        </Card>
+      </Section>
+
+      <Section id="price-rating">
+        <div className="flex flex-wrap items-center gap-6">
+          <Price amount="6336.00" className="font-display text-xl font-extrabold tabular-nums" />
+          <Price amount="6336.50" className="font-display text-xl font-extrabold tabular-nums" />
+          <Price amount="1234567890.99" className="font-display text-xl font-extrabold tabular-nums" />
+          <Rating value={8.6} />
+          <Rating value={10} />
+          <Rating value={0} />
+          <Rating value={null} />
+        </div>
+      </Section>
+
+      <Section id="states">
+        <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
+          <EmptyState icon={SearchX} title="No hotels match" help="Try other dates, or loosen the price and star filters." action="Clear filters" />
+          <ErrorState icon={ServerCrash} title="We couldn't load hotels" help="Something went wrong on our side. Your search is kept." action="Try again" />
+        </div>
       </Section>
     </main>
   );

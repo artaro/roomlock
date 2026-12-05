@@ -1,0 +1,86 @@
+"use client";
+import * as React from "react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { validatePriceRange, type PriceRangeError } from "@/lib/price-range";
+
+/**
+ * Min and max total price (005 R7). Validates when a field loses focus and
+ * when its form is submitted, never on each keystroke, and reports validity
+ * to the parent.
+ */
+export function PriceRangeInput({
+  min: min0 = "",
+  max: max0 = "",
+  idPrefix = "price",
+  validateNow,
+  onValidityChange,
+}: {
+  min?: string;
+  max?: string;
+  idPrefix?: string;
+  /** Show the error for the initial values at once (/design's error states). */
+  validateNow?: boolean;
+  onValidityChange?: (valid: boolean) => void;
+}) {
+  const [min, setMin] = React.useState(min0);
+  const [max, setMax] = React.useState(max0);
+  const [err, setErr] = React.useState<PriceRangeError | null>(() => (validateNow ? validatePriceRange(min0, max0) : null));
+  const ref = React.useRef<HTMLFieldSetElement>(null);
+  const values = React.useRef({ min, max });
+  values.current = { min, max };
+
+  const check = React.useCallback(() => {
+    const e = validatePriceRange(values.current.min, values.current.max);
+    setErr(e);
+    onValidityChange?.(e === null);
+    return e;
+  }, [onValidityChange]);
+
+  // Validate on submit of the enclosing form, if there is one.
+  React.useEffect(() => {
+    const form = ref.current?.form;
+    if (!form) return;
+    form.addEventListener("submit", check);
+    return () => form.removeEventListener("submit", check);
+  }, [check]);
+
+  const field = (key: "min" | "max", label: string, val: string, set: (s: string) => void) => {
+    const id = `${idPrefix}-${key}`;
+    const bad = err?.field === key;
+    return (
+      <div className="grid min-w-0 gap-1.5">
+        <Label htmlFor={id}>{label}</Label>
+        <div className="relative">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground" aria-hidden>
+            ฿
+          </span>
+          <Input
+            id={id}
+            inputMode="decimal"
+            className="pl-7"
+            placeholder={key === "min" ? "No min" : "No max"}
+            value={val}
+            onChange={(e) => set(e.target.value)}
+            onBlur={check}
+            aria-invalid={bad || undefined}
+            aria-describedby={bad ? `${id}-error` : undefined}
+          />
+        </div>
+        {bad && (
+          <p id={`${id}-error`} className="text-xs text-destructive">
+            {err.message}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <fieldset ref={ref} className="grid grid-cols-2 gap-3">
+      <legend className="sr-only">Total price</legend>
+      {field("min", "Min price", min, setMin)}
+      {field("max", "Max price", max, setMax)}
+    </fieldset>
+  );
+}

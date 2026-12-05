@@ -3,11 +3,12 @@ import { DayPicker, type DayPickerProps } from "react-day-picker";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { dayLabel } from "@/lib/dates";
 export function Calendar({ className, classNames, ...props }: DayPickerProps) {
   return (
     <DayPicker
       showOutsideDays={false}
-      labels={{ labelDayButton: (d, m) => `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}, ${d.toLocaleDateString("en-GB", { weekday: "long" })}${m.selected ? ", selected" : ""}` }}
+      labels={{ labelDayButton: (d, m) => dayLabel(d, Boolean(m.selected)) }}
       className={cn("p-1", className)}
       classNames={{
         months: "relative flex flex-col gap-4 sm:flex-row",

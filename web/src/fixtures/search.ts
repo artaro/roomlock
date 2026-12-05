@@ -1,0 +1,17 @@
+import type { ApiError, SearchResponse } from "./types";
+
+// GET /hotels?city=Bangkok&checkIn=2027-01-15&checkOut=2027-01-17&guests=2
+const hotels: SearchResponse["data"] = [
+  { id: 1, name: "Riverside Teak House", city: "Bangkok", stars: 4, rating: 8.6, fromPrice: "6336.00" },
+  { id: 2, name: "The Sukhumvit Loft", city: "Bangkok", stars: 3, rating: null, fromPrice: "2980.50" },
+  // 80 characters: wraps to two lines, then truncates (edge case in 005 section 5).
+  { id: 3, name: "The Chao Phraya Grand Residences & Spa by the Old Customs House Pier in Bang Rak", city: "Bangkok", stars: 5, rating: 9.2, fromPrice: "14820.00" },
+  { id: 4, name: "Silom Garden Inn", city: "Bangkok", stars: 2, rating: 7.1, fromPrice: "1890.00" },
+];
+
+export const searchResults: SearchResponse = { data: hotels, meta: { count: 4, nights: 2, nextCursor: "eyJ2IjoxLCJrIjoiLTg2IiwiaWQiOjR9" } };
+export const searchLastPage: SearchResponse = { data: hotels, meta: { count: 4, nights: 2, nextCursor: null } };
+export const searchEmpty: SearchResponse = { data: [], meta: { count: 0, nights: 2, nextCursor: null } };
+export const searchError: ApiError = { error: "internal_error" };
+
+export const SEARCH = { city: "Bangkok", checkIn: new Date(2027, 0, 15), checkOut: new Date(2027, 0, 17), guests: 2 };
