@@ -21,8 +21,8 @@ Not started ──► Draft ──► In review ──► Approved ──► Imp
 | Not started | Listed in the backlog, no spec file yet | Author |
 | Draft | Being written on a `spec/NNN-slug` branch | Author |
 | In review | A PR containing only the spec is open | Author |
-| Approved | Reviewer approved and the spec PR is merged. No open question that affects a requirement may remain | Reviewer (Art) |
-| Implementing | One or more `feat/` PRs reference the spec | Author |
+| Approved | Spec PR reviewed by the independent AI reviewer, then approved and merged by the owner. No open question that affects a requirement may remain | Reviewer (Art) |
+| Implementing | One or more `feat/` PRs reference the spec. Each one passes CI and the independent AI review before the owner merges it | Author |
 | Done | All requirements pass, and the "Outcome" section is filled in with real numbers and lessons | Author, then reviewer confirms |
 
 ## Rules
@@ -36,6 +36,7 @@ Not started ──► Draft ──► In review ──► Approved ──► Imp
 7. **API contract first.** Every spec that adds or changes an HTTP endpoint includes the OpenAPI change, starting with 002. The web client is generated from it (spec 006).
 8. **Numbers, not adjectives.** Non-functional requirements state a target and the conditions it is measured under. "Fast" or "heavy load" is not a requirement; "p95 under 200 ms at 100 requests/s" is.
 9. **No open questions at approval.** A question that changes a requirement must be answered, and the requirement updated, before the spec PR is merged. Questions that don't affect requirements may stay in section 10.
+10. **Independent review before handover.** Every spec PR and implementation PR is reviewed by a fresh AI reviewer before the owner sees it. See [CONTRIBUTING.md](../../CONTRIBUTING.md#independent-ai-review).
 
 ## How to read a spec for learning
 
