@@ -32,6 +32,14 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 018 | Load testing and performance | k6 scenarios for search and booking rush, measured p50/p95 against targets set in the spec, bottlenecks fixed until targets are met | Load testing, latency percentiles, indexes and `EXPLAIN ANALYZE`, profiling Go | 013, 017 | Not started |
 | 019 | Case study and handoff | README case study with architecture, decisions and measured results, demo video, interview cheat sheet | Technical writing, telling the story of a system | all | Not started |
 
+## Not yet scheduled
+
+Items that came up while writing a spec and need a home in the order above. Each gets a number when Art picks its place.
+
+| Item | Delivers | Why it came up | Depends on |
+| --- | --- | --- | --- |
+| Hotel photos and amenity badges | An image field (and photo URLs in the seed) for hotels and room types, plus API fields for badges such as "Free cancellation" and "Breakfast included" | Spec 005's Harbour design has a `HotelPhoto` slot and badges that the 003 and 004 responses can't fill. Until this lands, 006 shows a placeholder and no badges | 004 (API shape), 005 (where they render) |
+
 ## How the old GitHub issues map here
 
 | Old issue | Now covered by |
