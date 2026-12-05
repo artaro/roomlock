@@ -1,4 +1,4 @@
-.PHONY: up down logs seed test lint
+.PHONY: up down logs seed test lint lint-api
 
 up:      ## Start the full local stack
 	docker compose up --build
@@ -16,6 +16,10 @@ test:    ## Run all tests
 	cd api && go test -race ./...
 	cd web && npm run lint && npx tsc --noEmit
 
-lint:
+lint: lint-api
 	cd api && golangci-lint run
 	cd web && npm run lint
+
+# Lints the OpenAPI contract. Version pinned to match CI.
+lint-api:
+	cd api && npx --yes @redocly/cli@2.77.0 lint openapi.yaml

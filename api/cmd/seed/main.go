@@ -61,13 +61,34 @@ func main() {
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	if err := run(context.Background(), *hotelsPerCity, *days, *seed, *reset, logger); err != nil {
+	opts := options{
+		HotelsPerCity: *hotelsPerCity,
+		Days:          *days,
+		Seed:          *seed,
+		Reset:         *reset,
+		Today:         time.Now().UTC().Truncate(24 * time.Hour),
+		Cities:        cities,
+	}
+	if err := run(context.Background(), opts, logger); err != nil {
 		logger.Error("seed failed", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, hotelsPerCity, days int, seed uint64, reset bool, logger *slog.Logger) error {
+// options control what the seed generates. The same options always produce
+// the same data (spec 002 R13).
+type options struct {
+	HotelsPerCity int
+	Days          int
+	Seed          uint64
+	Reset         bool
+	Today         time.Time
+	Cities        []city
+}
+
+type counts struct{ hotels, roomTypes, inventory int64 }
+
+func run(ctx context.Context, opts options, logger *slog.Logger) error {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		return fmt.Errorf("DATABASE_URL is required")
@@ -78,84 +99,101 @@ func run(ctx context.Context, hotelsPerCity, days int, seed uint64, reset bool, 
 	}
 	defer pool.Close()
 
-	rng := rand.New(rand.NewPCG(seed, seed))
-	today := time.Now().UTC().Truncate(24 * time.Hour)
 	start := time.Now()
+	c, err := seedDB(ctx, pool, opts)
+	if err != nil {
+		return err
+	}
+	logger.Info("seeded",
+		"hotels", c.hotels, "room_types", c.roomTypes, "inventory_rows", c.inventory,
+		"took", time.Since(start).Round(time.Millisecond))
+	return nil
+}
 
-	// One transaction: either the whole seed lands or none of it does.
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if reset {
-			if _, err := tx.Exec(ctx, `TRUNCATE hotels RESTART IDENTITY CASCADE`); err != nil {
-				return fmt.Errorf("reset: %w", err)
-			}
-		}
-
-		var inventory [][]any
-		hotelCount, roomTypeCount := 0, 0
-
-		for _, c := range cities {
-			for i := 0; i < hotelsPerCity; i++ {
-				stars := 2 + rng.IntN(4) // 2 to 5
-				rating := 6.0 + rng.Float64()*4.0
-				name := fmt.Sprintf("%s %s %s", prefixes[rng.IntN(len(prefixes))], c.name, suffixes[rng.IntN(len(suffixes))])
-
-				var hotelID int64
-				err := tx.QueryRow(ctx, `
-					INSERT INTO hotels (name, city, stars, rating, lat, lng, description)
-					VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-					name, c.name, stars, fmt.Sprintf("%.1f", rating),
-					c.lat+(rng.Float64()-0.5)*0.1, c.lng+(rng.Float64()-0.5)*0.1,
-					fmt.Sprintf("A %d-star stay in %s.", stars, c.name),
-				).Scan(&hotelID)
-				if err != nil {
-					return fmt.Errorf("insert hotel: %w", err)
-				}
-				hotelCount++
-
-				starFactor := 0.6 + 0.25*float64(stars-2)
-				for _, ri := range rng.Perm(len(rooms))[:2+rng.IntN(3)] { // 2 to 4 room types
-					rt := rooms[ri]
-					base := c.basePrice * starFactor * rt.multiplier
-					var roomTypeID int64
-					if err := tx.QueryRow(ctx, `
-						INSERT INTO room_types (hotel_id, name, capacity, base_price)
-						VALUES ($1, $2, $3, $4) RETURNING id`,
-						hotelID, rt.name, rt.capacity, fmt.Sprintf("%.2f", base),
-					).Scan(&roomTypeID); err != nil {
-						return fmt.Errorf("insert room type: %w", err)
-					}
-					roomTypeCount++
-
-					total := 3 + rng.IntN(18)
-					for d := 0; d < days; d++ {
-						night := today.AddDate(0, 0, d)
-						price := base
-						if wd := night.Weekday(); wd == time.Friday || wd == time.Saturday {
-							price *= 1.2 // weekend premium
-						}
-						// Some nights are already partly or fully booked.
-						booked := 0
-						if rng.Float64() < 0.35 {
-							booked = rng.IntN(total + 1)
-						}
-						inventory = append(inventory, []any{roomTypeID, night, total, 0, booked, fmt.Sprintf("%.2f", price)})
-					}
-				}
-			}
-		}
-
-		// COPY is far faster than row-by-row INSERTs for large batches.
-		n, err := tx.CopyFrom(ctx,
-			pgx.Identifier{"inventory"},
-			[]string{"room_type_id", "night", "total", "held", "booked", "price"},
-			pgx.CopyFromRows(inventory))
-		if err != nil {
-			return fmt.Errorf("copy inventory: %w", err)
-		}
-
-		logger.Info("seeded",
-			"hotels", hotelCount, "room_types", roomTypeCount, "inventory_rows", n,
-			"took", time.Since(start).Round(time.Millisecond))
-		return nil
+// seedDB runs the whole seed in one transaction: either all of it lands or
+// none of it does (spec 002 R14).
+func seedDB(ctx context.Context, pool *pgxpool.Pool, opts options) (counts, error) {
+	var c counts
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		c, err = seedTx(ctx, tx, opts)
+		return err
 	})
+	return c, err
+}
+
+// seedTx writes the seed data inside an existing transaction.
+func seedTx(ctx context.Context, tx pgx.Tx, opts options) (counts, error) {
+	rng := rand.New(rand.NewPCG(opts.Seed, opts.Seed))
+	today := opts.Today
+	var c counts
+
+	if opts.Reset {
+		if _, err := tx.Exec(ctx, `TRUNCATE hotels RESTART IDENTITY CASCADE`); err != nil {
+			return c, fmt.Errorf("reset: %w", err)
+		}
+	}
+
+	var inventory [][]any
+	for _, cty := range opts.Cities {
+		for i := 0; i < opts.HotelsPerCity; i++ {
+			stars := 2 + rng.IntN(4) // 2 to 5
+			rating := 6.0 + rng.Float64()*4.0
+			name := fmt.Sprintf("%s %s %s", prefixes[rng.IntN(len(prefixes))], cty.name, suffixes[rng.IntN(len(suffixes))])
+
+			var hotelID int64
+			err := tx.QueryRow(ctx, `
+				INSERT INTO hotels (name, city, stars, rating, lat, lng, description)
+				VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+				name, cty.name, stars, fmt.Sprintf("%.1f", rating),
+				cty.lat+(rng.Float64()-0.5)*0.1, cty.lng+(rng.Float64()-0.5)*0.1,
+				fmt.Sprintf("A %d-star stay in %s.", stars, cty.name),
+			).Scan(&hotelID)
+			if err != nil {
+				return c, fmt.Errorf("insert hotel: %w", err)
+			}
+			c.hotels++
+
+			starFactor := 0.6 + 0.25*float64(stars-2)
+			for _, ri := range rng.Perm(len(rooms))[:2+rng.IntN(3)] { // 2 to 4 room types
+				rt := rooms[ri]
+				base := cty.basePrice * starFactor * rt.multiplier
+				var roomTypeID int64
+				if err := tx.QueryRow(ctx, `
+					INSERT INTO room_types (hotel_id, name, capacity, base_price)
+					VALUES ($1, $2, $3, $4) RETURNING id`,
+					hotelID, rt.name, rt.capacity, fmt.Sprintf("%.2f", base),
+				).Scan(&roomTypeID); err != nil {
+					return c, fmt.Errorf("insert room type: %w", err)
+				}
+				c.roomTypes++
+
+				total := 3 + rng.IntN(18)
+				for d := 0; d < opts.Days; d++ {
+					night := today.AddDate(0, 0, d)
+					price := base
+					if wd := night.Weekday(); wd == time.Friday || wd == time.Saturday {
+						price *= 1.2 // weekend premium
+					}
+					// Some nights are already partly or fully booked.
+					booked := 0
+					if rng.Float64() < 0.35 {
+						booked = rng.IntN(total + 1)
+					}
+					inventory = append(inventory, []any{roomTypeID, night, total, 0, booked, fmt.Sprintf("%.2f", price)})
+				}
+			}
+		}
+	}
+
+	// COPY is far faster than row-by-row INSERTs for large batches.
+	n, err := tx.CopyFrom(ctx,
+		pgx.Identifier{"inventory"},
+		[]string{"room_type_id", "night", "total", "held", "booked", "price"},
+		pgx.CopyFromRows(inventory))
+	if err != nil {
+		return c, fmt.Errorf("copy inventory: %w", err)
+	}
+	c.inventory = n
+	return c, nil
 }

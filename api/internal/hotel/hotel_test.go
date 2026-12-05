@@ -7,7 +7,8 @@ import (
 
 var today = time.Date(2027, 1, 10, 15, 0, 0, 0, time.UTC)
 
-func TestParseSearchParams(t *testing.T) {
+// Spec 002 R10: every invalid input is rejected with the field it concerns.
+func TestParseSearchParams_R10_Validation(t *testing.T) {
 	tests := []struct {
 		name      string
 		city      string
@@ -18,6 +19,9 @@ func TestParseSearchParams(t *testing.T) {
 		{"valid", "Bangkok", "2027-01-10", "2027-01-12", 2, ""},
 		{"city required", "  ", "2027-01-10", "2027-01-12", 2, "city"},
 		{"bad check-in", "Bangkok", "10/01/2027", "2027-01-12", 2, "checkIn"},
+		{"impossible check-in date", "Bangkok", "2027-02-30", "2027-03-02", 2, "checkIn"},
+		{"impossible check-out date", "Bangkok", "2027-02-27", "2027-02-30", 2, "checkOut"},
+		{"check-in today is allowed", "Bangkok", "2027-01-10", "2027-01-11", 1, ""},
 		{"bad check-out", "Bangkok", "2027-01-10", "soon", 2, "checkOut"},
 		{"check-in in the past", "Bangkok", "2027-01-09", "2027-01-12", 2, "checkIn"},
 		{"zero nights", "Bangkok", "2027-01-12", "2027-01-12", 2, "checkOut"},
@@ -47,5 +51,16 @@ func TestParseSearchParams(t *testing.T) {
 				t.Fatalf("field = %q, want %q", v.Field, tc.wantField)
 			}
 		})
+	}
+}
+
+// Spec 002 R4: surrounding spaces in the city are ignored.
+func TestParseSearchParams_R4_TrimsCity(t *testing.T) {
+	p, err := ParseSearchParams("  Bangkok ", "2027-01-10", "2027-01-12", 2, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.City != "Bangkok" {
+		t.Fatalf("City = %q, want %q", p.City, "Bangkok")
 	}
 }

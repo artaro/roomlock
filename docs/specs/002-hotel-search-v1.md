@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | In review (retroactive: the code waits in PR #6) |
+| Status | Implementing |
 | Depends on | 001 |
-| Implementation PRs | #6 (code written before this spec; updated to match it after approval) |
+| Implementation PRs | [#6](https://github.com/artaro/roomlock/pull/6) (code written before this spec; updated to match it after approval) |
 
 ## 1. Summary
 
@@ -121,7 +121,13 @@ LIMIT $6                                               -- 20 (R7)
 
 ```yaml
 openapi: 3.1.0
-info: { title: Roomlock API, version: 0.2.0 }
+info:
+  title: Roomlock API
+  version: 0.2.0
+  license: { name: MIT, identifier: MIT }
+servers:
+  - { url: "http://localhost:8080", description: Local development }
+security: []  # public endpoints; spec 008 adds auth
 paths:
   /hotels:
     get:
@@ -161,7 +167,7 @@ components:
         city:      { type: string }
         stars:     { type: integer, minimum: 1, maximum: 5 }
         rating:    { type: [number, "null"], minimum: 0, maximum: 10 }
-        fromPrice: { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: Total for the stay, THB }
+        fromPrice: { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: "Total for the stay, THB" }
     Error:
       type: object
       required: [error]
@@ -217,7 +223,7 @@ components:
 ## 9. Tasks
 
 - [x] Code: endpoint, validation, query, seed (PR #6, before this spec) (R1–R11, R13–R14)
-- [ ] Update PR #6 to match this spec: rename tests with requirement IDs; add the new tests for R4–R9, R11, R13 and R14; add `api/openapi.yaml` with the Redocly lint in CI (R1–R14)
+- [x] Update PR #6 to match this spec: rename tests with requirement IDs; add the new tests for R4–R9, R11, R13 and R14; add `api/openapi.yaml` with the Redocly lint in CI (R1–R14)
 - [ ] Record R15 in Outcome after merge (R15)
 
 ## 10. Risks and open questions
@@ -245,3 +251,4 @@ To be filled in after PR #6 merges.
 ## Changelog
 
 - 2026-12-04: Retroactive draft created from PR #6. Requirements written to match its existing behaviour (space trimming and impossible-date rejection were checked against the code). The OpenAPI contract (R12) was added per rule 7.
+- 2026-12-05: Approved (merged in #10). Status set to Implementing. Contract fixes found by the Redocly lint, with no change to any requirement: quoted the `fromPrice` description (the unquoted comma broke the YAML), and added `license`, a local `servers` entry and `security: []` (public endpoints until spec 008).

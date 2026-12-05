@@ -53,6 +53,9 @@ func searchHotels(logger *slog.Logger, hotels HotelSearcher, now func() time.Tim
 			return
 		}
 
+		if results == nil {
+			results = []hotel.Result{} // spec 002 R8: always a JSON array, never null
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"data": results,
 			"meta": map[string]any{"count": len(results), "nights": params.Nights()},

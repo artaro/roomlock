@@ -1,0 +1,6 @@
+# Redocly CLI config for api/openapi.yaml (spec 002 R12).
+extends:
+  - recommended
+rules:
+  # The only server today is local development. Spec 007 adds the staging URL.
+  no-server-example.com: off

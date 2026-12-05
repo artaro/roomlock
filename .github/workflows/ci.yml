@@ -38,6 +38,8 @@ jobs:
         with:
           version: latest
           working-directory: api
+      - name: OpenAPI contract lint (Redocly)
+        run: npx --yes @redocly/cli@2.77.0 lint openapi.yaml
       - name: Migrations apply cleanly (up, down, up)
         run: |
           go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.18.3

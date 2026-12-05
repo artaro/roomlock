@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,8 @@ func newTestRouter(s HotelSearcher) http.Handler {
 	})
 }
 
-func TestSearchHotelsOK(t *testing.T) {
+// Spec 002 R1.
+func TestSearchHotels_R1_OK(t *testing.T) {
 	s := &fakeSearcher{results: []hotel.Result{{ID: 1, Name: "Riverside", City: "Bangkok", Stars: 4, FromPrice: "2400.00"}}}
 	rec := httptest.NewRecorder()
 	newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
@@ -61,11 +63,13 @@ func TestSearchHotelsOK(t *testing.T) {
 	}
 }
 
-func TestSearchHotelsBadRequest(t *testing.T) {
+// Spec 002 R10: invalid input is a 400 and never reaches the database.
+func TestSearchHotels_R10_BadRequest(t *testing.T) {
 	tests := map[string]string{
 		"missing city":       "/hotels?checkIn=2027-01-10&checkOut=2027-01-12",
 		"guests not numeric": "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=two",
 		"past check-in":      "/hotels?city=Bangkok&checkIn=2026-12-01&checkOut=2027-01-12",
+		"guests decimal":     "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=2.5",
 	}
 	for name, url := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -75,6 +79,19 @@ func TestSearchHotelsBadRequest(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400", rec.Code)
 			}
+			var body struct {
+				Error   string `json:"error"`
+				Details struct {
+					Field   string `json:"field"`
+					Message string `json:"message"`
+				} `json:"details"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Error != "invalid_request" || body.Details.Field == "" || body.Details.Message == "" {
+				t.Fatalf("body = %s, want invalid_request with field and message", rec.Body)
+			}
 			if s.got != nil {
 				t.Fatal("searcher should not be called for invalid input")
 			}
@@ -82,11 +99,39 @@ func TestSearchHotelsBadRequest(t *testing.T) {
 	}
 }
 
-func TestSearchHotelsInternalError(t *testing.T) {
+// Spec 002 R11: database errors are a 500 that leaks nothing.
+func TestSearchHotels_R11_InternalError(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newTestRouter(&fakeSearcher{err: errors.New("boom")}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12", nil))
+	newTestRouter(&fakeSearcher{err: errors.New("pq: relation inventory does not exist")}).ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != `{"error":"internal_error"}` {
+		t.Fatalf("body = %s, want only {\"error\":\"internal_error\"}", body)
+	}
+}
+
+// Spec 002 R9: guests defaults to 1.
+func TestSearchHotels_R9_GuestsDefaultsToOne(t *testing.T) {
+	s := &fakeSearcher{}
+	rec := httptest.NewRecorder()
+	newTestRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if s.got == nil || s.got.Guests != 1 {
+		t.Fatalf("searcher got %+v, want guests=1", s.got)
+	}
+}
+
+// Spec 002 R8: no results is "data": [] with count 0, never null.
+func TestSearchHotels_R8_EmptyIsArray(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTestRouter(&fakeSearcher{results: nil}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12", nil))
+	if !strings.Contains(rec.Body.String(), `"data":[]`) || !strings.Contains(rec.Body.String(), `"count":0`) {
+		t.Fatalf("body = %s, want \"data\":[] and \"count\":0", rec.Body)
 	}
 }
