@@ -121,4 +121,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #30 | 006 | none | none | Light review of the home and search pages: no high-confidence findings | - | - |
 | #31 | 006 | none | none | Light review of the hotel page: no high-confidence findings | - | - |
 | #32 | 006 | none | none | Light review of the stack CI job and measure_pages.sh: no high-confidence findings | - | - |
+| #34 | 006 | none | none | Light review of the Done docs and the check_spec_tests.py apostrophe fix: no high-confidence findings | - | - |
 <!-- review-log:end -->
