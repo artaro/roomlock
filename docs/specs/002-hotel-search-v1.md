@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 001 |
 | Implementation PRs | [#6](https://github.com/artaro/roomlock/pull/6) (code written before this spec; updated to match it after approval) |
 
@@ -224,7 +224,7 @@ components:
 
 - [x] Code: endpoint, validation, query, seed (PR #6, before this spec) (R1–R11, R13–R14)
 - [x] Update PR #6 to match this spec: rename tests with requirement IDs; add the new tests for R4–R9, R11, R13 and R14; add `api/openapi.yaml` with the Redocly lint in CI (R1–R14)
-- [ ] Record R15 in Outcome after merge (R15)
+- [x] Record R15 in Outcome after merge (R15)
 
 ## 10. Risks and open questions
 
@@ -235,7 +235,26 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
-To be filled in after PR #6 merges.
+**Shipped** in [PR #6](https://github.com/artaro/roomlock/pull/6) (merged 2026-12-05): `GET /hotels`, the seed command, and `api/openapi.yaml` linted in CI. R1 to R14 each have a test named after them (section 8), all green in CI against real Postgres.
+
+**Measured (R15)**, re-run on merged `main` on 2026-12-05 in a dev container with Postgres 16, the default seed (500 hotels, 1,509 room types, 135,810 inventory rows), 102 sequential requests across 3 cities, 3 nights, 2 guests, warm cache:
+
+| | p50 | p95 | max |
+| --- | --- | --- | --- |
+| Before approval (2026-12-04) | 14 ms | 17 ms | 24 ms |
+| After merge (2026-12-05) | 11.5 ms | 14.8 ms | 30.9 ms |
+
+Target p95 < 100 ms: **met**. One request, not a load test: concurrency is measured in spec 018.
+
+**What surprised us**
+
+- Writing the spec after the code still found gaps. Space trimming, impossible dates like `2027-02-30`, and "empty is `[]`, not `null`" were behaviours nobody had written down, and the handler did return `null` for a nil slice until R8 got its own test.
+- The OpenAPI block in the approved spec didn't parse: an unquoted comma in a YAML description. Nobody spots that by reading. The lint did, on its first run, which is the argument for linting contracts in CI.
+- Proving "the seed is all-or-nothing" (R14) needed a real failure, not a test-only hook. An oversized price that overflows `NUMERIC(12, 2)` fails mid-seed through the normal code path.
+
+**What we would do differently**
+
+- Write the spec first. Retrofitting meant renaming tests and refactoring the seed (`seedTx`) after the fact so it could be tested inside a rolled-back transaction.
 
 ## 12. Interview notes
 
@@ -252,3 +271,4 @@ To be filled in after PR #6 merges.
 
 - 2026-12-04: Retroactive draft created from PR #6. Requirements written to match its existing behaviour (space trimming and impossible-date rejection were checked against the code). The OpenAPI contract (R12) was added per rule 7.
 - 2026-12-05: Approved (merged in #10). Status set to Implementing. Contract fixes found by the Redocly lint, with no change to any requirement: quoted the `fromPrice` description (the unquoted comma broke the YAML), and added `license`, a local `servers` entry and `security: []` (public endpoints until spec 008).
+- 2026-12-05: Done. PR #6 merged; Outcome recorded with R15 re-measured on `main`.
