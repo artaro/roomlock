@@ -238,5 +238,16 @@ type Result struct {
 	// never goes through floating point.
 	FromPrice string `json:"fromPrice"`
 
-	sortKey string // position for the next-page cursor; never sent as JSON
+	// SortKey is this row's position in the sort order, as exact decimal
+	// text, used to build the next-page cursor. Never sent as JSON.
+	SortKey string `json:"-"`
+}
+
+// pageSize is p.Limit, or the default when a caller built SearchParams by
+// hand and left it at 0.
+func (p SearchParams) pageSize() int {
+	if p.Limit < 1 {
+		return defaultLimit
+	}
+	return p.Limit
 }

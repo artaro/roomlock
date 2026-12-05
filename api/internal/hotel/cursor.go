@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 )
@@ -92,13 +93,19 @@ func fingerprint(p SearchParams) string {
 }
 
 // Page trims a result set fetched with Limit+1 rows to Limit and returns the
-// cursor for the next page, or nil on the last page (R8).
-func Page(rows []Result, p SearchParams) ([]Result, *string) {
-	if len(rows) <= p.Limit {
-		return rows, nil
+// cursor for the next page, or nil on the last page (R8). It fails rather
+// than hand out a cursor the API would itself reject: a row without a valid
+// SortKey means the searcher didn't fill it in.
+func Page(rows []Result, p SearchParams) ([]Result, *string, error) {
+	limit := p.pageSize()
+	if len(rows) <= limit {
+		return rows, nil, nil
 	}
-	rows = rows[:p.Limit]
+	rows = rows[:limit]
 	last := rows[len(rows)-1]
-	next := EncodeCursor(Cursor{Key: last.sortKey, ID: last.ID}, p)
-	return rows, &next
+	if !cursorKeyRe.MatchString(last.SortKey) || last.ID < 1 {
+		return nil, nil, errors.New("page: last row has no valid sort key for a cursor")
+	}
+	next := EncodeCursor(Cursor{Key: last.SortKey, ID: last.ID}, p)
+	return rows, &next, nil
 }

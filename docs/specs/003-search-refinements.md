@@ -73,7 +73,7 @@ All requirements apply to `GET /hotels`, on top of every requirement in spec 002
 | R9 | WHEN a request repeats the same search with `cursor` set to the previous response's `nextCursor`, THE system SHALL return the hotels that come next in the R5 order. Following `nextCursor` until it is `null` SHALL return every matching hotel exactly once, in order, as long as the data does not change between requests. |
 | R10 | WHEN a `cursor` is sent with a search that differs from the one that produced it (any of `city`, `checkIn`, `checkOut`, `guests`, `minPrice`, `maxPrice`, `stars`, `minRating` or `sort`), THE system SHALL return 400 on field `cursor`. `limit` may differ between pages. |
 | R11 | WHEN `cursor` is not a cursor this API produced, THE system SHALL return 400 on field `cursor` and SHALL NOT query the database. Not produced by this API means any of these: longer than 256 characters; bad base64url; bad JSON; a version other than 1; a missing field; `k` not a finite decimal matching `^-?[0-9]{1,12}(\.[0-9]{1,2})?$` (so `NaN`, `Infinity` and `abc` are rejected); `id` less than 1. |
-| R12 | WHEN a new parameter is invalid, THE system SHALL return 400 in the 002 R10 format and SHALL NOT query the database. Invalid means any of these: `minPrice` or `maxPrice` not a non-negative decimal with at most 2 decimal places and at most 10 digits before the point; `minPrice` greater than `maxPrice`; `stars` with an entry that is not an integer from 1 to 5, or more than 5 entries; `minRating` not a decimal from 0 to 10 with at most 1 decimal place; `stars` sent more than once (`stars=4&stars=5`) or with spaces (`4, 5`); `sort` not one of `rating`, `price_asc` or `price_desc`; `limit` not an integer from 1 to 50. |
+| R12 | WHEN a new parameter is invalid, THE system SHALL return 400 in the 002 R10 format and SHALL NOT query the database. Invalid means any of these: `minPrice` or `maxPrice` not a non-negative decimal with at most 2 decimal places and at most 10 digits before the point; `minPrice` greater than `maxPrice`; `stars` with an entry that is not an integer from 1 to 5, or more than 5 entries; `minRating` not a decimal from 0 to 10 with at most 1 decimal place; any parameter sent more than once (`stars=4&stars=5`, `limit=10&limit=60`); `stars` with spaces (`4, 5`); `sort` not one of `rating`, `price_asc` or `price_desc`; `limit` not an integer from 1 to 50. |
 | R13 | WHEN an optional parameter is present but empty (`stars=`), THE system SHALL treat it as omitted. |
 | R14 | THE changes SHALL be described in `api/openapi.yaml`, with `info.version` set to `0.3.0`, and the Redocly lint from 002 R12 SHALL pass. |
 | R15 | WHEN a request uses only the parameters of spec 002, THE system SHALL return the same `data` as 002 did. `meta` gains `nextCursor`; nothing else changes. |
@@ -132,10 +132,17 @@ type SearchParams struct {
 
 // Cursor is the position after the last row of the previous page.
 type Cursor struct {
-    V      int    `json:"v"`  // format version, 1
-    Key    string `json:"k"`  // sort_key of the last row, as exact decimal text
-    ID     int64  `json:"id"` // id of the last row
-    Search string `json:"f"`  // fingerprint of the search (R10)
+    Key string // sort_key of the last row, as exact decimal text
+    ID  int64  // id of the last row
+}
+
+// cursorJSON is what the opaque string decodes to. Pointer fields, so a
+// missing field is detected (R11) instead of silently becoming 0 or "".
+type cursorJSON struct {
+    V      *int    `json:"v"`  // format version, 1
+    Key    *string `json:"k"`
+    ID     *int64  `json:"id"`
+    Search *string `json:"f"`  // fingerprint of the search (R10)
 }
 ```
 
@@ -331,3 +338,4 @@ Target p95 < 100 ms: **met**. Page 2 costs the same as page 1, which is the poin
 - 2026-12-05: Approved (merged in #13). Status set to Implementing.
 - 2026-12-05: From the independent review of #15: R12 now names the repeated `stars` key and spaces in the list as invalid, so neither is silently misread.
 - 2026-12-05: Done. Pagination shipped in #16; Outcome recorded with R16 measured.
+- 2026-12-05: From the independent review of #16: R12 now rejects any repeated parameter, not only `stars`; the section 6 sketch shows the `Cursor` / `cursorJSON` split as built; `Page` refuses to emit a cursor the API would reject.

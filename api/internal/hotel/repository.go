@@ -77,7 +77,7 @@ WHERE $11::numeric IS NULL OR (sort_key, id) > ($11, $12)
 ORDER BY sort_key, id
 LIMIT $13`
 
-// Search returns up to p.Limit+1 hotels in the city with at least one room type that fits
+// Search returns up to p.Limit+1 hotels (one extra, see Page) in the city with at least one room type that fits
 // the guests, is free on every night of the stay and passes the filters.
 func (r *Repository) Search(ctx context.Context, p SearchParams) ([]Result, error) {
 	var stars []int16 // nil encodes as SQL NULL: no star filter
@@ -103,13 +103,13 @@ func (r *Repository) Search(ctx context.Context, p SearchParams) ([]Result, erro
 	rows, err := r.db.Query(ctx, searchSQL,
 		p.City, p.CheckIn, p.CheckOut, p.Guests, p.Nights(),
 		p.MinPrice, p.MaxPrice, stars, p.MinRating, string(sortBy),
-		afterKey, afterID, p.Limit+1)
+		afterKey, afterID, p.pageSize()+1)
 	if err != nil {
 		return nil, fmt.Errorf("search hotels: %w", err)
 	}
 	results, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Result, error) {
 		var res Result
-		err := row.Scan(&res.ID, &res.Name, &res.City, &res.Stars, &res.Rating, &res.FromPrice, &res.sortKey)
+		err := row.Scan(&res.ID, &res.Name, &res.City, &res.Stars, &res.Rating, &res.FromPrice, &res.SortKey)
 		return res, err
 	})
 	if err != nil {

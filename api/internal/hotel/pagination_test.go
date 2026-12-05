@@ -153,7 +153,13 @@ func walk(t *testing.T, tx pgx.Tx, raw RawQuery, now time.Time) (all []int64, pa
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, next := Page(rows, p)
+		if len(rows) > p.Limit+1 {
+			t.Fatalf("page %d: Search returned %d rows, want at most limit+1 = %d", pages+1, len(rows), p.Limit+1)
+		}
+		rows, next, err := Page(rows, p)
+		if err != nil {
+			t.Fatal(err)
+		}
 		pages++
 		if len(rows) > p.Limit {
 			t.Fatalf("page %d has %d rows, limit %d", pages, len(rows), p.Limit)
@@ -230,7 +236,10 @@ func TestSearch_R8_NextCursorOnlyWhenMore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, next := Page(rows, p)
+		page, next, err := Page(rows, p)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if (next != nil) != tc.wantNext || len(page) != min(tc.limit, 3) {
 			t.Errorf("limit %d: %d rows, next %v; want %d rows, next %v", tc.limit, len(page), next != nil, min(tc.limit, 3), tc.wantNext)
 		}
@@ -248,5 +257,23 @@ func TestSearch_R7_LimitRespected(t *testing.T) {
 	p.Limit = 4
 	if got := searchWith(t, tx, p); len(got) != 4 {
 		t.Fatalf("got %d hotels, want 4", len(got))
+	}
+}
+
+// Spec 003 R8: Page never hands out a cursor the API would reject, and a
+// hand-built SearchParams with Limit 0 uses the default instead of crashing.
+func TestPage_R8_SafeOnBadInput(t *testing.T) {
+	p := SearchParams{} // Limit 0
+	rows := make([]Result, defaultLimit+1)
+	for i := range rows {
+		rows[i] = Result{ID: int64(i + 1), SortKey: "-8.0"}
+	}
+	got, next, err := Page(rows, p)
+	if err != nil || len(got) != defaultLimit || next == nil {
+		t.Fatalf("Limit 0: %d rows, next %v, err %v; want %d rows and a cursor", len(got), next, err, defaultLimit)
+	}
+	rows[defaultLimit-1].SortKey = "" // a searcher that didn't fill the key
+	if _, _, err := Page(rows, p); err == nil {
+		t.Fatal("want an error for a row without a sort key")
 	}
 }
