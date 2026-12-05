@@ -12,7 +12,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 003 | [Search refinements](003-search-refinements.md) | Price and star filters, sorting, cursor pagination | Optional SQL filters, safe dynamic ordering, keyset pagination vs OFFSET | 002 | Done |
 | 004 | [Hotel detail and availability](004-hotel-detail.md) | `GET /hotels/{id}` with rooms left and price per room type | Resource design, 404 vs 400, reusing validation | 002, 003 | Done |
 | **M2** | **First live demo** | | | | |
-| 005 | Design system and mockups | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | Not started |
+| 005 | [Design system and mockups](005-design-system.md) | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | In review |
 | 006 | Search and hotel pages | Next.js search results and hotel page wired to the API, with typed client generated from OpenAPI | OpenAPI contracts, server vs client components, loading and error states | 003, 004, 005 | Not started |
 | 007 | Staging deployment | One VPS with k3s, container registry, auto-deploy of `main` to a public staging URL with HTTPS | Containers, Kubernetes basics, Ingress and TLS, continuous deployment, secrets | 006 | Not started |
 | **M3** | **Booking core** | | | | |
