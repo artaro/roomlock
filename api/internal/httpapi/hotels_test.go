@@ -19,6 +19,15 @@ type fakeSearcher struct {
 	results []hotel.Result
 	err     error
 	got     *hotel.SearchParams
+
+	detail    hotel.HotelDetail
+	gotID     *int64
+	gotDetail *hotel.DetailParams
+}
+
+func (f *fakeSearcher) Detail(_ context.Context, id int64, p hotel.DetailParams) (hotel.HotelDetail, error) {
+	f.gotID, f.gotDetail = &id, &p
+	return f.detail, f.err
 }
 
 func (f *fakeSearcher) Search(_ context.Context, p hotel.SearchParams) ([]hotel.Result, error) {
@@ -26,7 +35,7 @@ func (f *fakeSearcher) Search(_ context.Context, p hotel.SearchParams) ([]hotel.
 	return f.results, f.err
 }
 
-func newTestRouter(s HotelSearcher) http.Handler {
+func newTestRouter(s Hotels) http.Handler {
 	return NewRouter(Deps{
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DB:     fakePinger{},

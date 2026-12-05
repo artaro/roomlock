@@ -21,7 +21,7 @@ type Pinger interface {
 type Deps struct {
 	Logger *slog.Logger
 	DB     Pinger
-	Hotels HotelSearcher
+	Hotels Hotels
 	Now    func() time.Time // injectable clock for tests; defaults to time.Now
 }
 
@@ -53,6 +53,7 @@ func NewRouter(d Deps) http.Handler {
 	})
 
 	r.Get("/hotels", searchHotels(logger, d.Hotels, d.Now))
+	r.Get("/hotels/{id}", getHotel(logger, d.Hotels, d.Now))
 
 	return r
 }
