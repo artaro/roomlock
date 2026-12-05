@@ -11,6 +11,7 @@ const PORT = Number(process.env.MOCK_API_PORT ?? 3124);
 type Call = { path: string; query: Record<string, string>; search: string };
 const calls: Call[] = [];
 const flakyFailed = new Set<string>(); // Flaky cities whose first Load more already failed
+const onceFailed = new Set<string>(); // Onceerror cities whose first search already failed
 
 const send = (res: ServerResponse, status: number, body: unknown, delayMs = 0) =>
   setTimeout(() => {
@@ -34,6 +35,15 @@ function search(res: ServerResponse, q: Record<string, string>) {
     case "errorville": return send(res, 500, { error: "internal_error" });
     case "slowtown": return send(res, 200, pages(), 1500);
     case "hangtown": return send(res, 200, pages(), 6000);
+    case "onceerror": {
+      // The first request for each tagged city fails; later ones succeed (Try again, 006 R11).
+      const city = q.city.trim();
+      if (!onceFailed.has(city)) {
+        onceFailed.add(city);
+        return send(res, 500, { error: "internal_error" });
+      }
+      return send(res, 200, pages(), 800);
+    }
     case "flaky": {
       const city = q.city.trim();
       if (q.cursor === "p2" && !flakyFailed.has(city)) {

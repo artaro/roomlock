@@ -21,3 +21,4 @@ next-env.d.ts
 # Claude Code harness local state
 .claude/memory/
 .claude/state/
+__pycache__/
