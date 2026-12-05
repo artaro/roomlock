@@ -11,6 +11,7 @@ import (
 
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/db"
+	"github.com/artaro/roomlock/api/internal/hotel"
 	"github.com/artaro/roomlock/api/internal/httpapi"
 	"github.com/artaro/roomlock/api/internal/server"
 )
@@ -42,5 +43,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return server.Serve(ctx, ln, httpapi.NewRouter(logger, pool), cfg.ShutdownTimeout, logger)
+	handler := httpapi.NewRouter(httpapi.Deps{
+		Logger: logger,
+		DB:     pool,
+		Hotels: hotel.NewRepository(pool),
+	})
+	return server.Serve(ctx, ln, handler, cfg.ShutdownTimeout, logger)
 }

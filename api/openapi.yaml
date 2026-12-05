@@ -1,0 +1,66 @@
+# Source of truth for the HTTP API (spec 002 section 6). Lint: make lint-api
+openapi: 3.1.0
+info:
+  title: Roomlock API
+  version: 0.2.0
+  license: { name: MIT, identifier: MIT }
+servers:
+  - { url: "http://localhost:8080", description: Local development }
+security: []  # public endpoints; spec 008 adds auth
+paths:
+  /hotels:
+    get:
+      operationId: searchHotels
+      summary: Hotels with a room free on every night of the stay
+      parameters:
+        - { name: city,     in: query, required: true,  schema: { type: string, minLength: 1 } }
+        - { name: checkIn,  in: query, required: true,  schema: { type: string, format: date } }
+        - { name: checkOut, in: query, required: true,  schema: { type: string, format: date } }
+        - { name: guests,   in: query, required: false, schema: { type: integer, minimum: 1, maximum: 10, default: 1 } }
+      responses:
+        "200":
+          description: Matching hotels, best rated first, at most 20
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/HotelSummary" } }
+                  meta:
+                    type: object
+                    required: [count, nights]
+                    properties:
+                      count:  { type: integer }
+                      nights: { type: integer }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+components:
+  schemas:
+    HotelSummary:
+      type: object
+      required: [id, name, city, stars, rating, fromPrice]
+      properties:
+        id:        { type: integer, format: int64 }
+        name:      { type: string }
+        city:      { type: string }
+        stars:     { type: integer, minimum: 1, maximum: 5 }
+        rating:    { type: [number, "null"], minimum: 0, maximum: 10 }
+        fromPrice: { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: "Total for the stay, THB" }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:   { type: string, enum: [invalid_request, internal_error] }
+        details:
+          type: object
+          properties:
+            field:   { type: string }
+            message: { type: string }
+  responses:
+    InvalidRequest:
+      description: Invalid input
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    InternalError:
+      description: Unexpected server error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

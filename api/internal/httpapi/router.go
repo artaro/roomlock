@@ -17,8 +17,21 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// Deps are the dependencies the HTTP layer needs.
+type Deps struct {
+	Logger *slog.Logger
+	DB     Pinger
+	Hotels HotelSearcher
+	Now    func() time.Time // injectable clock for tests; defaults to time.Now
+}
+
 // NewRouter builds the HTTP handler for the API.
-func NewRouter(logger *slog.Logger, db Pinger) http.Handler {
+func NewRouter(d Deps) http.Handler {
+	logger, db := d.Logger, d.DB
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(logger))
@@ -38,6 +51,8 @@ func NewRouter(logger *slog.Logger, db Pinger) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready", "database": "up"})
 	})
+
+	r.Get("/hotels", searchHotels(logger, d.Hotels, d.Now))
 
 	return r
 }

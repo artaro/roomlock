@@ -47,7 +47,7 @@ func jsonBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
 
 // Spec 001 R4: liveness does not depend on the database.
 func TestHealth_R4_LivenessIgnoresDatabase(t *testing.T) {
-	rec := get(t, NewRouter(quietLogger(), fakePinger{err: errors.New("db down")}), "/healthz")
+	rec := get(t, NewRouter(Deps{Logger: quietLogger(), DB: fakePinger{err: errors.New("db down")}}), "/healthz")
 	if rec.Code != http.StatusOK || jsonBody(t, rec)["status"] != "ok" {
 		t.Fatalf("GET /healthz = %d %s, want 200 status=ok", rec.Code, rec.Body)
 	}
@@ -55,7 +55,7 @@ func TestHealth_R4_LivenessIgnoresDatabase(t *testing.T) {
 
 // Spec 001 R5.
 func TestHealth_R5_ReadyWhenDatabaseUp(t *testing.T) {
-	rec := get(t, NewRouter(quietLogger(), fakePinger{}), "/readyz")
+	rec := get(t, NewRouter(Deps{Logger: quietLogger(), DB: fakePinger{}}), "/readyz")
 	b := jsonBody(t, rec)
 	if rec.Code != http.StatusOK || b["status"] != "ready" || b["database"] != "up" {
 		t.Fatalf("GET /readyz = %d %s, want 200 ready/up", rec.Code, rec.Body)
@@ -64,7 +64,7 @@ func TestHealth_R5_ReadyWhenDatabaseUp(t *testing.T) {
 
 // Spec 001 R6: a failing ping means not ready.
 func TestHealth_R6_NotReadyWhenDatabaseDown(t *testing.T) {
-	rec := get(t, NewRouter(quietLogger(), fakePinger{err: errors.New("db down")}), "/readyz")
+	rec := get(t, NewRouter(Deps{Logger: quietLogger(), DB: fakePinger{err: errors.New("db down")}}), "/readyz")
 	b := jsonBody(t, rec)
 	if rec.Code != http.StatusServiceUnavailable || b["status"] != "unavailable" || b["database"] != "down" {
 		t.Fatalf("GET /readyz = %d %s, want 503 unavailable/down", rec.Code, rec.Body)
@@ -74,7 +74,7 @@ func TestHealth_R6_NotReadyWhenDatabaseDown(t *testing.T) {
 // Spec 001 R6: a ping that hangs is cut off at 2 seconds.
 func TestHealth_R6_ReadinessTimesOutAfterTwoSeconds(t *testing.T) {
 	start := time.Now()
-	rec := get(t, NewRouter(quietLogger(), blockingPinger{}), "/readyz")
+	rec := get(t, NewRouter(Deps{Logger: quietLogger(), DB: blockingPinger{}}), "/readyz")
 	took := time.Since(start)
 
 	if rec.Code != http.StatusServiceUnavailable {
@@ -87,7 +87,7 @@ func TestHealth_R6_ReadinessTimesOutAfterTwoSeconds(t *testing.T) {
 
 // Spec 001 R7.
 func TestRouter_R7_UnknownRouteIs404(t *testing.T) {
-	if rec := get(t, NewRouter(quietLogger(), fakePinger{}), "/nope"); rec.Code != http.StatusNotFound {
+	if rec := get(t, NewRouter(Deps{Logger: quietLogger(), DB: fakePinger{}}), "/nope"); rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
@@ -96,7 +96,7 @@ func TestRouter_R7_UnknownRouteIs404(t *testing.T) {
 func TestRouter_R8_LogsEachRequestAsJSON(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	get(t, NewRouter(logger, fakePinger{}), "/healthz")
+	get(t, NewRouter(Deps{Logger: logger, DB: fakePinger{}}), "/healthz")
 
 	var line map[string]any
 	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &line); err != nil {
@@ -114,7 +114,7 @@ func TestRouter_R8_LogsEachRequestAsJSON(t *testing.T) {
 
 // Spec 001 R9: a panicking handler returns 500 and the server keeps working.
 func TestRouter_R9_RecoversFromPanics(t *testing.T) {
-	h := NewRouter(quietLogger(), fakePinger{})
+	h := NewRouter(Deps{Logger: quietLogger(), DB: fakePinger{}})
 	r, ok := h.(chi.Router)
 	if !ok {
 		t.Fatal("NewRouter no longer returns a chi.Router; update this test")
