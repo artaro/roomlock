@@ -55,10 +55,12 @@ test("005 R15: no request leaves the origin", async ({ page, baseURL }) => {
   await page.goto("/design", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Open popover" }).click();
   expect(foreign).toEqual([]);
-  // The baht sign comes from the bundled Noto Sans Thai, not a system font.
-  const thai = await page.evaluate(async () => {
+  // The baht sign comes from the bundled Noto Sans Thai, not a system font:
+  // the page shows "฿", so the browser must have loaded a face of that family.
+  // (document.fonts.check() would also pass with no such face at all.)
+  const loaded = await page.evaluate(async () => {
     await document.fonts.ready;
-    return document.fonts.check('16px "Noto Sans Thai Variable"', "฿");
+    return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, ""));
   });
-  expect(thai).toBe(true);
+  expect(loaded).toContain("Noto Sans Thai Variable");
 });

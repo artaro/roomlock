@@ -47,7 +47,9 @@ for f in web_files():
 
 
 def web_test_exists(name):
-    return name in web_exact or any(name.startswith(p) or p.startswith(name) for p in web_prefix)
+    # A template title matches the plan entry its fixed text starts with. Not the
+    # reverse: a longer entry ("... with a modal open") needs its own test.
+    return name in web_exact or any(p.startswith(name) for p in web_prefix)
 
 
 def section(text, n):

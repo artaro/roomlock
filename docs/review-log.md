@@ -84,4 +84,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #22 | 005 | nit | reproducibility | Mobile/desktop switches had no named breakpoints | md, sm and lg named per component | - |
 | #22 | 005 | nit | missing-edge-test | Picker could open on a fully disabled month (earliest check-in next month) | Opens on the earliest check-in's month; edge case added | - |
 | #22 | 005 | nit | spec-accuracy | Hotel page's sticky dates-and-guests bar unnamed and unscanned | Reuses DateRangePicker and GuestsStepper; covered by the search page scan | - |
+| #24 | 005 | should-fix | test-robustness | Spec-test checker let a longer plan entry match a shorter template-title prefix, so a missing test could pass | Match only the title prefix against the entry; self-test case added | - |
+| #24 | 005 | should-fix | missing-edge-test | Self-test's node_modules fixture sat where the checker never looks, so the skip was untested | Fixtures moved under web/src/node_modules and web/e2e/.next | - |
+| #24 | 005 | should-fix | test-robustness | R15 font check used document.fonts.check(), which passes when no face of the family exists | Asserts a loaded Noto Sans Thai face; mutation-checked by dropping the import | - |
 <!-- review-log:end -->
