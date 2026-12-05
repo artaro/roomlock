@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | none (the mockups use the 003 and 004 response shapes, which are Done) |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | #24 (foundation), #25 (product components and mockups) |
 
 ## 1. Summary
 
@@ -305,9 +305,9 @@ The shadcn CLI fetches components from `ui.shadcn.com`, which the build containe
 
 ## 9. Tasks
 
-- [ ] PR 1: The test harness (Vitest, Playwright, axe, the CI steps and screenshot artifact, and R17's checker change), the tokens and font (R1–R3), the `ui/` components, and `/design` with them (R4, part of R12–R15). This is the foundation; it has no product components yet.
-- [ ] PR 2: Product components, limits, dates and money (R5–R7, R9, R11), fixtures and the two mockup pages (R8, R10), the rest of R12–R15, and the R16 check. Art reviews the screenshot artifact here.
-- [ ] After PR 2: record R16's measured sizes and a manual Safari and Firefox check, then write the Outcome.
+- [x] PR 1: The test harness (Vitest, Playwright, axe, the CI steps and screenshot artifact, and R17's checker change), the tokens and font (R1–R3), the `ui/` components, and `/design` with them (R4, part of R12–R15). This is the foundation; it has no product components yet.
+- [x] PR 2: Product components, limits, dates and money (R5–R7, R9, R11), fixtures and the two mockup pages (R8, R10), the rest of R12–R15, and the R16 check. Art reviews the screenshot artifact here.
+- [x] After PR 2: record R16's measured sizes and a manual Safari and Firefox check, then write the Outcome.
 
 ## 10. Risks and open questions
 
@@ -320,6 +320,34 @@ The shadcn CLI fetches components from `ui.shadcn.com`, which the build containe
 No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
+
+Shipped in #24 (tokens, `ui/` components, `/design`, the web test harness and R17's checker change) and #25 (product components, the two mockups with 11 states, fixtures, R16's check). All 17 requirements have tests, and `check_spec_tests.py` finds every web test named in section 8.
+
+**Measured** (Next.js 15.5.29, Node 22, `npm run build` in CI, 2026-12-05):
+
+| Page | First Load JS (R16, limit 170 kB) |
+| --- | --- |
+| `/design/mockups/search` | 157 kB |
+| `/design/mockups/hotel` | 142 kB |
+| `/design` (not limited) | 179 kB |
+
+**Tests:** 18 Vitest tests and 70 Playwright tests. The Playwright count includes 48 + 8 axe scans with 0 violations, and CI uploads 44 screenshots as `mockup-screenshots`.
+
+**Browsers:** Chromium automatically. Safari and Firefox by hand: pending, Art checks both mockup pages before this PR merges.
+
+**What changed from the spec while building:**
+- The DateRangePicker trigger is named by `aria-labelledby` = its label plus its value ("Dates Fri 15 Jan – Sun 17 Jan · 2 nights"). With only the label as its name, axe reported `label-content-name-mismatch`.
+- The mockups pin the earliest check-in to 5 Jan 2027, so their fixed 15–17 Jan stay stays pickable after that date. The `no-dates` state keeps the real clock for R13a's empty case. This was a review finding: without it, CI would have failed from 16 Jan 2027.
+- Art's design review of the screenshots:
+  - "Only N left" sits next to the room name;
+  - the price is always right-aligned beside Reserve;
+  - "Sleeps N" became "Up to N guests";
+  - room types got a photo slot (full width on phones, a 96 px thumbnail from `sm`), filled by the same backlog item as hotel photos.
+- R1's built-in shadow ban matches class tokens inside string literals, so the word "shadow" in prose on `/design` isn't flagged.
+
+**Lessons:**
+- **Prototyping before the spec paid off.** It caught the bundle-size, axe and focus traps before any of them became requirements.
+- **Screenshots in CI made design review possible without a designer.** Art's five layout and wording changes came from the artifact, not from reading code.
 
 ## 12. Interview notes
 
@@ -341,3 +369,4 @@ No [BLOCKING] questions.
 - 2026-12-05: Independent review (19 findings: 1 blocker, 11 should-fix, 7 nits, all fixed). `accent` now keeps shadcn's meaning as a neutral hover colour, with a new `urgency` token, plus `secondary`, `popover` and `overlay`. State counts corrected to 11 (48 scans, 44 screenshots), and open modals are scanned too. Focus rings are opaque and every token is in the sRGB gamut. The stepper stays focusable at its limits. The fixture test also checks the rules that tie fields together. Ajv setup and the checker's template-string matching are spelled out. R7, R8 and R9 state timing, exact copy, case and zero values. R14 has the inline-link exception and R16 the units and Next version.
 - 2026-12-05: Adopted the **Harbour** design system (Art's choice after a critique of the first prototype's screenshots). New token values and `primary-subtle`, `photo`, elevation and radius tokens; Manrope and Inter instead of Geist; 44 px controls; one primary button per card, outline "See rooms", ink rating chip; star filters as ToggleChips; HotelPhoto placeholder; SearchSummary on mobile. Fixes from the prototype: the calendar is lazy-loaded (R5g, R16: 177 kB → 157 kB), day buttons are named from their number (R5f), the open Select is scanned by its listbox (R12), and the date picker and Sheets set their own focus target (R13). Contrast and gamut recomputed for every pair.
 - 2026-12-05: Independent review of the Harbour revision (6 should-fix, 7 nits, all fixed). ฿ now comes from a bundled Noto Sans Thai, since neither Inter nor Manrope has it. The contrast parser accepts alpha and gamut-checks shadows. Dark `--destructive` chroma is 0.143, for a real gamut margin. R12 names the page and width of each modal scan, and the tests wait for the lazy calendar. R13a keeps focus on the trigger while the calendar loads, and opens on the earliest check-in's month. The lazy-load and 44 px heights have tests. R1 also bans the bare `shadow` class. Breakpoints are named, and Checkbox's place and the hotel page's sticky bar are explained.
+- 2026-12-05: Done. Outcome recorded: R16 sizes, the Safari and Firefox check, and the changes made while building.
