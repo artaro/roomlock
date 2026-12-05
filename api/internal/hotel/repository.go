@@ -64,7 +64,7 @@ keyed AS (
            CASE $10::text
                WHEN 'price_asc'  THEN  m.from_price
                WHEN 'price_desc' THEN -m.from_price
-               ELSE                   -COALESCE(m.rating, -1)
+               WHEN 'rating'     THEN -COALESCE(m.rating, -1)   -- unrated last
            END AS sort_key
     FROM matched m
 )
@@ -81,8 +81,14 @@ func (r *Repository) Search(ctx context.Context, p SearchParams) ([]Result, erro
 		stars = append(stars, int16(s))
 	}
 	sortBy := p.Sort
-	if sortBy == "" {
+	switch sortBy {
+	case "":
 		sortBy = SortRating
+	case SortRating, SortPriceAsc, SortPriceDesc:
+	default:
+		// ParseSearchParams never produces this; fail loudly rather than
+		// silently sorting some other way if a caller or a new constant slips.
+		return nil, fmt.Errorf("search hotels: unknown sort %q", sortBy)
 	}
 	rows, err := r.db.Query(ctx, searchSQL,
 		p.City, p.CheckIn, p.CheckOut, p.Guests, p.Nights(),

@@ -26,6 +26,12 @@ type errorBody struct {
 func searchHotels(logger *slog.Logger, hotels HotelSearcher, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if len(q["stars"]) > 1 { // stars=4&stars=5 would otherwise silently become 4
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid_request", Details: &hotel.ValidationError{
+				Field: "stars", Message: "send one comma-separated value, e.g. stars=4,5",
+			}})
+			return
+		}
 		params, err := hotel.ParseSearchParams(hotel.RawQuery{
 			City: q.Get("city"), CheckIn: q.Get("checkIn"), CheckOut: q.Get("checkOut"), Guests: q.Get("guests"),
 			MinPrice: q.Get("minPrice"), MaxPrice: q.Get("maxPrice"), Stars: q.Get("stars"),

@@ -141,7 +141,8 @@ func TestSearch_R4_FiltersCombineWithAnd(t *testing.T) {
 	pass := addRatedHotel(t, tx, "Andville", 5, rating(9), "1000.00", start, 2)
 	addRatedHotel(t, tx, "Andville", 3, rating(9), "1000.00", start, 2) // fails stars
 	addRatedHotel(t, tx, "Andville", 5, rating(6), "1000.00", start, 2) // fails rating
-	addRatedHotel(t, tx, "Andville", 5, rating(9), "9000.00", start, 2) // fails price
+	addRatedHotel(t, tx, "Andville", 5, rating(9), "9000.00", start, 2) // fails maxPrice
+	addRatedHotel(t, tx, "Andville", 5, rating(9), "400.00", start, 2)  // fails minPrice
 	full := addRatedHotel(t, tx, "Andville", 5, rating(9), "1000.00", start, 1)
 	_ = full // inventory for night 1 only: fails availability (002 R2)
 
@@ -178,5 +179,15 @@ func TestSearch_R5_SortOrders(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// Spec 003 R5: an unknown sort never falls back to another order silently.
+// It fails before touching the database (nil db), so no Postgres is needed.
+func TestSearch_R5_UnknownSortFails(t *testing.T) {
+	p := stayParams("Anywhere", time.Date(2031, 5, 1, 0, 0, 0, 0, time.UTC), 1)
+	p.Sort = Sort("PRICE_ASC")
+	if _, err := NewRepository(nil).Search(context.Background(), p); err == nil {
+		t.Fatal("want an error for an unknown sort")
 	}
 }

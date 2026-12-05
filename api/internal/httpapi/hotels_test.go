@@ -144,6 +144,7 @@ func TestSearchHotels_R12_BadRequest(t *testing.T) {
 		"minPrice":  "&minPrice=abc",
 		"maxPrice":  "&minPrice=500&maxPrice=100",
 		"stars":     "&stars=4,,5",
+		"stars ":    "&stars=4&stars=5", // repeated key: 400, not silently "4"
 		"minRating": "&minRating=11",
 		"sort":      "&sort=name%3BDROP%20TABLE%20hotels",
 	}
@@ -155,7 +156,7 @@ func TestSearchHotels_R12_BadRequest(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400", rec.Code)
 			}
-			if !strings.Contains(rec.Body.String(), `"field":"`+field+`"`) {
+			if !strings.Contains(rec.Body.String(), `"field":"`+strings.TrimSpace(field)+`"`) {
 				t.Fatalf("body = %s, want field %q", rec.Body, field)
 			}
 			if s.got != nil {
@@ -175,7 +176,10 @@ func TestSearchHotels_R1_PassesFiltersAndSort(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
 	}
 	p := s.got
-	if p == nil || *p.MinPrice != "1000.00" || *p.MaxPrice != "5000.00" || len(p.Stars) != 2 || *p.MinRating != "8.0" || p.Sort != hotel.SortPriceAsc {
+	if p == nil || p.MinPrice == nil || p.MaxPrice == nil || p.MinRating == nil {
+		t.Fatalf("searcher got %+v, want every filter set", p)
+	}
+	if *p.MinPrice != "1000.00" || *p.MaxPrice != "5000.00" || len(p.Stars) != 2 || *p.MinRating != "8.0" || p.Sort != hotel.SortPriceAsc {
 		t.Fatalf("searcher got %+v", p)
 	}
 }

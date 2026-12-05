@@ -32,6 +32,7 @@ func TestParseSearchParams_R12_Validation(t *testing.T) {
 		{"star six", RawQuery{Stars: "6"}, "stars"},
 		{"star not a number", RawQuery{Stars: "five"}, "stars"},
 		{"empty star entry", RawQuery{Stars: "4,,5"}, "stars"},
+		{"space after comma is rejected (OpenAPI form style has none)", RawQuery{Stars: "4, 5"}, "stars"},
 		{"six star entries", RawQuery{Stars: "1,2,3,4,5,5"}, "stars"},
 		{"five star entries", RawQuery{Stars: "1,2,3,4,5"}, ""},
 		{"rating 10", RawQuery{MinRating: "10"}, ""},
@@ -70,15 +71,23 @@ func TestParseSearchParams_R12_Normalizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *p.MinPrice != "400.00" || *p.MaxPrice != "5000.50" {
-		t.Errorf("prices = %s, %s, want 400.00, 5000.50", *p.MinPrice, *p.MaxPrice)
+	if deref(p.MinPrice) != "400.00" || deref(p.MaxPrice) != "5000.50" {
+		t.Errorf("prices = %s, %s, want 400.00, 5000.50", deref(p.MinPrice), deref(p.MaxPrice))
 	}
 	if len(p.Stars) != 2 || p.Stars[0] != 4 || p.Stars[1] != 5 {
 		t.Errorf("stars = %v, want [4 5]", p.Stars)
 	}
-	if *p.MinRating != "7.0" {
-		t.Errorf("minRating = %s, want 7.0", *p.MinRating)
+	if deref(p.MinRating) != "7.0" {
+		t.Errorf("minRating = %s, want 7.0", deref(p.MinRating))
 	}
+}
+
+// deref shows a nil filter as "<nil>" so a failing test reports instead of panicking.
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
 }
 
 // Spec 003 R13: present-but-empty parameters mean "no filter".
