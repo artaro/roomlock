@@ -44,6 +44,11 @@ What happens at the boundaries and when things go wrong: empty results, invalid 
 
 -
 
+**Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P2, P4):
+
+- [ ] P2: for every input, the spec says what happens when it is repeated, empty (`x=`), malformed, too long, or at each boundary, and in what order the checks run when several fail at once.
+- [ ] P4: every performance requirement names the exact request (all parameters), the data it runs on, the number of requests and warm-up, so anyone can re-measure it.
+
 ### Assumptions
 
 What this spec takes as given without proving it (data volumes, traffic, behaviour of other specs). If an assumption turns out false, the spec is revisited.
@@ -54,10 +59,11 @@ What this spec takes as given without proving it (data volumes, traffic, behavio
 
 How it works: API contract (for any HTTP endpoint, the change to the OpenAPI document, which is the source of truth for the typed web client), data model and migrations, sequence of steps, and diagrams where they help. Include the actual SQL or interfaces for the hard parts.
 
-**Before review** ([prevention rule P1](../../CONTRIBUTING.md#prevention-rules)):
+**Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P1, P3):
 
 - [ ] Every requirement about ordering, equality, or consistency between two endpoints was run against seed data, and the query and its result are pasted here.
 - [ ] Every column cast to text for output (`price::text`) has a new name, so `ORDER BY` can't sort the text by accident.
+- [ ] P3: for every value that can be NULL or missing (nullable columns, `LEFT JOIN`s, aggregates over no rows, optional parameters), the design says what Go scans it into and what the JSON shows (`null`, `[]`, or omitted).
 
 ## 7. Alternatives and trade-offs
 

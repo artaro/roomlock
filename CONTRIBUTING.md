@@ -74,6 +74,10 @@ A finding fixed once is good. The same kind of finding fixed in three PRs is a g
 | `api-contract` | OpenAPI, response shape, status codes or error bodies wrong or inconsistent |
 | `perf` | Too slow, or a query or loop that won't scale |
 | `naming-style` | Naming or structure that misleads a reader |
+| `spec-accuracy` | The spec says something untrue: a wrong claim, a stale sketch, a contradiction between two of its sections |
+| `docs-trail` | The learning trail is incomplete: missing links between spec and PR, dependencies, or Changelog lines |
+| `reproducibility` | A measurement or result can't be repeated, because its inputs or conditions aren't stated |
+| `test-robustness` | A test that panics instead of failing, or checks the wrong thing, so it can pass when the code is wrong |
 <!-- categories:end -->
 
 Plus `other: <suggested-name>` when none fits, and `none` for a review with no findings.
@@ -91,6 +95,9 @@ Rows in the review log name the rule that now guards against them (`P1`, …), s
 | Rule | Category | Triggered by | Form | Rule |
 | --- | --- | --- | --- | --- |
 | P1 | `spec-sql-mismatch` | #18 (2 blockers), #19 | Spec template item ([`docs/specs/_template.md`](docs/specs/_template.md), section 6) | Every requirement about ordering, equality, or consistency between two endpoints is run against seed data before review, with the query and its result pasted into the spec. Any column cast to text for output gets a new name. |
+| P2 | `input-validation` | #13, #15, #16, #18 (10 findings) | Spec template item (section 5) | For every input, the spec states the behaviour when it is repeated, empty, malformed, too long or at a boundary, and the order of checks when several fail. |
+| P3 | `null-handling` | #13, #18 | Spec template item (section 6) | For every value that can be NULL or missing, the design says what Go scans it into and what the JSON shows. |
+| P4 | `reproducibility` | #13, #18 | Spec template item (section 5) | Every performance requirement names the exact request, data, request count and warm-up. |
 
 ## Environments
 
