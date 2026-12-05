@@ -15,3 +15,7 @@ export const searchEmpty: SearchResponse = { data: [], meta: { count: 0, nights:
 export const searchError: ApiError = { error: "internal_error" };
 
 export const SEARCH = { city: "Bangkok", checkIn: new Date(2027, 0, 15), checkOut: new Date(2027, 0, 17), guests: 2 };
+
+// The mockups' "today": their fixed stay must stay pickable after its dates pass,
+// so the pickers that show SEARCH's dates use this instead of the real clock.
+export const MOCKUP_EARLIEST = new Date(2027, 0, 5);

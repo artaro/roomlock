@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { SearchForm } from "./search-form";
 
 /** Below md the SearchForm is hidden; this pill opens it in a Sheet. */
-export function SearchSummary({ className }: { className?: string }) {
+export function SearchSummary({ className, earliest }: { className?: string; earliest?: Date }) {
   return (
     <Sheet>
       <SheetTrigger
@@ -23,7 +23,7 @@ export function SearchSummary({ className }: { className?: string }) {
       <SheetContent>
         <SheetTitle className="mb-1 font-display text-xl font-bold">Edit search</SheetTitle>
         <SheetDescription className="mb-4 text-sm text-muted-foreground">Change where, when or who.</SheetDescription>
-        <SearchForm />
+        <SearchForm earliest={earliest} />
       </SheetContent>
     </Sheet>
   );

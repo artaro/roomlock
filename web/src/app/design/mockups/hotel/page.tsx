@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hotelAvailable, hotelNoDates, hotelNoFit, NO_FIT_GUESTS } from "@/fixtures/hotel";
-import { SEARCH } from "@/fixtures/search";
+import { MOCKUP_EARLIEST, SEARCH } from "@/fixtures/search";
 import { mockupState, type SearchParams } from "@/lib/mockup-state";
 
 // The hotel page mockup (spec 005 R8). not-found renders inside the page with
@@ -23,6 +23,7 @@ export default async function HotelMockup({ searchParams }: { searchParams: Sear
   const state = await mockupState(searchParams, STATES);
   const detail = state === "no-dates" ? hotelNoDates : state === "no-fit" ? hotelNoFit : hotelAvailable;
   const guests = state === "no-fit" ? NO_FIT_GUESTS : SEARCH.guests;
+  // no-dates keeps the real clock, so the empty picker opens on the real earliest check-in (R13a).
   const dates = state === "no-dates" ? undefined : { from: SEARCH.checkIn, to: SEARCH.checkOut };
   return (
     <>
@@ -61,7 +62,7 @@ export default async function HotelMockup({ searchParams }: { searchParams: Sear
               <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr] sm:items-end">
                 <div className="grid gap-1.5">
                   <Label id="stay-dates-label" htmlFor="stay-dates">Dates</Label>
-                  <DateRangePicker id="stay-dates" labelId="stay-dates-label" value={dates} />
+                  <DateRangePicker id="stay-dates" labelId="stay-dates-label" value={dates} earliest={dates ? MOCKUP_EARLIEST : undefined} />
                 </div>
                 <div className="grid gap-1.5">
                   <span id="stay-guests-label" className="text-sm font-medium leading-none">Guests</span>

@@ -97,6 +97,14 @@ test("005 R13: date range picker works with the keyboard", async ({ page }) => {
   const newTrigger = page.getByRole("button", { name: /Sat 16 Jan – Mon 18 Jan · 2 nights/ }).first();
   await expect(newTrigger).toBeFocused();
 
+  // The mockup's fixed stay stays pickable after its dates pass (pinned earliest).
+  await page.clock.install({ time: new Date("2027-03-01T12:00:00Z") });
+  await gotoReady(page, mockupUrl("search", "results"));
+  await datesTrigger(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(focused).toHaveAttribute("aria-label", /^15 January 2027, Friday, selected/);
+  await page.keyboard.press("Escape");
+
   // Empty: focus goes to the earliest check-in (the later of local and UTC today).
   await gotoReady(page, mockupUrl("hotel", "no-dates"));
   const empty = page.getByRole("button", { name: "Dates Add dates" });

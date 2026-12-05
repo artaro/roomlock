@@ -81,6 +81,7 @@ jobs:
       - name: Unit tests (Vitest)
         run: npm test
       - name: Build
+        shell: bash # -eo pipefail, so a failed build fails here, not in the next step
         run: npm run build | tee build.log
       - name: First Load JS budget (spec 005 R16)
         run: python3 ../scripts/test_check_first_load_js.py && python3 ../scripts/check_first_load_js.py build.log
