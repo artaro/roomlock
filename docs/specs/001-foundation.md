@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Approved (retroactive: the code is already on `main`) |
+| Status | Done |
 | Depends on | none |
-| Implementation PRs | Already merged: `bc1475c` (skeleton), #1 (PR workflow). Follow-up: see section 9 |
+| Implementation PRs | `bc1475c` (skeleton), #1 (PR workflow), #9 (requirement tests) |
 
 ## 1. Summary
 
@@ -125,19 +125,22 @@ Inventory is stored **one row per room type per night**. A 3-night booking touch
 
 | Requirement | How it is proven | Test name or measurement |
 | --- | --- | --- |
-| R1 | Unit | `TestLoadRequiresDatabaseURL` → rename to `TestConfig_R1_RequiresDatabaseURL` |
-| R2 | Unit | `TestLoadDefaults` → rename to `TestConfig_R2_DefaultPort` |
-| R3 | Manual check, recorded on 2026-12-01 | **Gap:** no automated test. Add `TestDB_R3_ConnectFailsWhenUnreachable` |
-| R4, R5, R6, R7 | Unit, table-driven with a fake `Pinger` | `TestHealthEndpoints` → split into `TestHealth_R4_…` to `TestHealth_R7_…`. **Gap:** R6's 2-second timeout is not tested; add a fake that blocks |
-| R8 | Manual: log lines seen in local runs | **Gap:** add a test that captures the logger output and checks the fields |
-| R9 | Not yet proven | **Gap:** add a test route that panics and assert 500 plus a following request succeeding |
-| R10 | Not yet proven | **Gap:** add a test that starts a slow request, sends shutdown, and asserts the request completes |
-| R11 | CI step "Migrations apply cleanly (up, down, up)" | Passing on every run since `bc1475c` |
-| R12 | Manual: an oversell insert was rejected on 2026-12-01 | **Gap:** add `TestSchema_R12_RejectsOversell` as an integration test |
-| R13 | Manual on a developer machine | Not automatable in CI cheaply. CI builds both images (R14) as a proxy |
-| R14 | The workflow file itself, and green runs on #1 and #6 | Observable in the Actions tab |
-| R15 | GitHub ruleset "main-ruleset" | Verified via the API on 2026-12-01: deletion, non_fast_forward, pull_request, required_status_checks and required_linear_history rules active |
-| R16 | Dockerfile review: `distroless/static-debian12:nonroot`, `USER nonroot` | Image builds in CI |
+| R1 | Unit | `TestConfig_R1_RequiresDatabaseURL` |
+| R2 | Unit | `TestConfig_R2_DefaultPort`, `TestConfig_R2_ExplicitPort` |
+| R3 | Unit (connects to a refused port) | `TestDB_R3_ConnectFailsWhenUnreachable` |
+| R4 | Unit with a fake `Pinger` | `TestHealth_R4_LivenessIgnoresDatabase` |
+| R5 | Unit | `TestHealth_R5_ReadyWhenDatabaseUp` |
+| R6 | Unit, including a ping that never answers | `TestHealth_R6_NotReadyWhenDatabaseDown`, `TestHealth_R6_ReadinessTimesOutAfterTwoSeconds` |
+| R7 | Unit | `TestRouter_R7_UnknownRouteIs404` |
+| R8 | Unit, capturing the JSON log output | `TestRouter_R8_LogsEachRequestAsJSON` |
+| R9 | Unit, adding a route that panics | `TestRouter_R9_RecoversFromPanics` |
+| R10 | Real listener on a random port | `TestServe_R10_GracefulShutdownFinishesInFlightRequests`, `TestServe_R10_ShutdownRespectsTimeout` |
+| R11 | CI step "Migrations apply cleanly (up, down, up)" | Green on every run |
+| R12 | Postgres integration, rolled back | `TestSchema_R12_RejectsOversell` |
+| R13 | Manual on a developer machine | CI builds both images (R14) as a proxy |
+| R14 | The workflow file and its runs | Green on #1, #6, #7, #9 |
+| R15 | GitHub ruleset "main-ruleset" | Verified on 2026-12-01 via the API: deletion, non_fast_forward, pull_request, required_status_checks and required_linear_history rules active |
+| R16 | Dockerfile: `distroless/static-debian12:nonroot`, `USER nonroot` | Image builds in CI |
 
 ## 9. Tasks
 
@@ -145,7 +148,7 @@ The original work is merged. Writing this spec found gaps in proof, so one follo
 
 - [x] Skeleton: API, schema, Compose, CI (`bc1475c`) (R1–R14, R16)
 - [x] PR workflow and branch rules (#1, plus manual settings) (R15)
-- [ ] PR: requirement-named tests and missing tests for R3, R6 timeout, R8, R9, R10, R12 (R1–R12)
+- [x] PR #9: requirement-named tests and missing tests for R3, R6 timeout, R8, R9, R10, R12 (R1–R12)
 
 ## 10. Risks and open questions
 
@@ -154,9 +157,13 @@ The original work is merged. Writing this spec found gaps in proof, so one follo
 
 No [BLOCKING] questions.
 
-## 11. Outcome (filled in when Done)
+## 11. Outcome
 
-Measured so far: CI takes about 2 minutes per run. A local migration up, down and up takes under 100 ms. Filled in fully after the follow-up test PR.
+- **All 16 requirements have proof.** 13 have automated tests or CI checks, R13 is manual, and R15 and R16 are verified by configuration.
+- **Six gaps were found by writing the spec, not by bugs.** R3, R6's timeout, R8, R9, R10 and R12 all worked, but nothing would have caught a regression. Writing requirements first makes missing tests visible.
+- **One refactor was needed for testability:** the serve-and-shutdown loop moved from `main.go` into `internal/server.Serve`, which takes a `net.Listener`. A test can then start a real server on a random port, which `main()` can't. No behaviour changed.
+- **Numbers:** CI takes about 2 minutes per run. Migrations up, down and up take under 100 ms. The full Go test suite takes about 7 seconds locally, and the slowest test is the 2-second readiness timeout, which is deliberate.
+- **Would do differently:** write the requirement IDs before the code. Retrofitting names onto table-driven tests meant splitting one test into four.
 
 ## 12. Interview notes
 
@@ -173,3 +180,4 @@ Measured so far: CI takes about 2 minutes per run. A local migration up, down an
 
 - 2026-12-04: Retroactive draft created from the code on `main`. Six proof gaps found and listed in section 8.
 - 2026-12-04: Approved (PR #8).
+- 2026-12-04: Follow-up tests merged (#9). Test plan updated to the real test names. Outcome recorded. Status Done.
