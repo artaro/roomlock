@@ -18,6 +18,7 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "src/lib/api/schema.ts", // generated (spec 006 R1)
     ],
   },
 ];

@@ -1,15 +1,14 @@
-// Hand-written API types for the mockups. Spec 006 replaces them with types
-// generated from api/openapi.yaml; until then, 005 R10's test validates the
-// fixture data against the contract, so these can't drift unnoticed.
-export type HotelSummary = { id: number; name: string; city: string; stars: number; rating: number | null; fromPrice: string };
-export type SearchResponse = { data: HotelSummary[]; meta: { count: number; nights: number; nextCursor: string | null } };
+// API types for fixtures and components, all generated from api/openapi.yaml
+// (`npm run gen:api`, spec 006 R1). Only aliases live here: no API body is
+// described by hand, so a contract change is a compile error, not drift.
+import type { components, operations } from "@/lib/api/schema";
 
-export type Availability = { available: boolean; roomsLeft: number; totalPrice: string | null };
-export type RoomType = { id: number; name: string; capacity: number; basePrice: string; availability: Availability | null };
-export type HotelDetail = {
-  id: number; name: string; city: string; stars: number; rating: number | null;
-  description: string; lat: number | null; lng: number | null; roomTypes: RoomType[];
-};
-export type DetailResponse = { data: HotelDetail; meta: { nights: number | null } };
+type Json<R> = R extends { content: { "application/json": infer B } } ? B : never;
 
-export type ApiError = { error: "invalid_request" | "not_found" | "internal_error" };
+export type HotelSummary = components["schemas"]["HotelSummary"];
+export type HotelDetail = components["schemas"]["HotelDetail"];
+export type RoomType = components["schemas"]["RoomType"];
+export type Availability = NonNullable<RoomType["availability"]>;
+export type ApiError = components["schemas"]["Error"];
+export type SearchResponse = Json<operations["searchHotels"]["responses"][200]>;
+export type DetailResponse = Json<operations["getHotel"]["responses"][200]>;

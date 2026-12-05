@@ -4,6 +4,7 @@ import addFormats from "ajv-formats";
 import { loadOpenApi } from "./openapi";
 import * as search from "@/fixtures/search";
 import * as hotel from "@/fixtures/hotel";
+import * as e2e from "@/fixtures/e2e";
 import type { DetailResponse, SearchResponse } from "@/fixtures/types";
 
 // Validates the mockup fixtures against api/openapi.yaml (005 R10), by JSON
@@ -26,6 +27,9 @@ const SEARCH_FIXTURES: Record<string, SearchResponse> = {
   searchResults: search.searchResults,
   searchLastPage: search.searchLastPage,
   searchEmpty: search.searchEmpty,
+  // The fake API's extra pages (spec 006).
+  searchPage2: e2e.searchPage2,
+  searchPage3: e2e.searchPage3,
 };
 const DETAIL_FIXTURES: Record<string, DetailResponse> = {
   hotelAvailable: hotel.hotelAvailable,
