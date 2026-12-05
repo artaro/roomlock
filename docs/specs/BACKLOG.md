@@ -10,7 +10,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 001 | [Foundation](001-foundation.md) | Repo layout, Go API skeleton, Postgres migrations, Docker Compose, CI, PR workflow | Monorepo, 12-factor config, migrations, CI gates, trunk-based development | none | Done |
 | 002 | [Hotel search v1](002-hotel-search-v1.md) | `GET /hotels` by city, dates and guests, with availability; seed data | Per-night inventory model, SQL CTEs and aggregates, layered architecture, unit vs integration tests | 001 | Done |
 | 003 | [Search refinements](003-search-refinements.md) | Price and star filters, sorting, cursor pagination | Optional SQL filters, safe dynamic ordering, keyset pagination vs OFFSET | 002 | Done |
-| 004 | Hotel detail and availability | `GET /hotels/{id}` with rooms left and price per room type | Resource design, 404 vs 400, reusing validation | 002 | Not started |
+| 004 | [Hotel detail and availability](004-hotel-detail.md) | `GET /hotels/{id}` with rooms left and price per room type | Resource design, 404 vs 400, reusing validation | 002 | In review |
 | **M2** | **First live demo** | | | | |
 | 005 | Design system and mockups | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | Not started |
 | 006 | Search and hotel pages | Next.js search results and hotel page wired to the API, with typed client generated from OpenAPI | OpenAPI contracts, server vs client components, loading and error states | 003, 004, 005 | Not started |
