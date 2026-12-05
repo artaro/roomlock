@@ -12,7 +12,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 003 | [Search refinements](003-search-refinements.md) | Price and star filters, sorting, cursor pagination | Optional SQL filters, safe dynamic ordering, keyset pagination vs OFFSET | 002 | Done |
 | 004 | [Hotel detail and availability](004-hotel-detail.md) | `GET /hotels/{id}` with rooms left and price per room type | Resource design, 404 vs 400, reusing validation | 002, 003 | Done |
 | **M2** | **First live demo** | | | | |
-| 005 | [Design system and mockups](005-design-system.md) | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | Implementing |
+| 005 | [Design system and mockups](005-design-system.md) | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | Done |
 | 006 | [Search and hotel pages](006-search-and-hotel-pages.md) | Next.js search results and hotel page wired to the API, with typed client generated from OpenAPI | OpenAPI contracts, server vs client components, loading and error states | 003, 004, 005 | In review |
 | 007 | Staging deployment | One VPS with k3s, container registry, auto-deploy of `main` to a public staging URL with HTTPS | Containers, Kubernetes basics, Ingress and TLS, continuous deployment, secrets | 006 | Not started |
 | **M3** | **Booking core** | | | | |
@@ -38,7 +38,7 @@ Items that came up while writing a spec and need a home in the order above. Each
 
 | Item | Delivers | Why it came up | Depends on |
 | --- | --- | --- | --- |
-| Hotel photos and amenity badges | An image field (and photo URLs in the seed) for hotels and room types, plus API fields for badges such as "Free cancellation" and "Breakfast included" | Spec 005's Harbour design has a `HotelPhoto` slot and badges that the 003 and 004 responses can't fill. Until this lands, 006 shows a placeholder and no badges | 004 (API shape), 005 (where they render) |
+| Hotel photos and amenity badges | An image field (and photo URLs in the seed) for hotels and room types, plus API fields for badges such as "Free cancellation" and "Breakfast included" | Spec 005's Harbour design has a `HotelPhoto` slot on hotels and room types, and badges that the 003 and 004 responses can't fill. Until this lands, 006 shows a placeholder and no badges | 004 (API shape), 005 (where they render) |
 
 ## How the old GitHub issues map here
 
