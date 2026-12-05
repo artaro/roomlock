@@ -38,6 +38,8 @@ jobs:
         with:
           version: latest
           working-directory: api
+      - name: Every spec requirement has its test (rule 6)
+        run: python3 ../scripts/check_spec_tests.py
       - name: OpenAPI contract lint (Redocly)
         run: npx --yes @redocly/cli@2.77.0 lint openapi.yaml
       - name: Migrations apply cleanly (up, down, up)

@@ -1,4 +1,4 @@
-.PHONY: up down logs seed test lint lint-api
+.PHONY: up down logs seed test lint lint-api check-specs
 
 up:      ## Start the full local stack
 	docker compose up --build
@@ -16,9 +16,13 @@ test:    ## Run all tests
 	cd api && go test -race ./...
 	cd web && npm run lint && npx tsc --noEmit
 
-lint: lint-api
+lint: lint-api check-specs
 	cd api && golangci-lint run
 	cd web && npm run lint
+
+# Checks that every requirement in the specs names a test that exists.
+check-specs:
+	python3 scripts/check_spec_tests.py
 
 # Lints the OpenAPI contract. Version pinned to match CI.
 lint-api:
