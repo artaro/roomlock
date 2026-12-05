@@ -1,10 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
-import { THEMES, axeViolations, gotoReady, mockupUrl } from "./helpers";
+import { expect, type Page, test } from "@playwright/test";
+
+import { axeViolations, gotoReady, mockupUrl, THEMES } from "./helpers";
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 375, height: 812 };
 
-const datesTrigger = (page: Page) => page.getByRole("button", { name: /Fri 15 Jan – Sun 17 Jan/ }).first();
+const datesTrigger = (page: Page) =>
+  page.getByRole("button", { name: /Fri 15 Jan – Sun 17 Jan/ }).first();
 
 /** Each modal: how to open it, what to wait for, and what axe scans (005 R12). */
 const MODALS = [
@@ -38,15 +40,23 @@ const MODALS = [
     viewport: PHONE,
     open: async (page: Page) => {
       await page.getByRole("button", { name: /Edit search/ }).click();
-      await expect(page.getByRole("dialog", { name: "Edit search" })).toBeVisible();
+      await expect(
+        page.getByRole("dialog", { name: "Edit search" })
+      ).toBeVisible();
     },
   },
 ];
 
 for (const theme of THEMES) {
   for (const m of MODALS) {
-    test(`005 R12: no axe violations with a modal open (${m.name}, ${theme})`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: theme, viewport: m.viewport, reducedMotion: "reduce" });
+    test(`005 R12: no axe violations with a modal open (${m.name}, ${theme})`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        colorScheme: theme,
+        viewport: m.viewport,
+        reducedMotion: "reduce",
+      });
       const page = await context.newPage();
       await gotoReady(page, mockupUrl("search", "results"));
       await m.open(page);
@@ -56,7 +66,9 @@ for (const theme of THEMES) {
   }
 }
 
-test("005 R5: calendar code loads only when the picker opens", async ({ page }) => {
+test("005 R5: calendar code loads only when the picker opens", async ({
+  page,
+}) => {
   await page.setViewportSize(DESKTOP);
   const chunks: string[] = [];
   page.on("request", (r) => {
@@ -78,8 +90,13 @@ test("005 R13: date range picker works with the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   // Focus lands on the selected check-in once the calendar loads.
   const focused = page.locator(":focus");
-  await expect(focused).toHaveAttribute("aria-label", /^15 January 2027, Friday, selected/);
-  const ring = await focused.evaluate((el) => getComputedStyle(el).boxShadow + getComputedStyle(el).outlineStyle);
+  await expect(focused).toHaveAttribute(
+    "aria-label",
+    /^15 January 2027, Friday, selected/
+  );
+  const ring = await focused.evaluate(
+    (el) => getComputedStyle(el).boxShadow + getComputedStyle(el).outlineStyle
+  );
   expect(ring).not.toBe("nonenone");
   await page.keyboard.press("ArrowRight");
   await expect(focused).toHaveAttribute("aria-label", /^16 January 2027/);
@@ -94,7 +111,9 @@ test("005 R13: date range picker works with the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("grid")).toHaveCount(0);
-  const newTrigger = page.getByRole("button", { name: /Sat 16 Jan – Mon 18 Jan · 2 nights/ }).first();
+  const newTrigger = page
+    .getByRole("button", { name: /Sat 16 Jan – Mon 18 Jan · 2 nights/ })
+    .first();
   await expect(newTrigger).toBeFocused();
 
   // The mockup's fixed stay stays pickable after its dates pass (pinned earliest).
@@ -102,7 +121,10 @@ test("005 R13: date range picker works with the keyboard", async ({ page }) => {
   await gotoReady(page, mockupUrl("search", "results"));
   await datesTrigger(page).focus();
   await page.keyboard.press("Enter");
-  await expect(focused).toHaveAttribute("aria-label", /^15 January 2027, Friday, selected/);
+  await expect(focused).toHaveAttribute(
+    "aria-label",
+    /^15 January 2027, Friday, selected/
+  );
   await page.keyboard.press("Escape");
 
   // Empty: focus goes to the earliest check-in (the later of local and UTC today).
@@ -113,7 +135,11 @@ test("005 R13: date range picker works with the keyboard", async ({ page }) => {
   const day = await page.evaluate(() => {
     const now = new Date();
     const local = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const utc = new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const utc = new Date(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate()
+    );
     return (local > utc ? local : utc).getDate();
   });
   await expect(focused).toHaveAttribute("aria-label", new RegExp(`^${day} `));
@@ -121,7 +147,9 @@ test("005 R13: date range picker works with the keyboard", async ({ page }) => {
   await expect(empty).toBeFocused();
 });
 
-test("005 R13: guests stepper works with the keyboard and keeps focus at the limit", async ({ page }) => {
+test("005 R13: guests stepper works with the keyboard and keeps focus at the limit", async ({
+  page,
+}) => {
   await gotoReady(page, mockupUrl("hotel", "available"));
   const group = page.getByRole("group", { name: "Guests" });
   const minus = group.getByRole("button", { name: "Fewer guests" });
@@ -130,7 +158,8 @@ test("005 R13: guests stepper works with the keyboard and keeps focus at the lim
   await minus.focus();
   await page.keyboard.press("Tab");
   await expect(plus).toBeFocused();
-  for (let i = 2; i < 10; i++) await page.keyboard.press(i % 2 ? "Space" : "Enter");
+  for (let i = 2; i < 10; i++)
+    await page.keyboard.press(i % 2 ? "Space" : "Enter");
   await expect(live).toHaveText("10 guests");
   await expect(plus).toHaveAttribute("aria-disabled", "true");
   await expect(plus).toBeFocused();
@@ -143,10 +172,15 @@ test("005 R13: guests stepper works with the keyboard and keeps focus at the lim
   await expect(live).toHaveText("9 guests");
 });
 
-test("005 R13: sheets focus their panel, trap focus and restore it", async ({ page }) => {
+test("005 R13: sheets focus their panel, trap focus and restore it", async ({
+  page,
+}) => {
   await page.setViewportSize(PHONE);
   await gotoReady(page, mockupUrl("search", "results"));
-  for (const [triggerName, title] of [["Filters", "Filters"], [/Edit search/, "Edit search"]] as const) {
+  for (const [triggerName, title] of [
+    ["Filters", "Filters"],
+    [/Edit search/, "Edit search"],
+  ] as const) {
     const trigger = page.getByRole("button", { name: triggerName });
     await trigger.focus();
     await page.keyboard.press("Enter");
@@ -155,7 +189,10 @@ test("005 R13: sheets focus their panel, trap focus and restore it", async ({ pa
     await expect(dialog).toBeFocused(); // the panel, not its first field
     for (let i = 0; i < 25; i++) {
       await page.keyboard.press("Tab");
-      expect(await dialog.evaluate((d) => d.contains(document.activeElement)), `${title}: Tab ${i + 1}`).toBe(true);
+      expect(
+        await dialog.evaluate((d) => d.contains(document.activeElement)),
+        `${title}: Tab ${i + 1}`
+      ).toBe(true);
     }
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

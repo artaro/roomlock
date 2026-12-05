@@ -1,35 +1,54 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
 import { utcDay } from "./helpers";
 
 // Spec 006 R27: the pages against the real Go API on the R27 seed
 // (-hotels-per-city 50 -days 30). Run with playwright.stack.config.ts.
-const go = (page: Page, url: string) => page.goto(url, { waitUntil: "networkidle" });
-const results = (page: Page) => page.locator("main ul > li").filter({ has: page.getByRole("link", { name: /^See rooms at / }) });
+const go = (page: Page, url: string) =>
+  page.goto(url, { waitUntil: "networkidle" });
+const results = (page: Page) =>
+  page
+    .locator("main ul > li")
+    .filter({ has: page.getByRole("link", { name: /^See rooms at / }) });
 /** "฿6,336.50" → 6336.5 */
 const baht = (s: string) => Number(s.replace(/[^\d.]/g, ""));
 const prices = (scope: Locator) => scope.getByText(/^฿[\d,]+(\.\d+)?$/);
 
 test("006 R27: popular cities have hotels", async ({ page }) => {
   await go(page, "/");
-  const links = page.getByRole("navigation", { name: "Popular cities" }).getByRole("link");
-  const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
+  const links = page
+    .getByRole("navigation", { name: "Popular cities" })
+    .getByRole("link");
+  const hrefs = await links.evaluateAll((as) =>
+    as.map((a) => a.getAttribute("href")!)
+  );
   expect(hrefs).toHaveLength(6);
   for (const href of hrefs) {
     await go(page, href);
     const city = new URL(href, "http://x").searchParams.get("city")!;
-    await expect(page.getByRole("heading", { level: 1 }), href).toHaveText(new RegExp(` hotels? in ${city}$`));
+    await expect(page.getByRole("heading", { level: 1 }), href).toHaveText(
+      new RegExp(` hotels? in ${city}$`)
+    );
     expect(await results(page).count(), href).toBeGreaterThan(0);
   }
 });
 
 test("006 R27: hotel page price matches the search card", async ({ page }) => {
-  await go(page, `/search?city=Bangkok&checkIn=${utcDay(14)}&checkOut=${utcDay(16)}&guests=2`);
+  await go(
+    page,
+    `/search?city=Bangkok&checkIn=${utcDay(14)}&checkOut=${utcDay(16)}&guests=2`
+  );
   const cards = results(page);
   expect(await cards.count()).toBeGreaterThanOrEqual(3);
   const first3 = [];
   for (let i = 0; i < 3; i++) {
     const card = cards.nth(i);
-    first3.push({ href: (await card.getByRole("link", { name: /^See rooms at / }).getAttribute("href"))!, from: (await prices(card).textContent())! });
+    first3.push({
+      href: (await card
+        .getByRole("link", { name: /^See rooms at / })
+        .getAttribute("href"))!,
+      from: (await prices(card).textContent())!,
+    });
   }
   for (const { href, from } of first3) {
     await go(page, href);
@@ -42,7 +61,10 @@ test("006 R27: hotel page price matches the search card", async ({ page }) => {
 });
 
 test("006 R27: Load more shows each hotel once", async ({ page }) => {
-  await go(page, `/search?city=Bangkok&checkIn=${utcDay(7)}&checkOut=${utcDay(10)}&guests=2`);
+  await go(
+    page,
+    `/search?city=Bangkok&checkIn=${utcDay(7)}&checkOut=${utcDay(10)}&guests=2`
+  );
   const more = page.getByRole("button", { name: "Load more" });
   let presses = 0;
   while (await more.isVisible()) {
@@ -57,11 +79,25 @@ test("006 R27: Load more shows each hotel once", async ({ page }) => {
     .evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
   const ids = hrefs.map((h) => h.match(/^\/hotels\/(\d+)/)![1]);
   expect(new Set(ids).size).toBe(ids.length);
-  await expect(page.getByRole("heading", { level: 1, name: `${ids.length} hotels in Bangkok` })).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `${ids.length} hotels in Bangkok`,
+    })
+  ).toBeVisible();
 });
 
-test("006 R27: the real API's 400 is shown as a dates message", async ({ page }) => {
-  await go(page, `/search?city=Bangkok&checkIn=${utcDay(-1)}&checkOut=${utcDay(1)}&guests=2`);
-  await expect(page.getByRole("heading", { name: "We couldn't run this search" })).toBeVisible();
-  await expect(page.getByText("Pick dates from today onwards, for 1 to 30 nights.")).toBeVisible();
+test("006 R27: the real API's 400 is shown as a dates message", async ({
+  page,
+}) => {
+  await go(
+    page,
+    `/search?city=Bangkok&checkIn=${utcDay(-1)}&checkOut=${utcDay(1)}&guests=2`
+  );
+  await expect(
+    page.getByRole("heading", { name: "We couldn't run this search" })
+  ).toBeVisible();
+  await expect(
+    page.getByText("Pick dates from today onwards, for 1 to 30 nights.")
+  ).toBeVisible();
 });

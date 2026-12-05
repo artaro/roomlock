@@ -1,14 +1,22 @@
 "use client";
-import * as React from "react";
-import { useRouter } from "next/navigation";
 import { ServerCrash } from "lucide-react";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { useRouter } from "next/navigation";
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+
 import { HotelCard } from "@/components/roomlock/hotel-card";
 import { LoadingCards } from "@/components/roomlock/loading-cards";
 import { ErrorState } from "@/components/roomlock/states";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import type { HotelSummary, SearchResponse } from "@/fixtures/types";
 import { hotelHref, type Search } from "@/lib/search-url";
+
 import { loadMore } from "./actions";
 import { Announce } from "./announcer";
 
@@ -18,10 +26,18 @@ export function resultsHeading(n: number, more: boolean, city: string): string {
 }
 
 /** The heading row: the h1 on the left, the filters button and sort on the right. */
-export function ResultsHeader({ heading, controls }: { heading: string; controls: React.ReactNode }) {
+export function ResultsHeader({
+  heading,
+  controls,
+}: {
+  heading: string;
+  controls: ReactNode;
+}) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 id="results-heading" className="font-display text-xl font-extrabold">{heading}</h1>
+      <h1 id="results-heading" className="font-display text-xl font-extrabold">
+        {heading}
+      </h1>
       {controls}
     </div>
   );
@@ -40,17 +56,17 @@ export function SearchResults({
   first: SearchResponse;
   search: Search;
   guests: number;
-  controls: React.ReactNode;
+  controls: ReactNode;
 }) {
-  const [hotels, setHotels] = React.useState<HotelSummary[]>(first.data);
-  const [cursor, setCursor] = React.useState<string | null>(first.meta.nextCursor);
-  const [pending, setPending] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
-  const [focusIndex, setFocusIndex] = React.useState<number | null>(null);
-  const busy = React.useRef(false);
-  const firstNew = React.useRef<HTMLAnchorElement>(null);
+  const [hotels, setHotels] = useState<HotelSummary[]>(first.data);
+  const [cursor, setCursor] = useState<string | null>(first.meta.nextCursor);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const busy = useRef(false);
+  const firstNew = useRef<HTMLAnchorElement>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (focusIndex !== null) firstNew.current?.focus();
   }, [focusIndex]);
 
@@ -73,7 +89,11 @@ export function SearchResults({
     }
   };
 
-  const heading = resultsHeading(hotels.length, cursor !== null, first.data[0].city);
+  const heading = resultsHeading(
+    hotels.length,
+    cursor !== null,
+    first.data[0].city
+  );
   const stay = { checkIn: search.checkIn, checkOut: search.checkOut, guests };
   return (
     <>
@@ -82,12 +102,20 @@ export function SearchResults({
       <ul className="space-y-3">
         {hotels.map((h, i) => (
           <li key={h.id}>
-            <HotelCard hotel={h} nights={first.meta.nights} href={hotelHref(h.id, stay)} linkRef={i === focusIndex ? firstNew : undefined} />
+            <HotelCard
+              hotel={h}
+              nights={first.meta.nights}
+              href={hotelHref(h.id, stay)}
+              linkRef={i === focusIndex ? firstNew : undefined}
+            />
           </li>
         ))}
       </ul>
       {failed && (
-        <Alert variant="destructive" className="flex flex-wrap items-center justify-between gap-3">
+        <Alert
+          variant="destructive"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
           <span>We couldn&apos;t load more hotels.</span>
           <Button variant="outline" size="sm" onClick={more}>
             Try again
@@ -110,9 +138,15 @@ export function SearchResults({
  * transition; a boundary that already showed content doesn't fall back
  * during a transition, so this swaps itself to the skeleton while pending.
  */
-export function SearchError({ heading, controls }: { heading: string; controls: React.ReactNode }) {
+export function SearchError({
+  heading,
+  controls,
+}: {
+  heading: string;
+  controls: ReactNode;
+}) {
   const router = useRouter();
-  const [pending, startTransition] = React.useTransition();
+  const [pending, startTransition] = useTransition();
   return (
     <>
       <ResultsHeader heading={heading} controls={controls} />
@@ -123,7 +157,11 @@ export function SearchError({ heading, controls }: { heading: string; controls: 
           icon={ServerCrash}
           title="We couldn't load hotels"
           help="Something went wrong on our side. Your search is kept."
-          action={<Button onClick={() => startTransition(() => router.refresh())}>Try again</Button>}
+          action={
+            <Button onClick={() => startTransition(() => router.refresh())}>
+              Try again
+            </Button>
+          }
         />
       )}
     </>

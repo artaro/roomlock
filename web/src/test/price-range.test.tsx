@@ -1,14 +1,28 @@
-import { afterEach, expect, test } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
 import { PriceRangeInput } from "@/components/roomlock/price-range-input";
-import { FORMAT_ERROR, ORDER_ERROR, validatePriceRange } from "@/lib/price-range";
+import {
+  FORMAT_ERROR,
+  ORDER_ERROR,
+  validatePriceRange,
+} from "@/lib/price-range";
 
 afterEach(cleanup);
 
 test("005 R7: price range validates like the API", () => {
-  const ok = (min: string, max: string) => expect(validatePriceRange(min, max), `${min}|${max}`).toBeNull();
-  const bad = (min: string, max: string, field: "min" | "max", message: string) =>
-    expect(validatePriceRange(min, max), `${min}|${max}`).toEqual({ field, message });
+  const ok = (min: string, max: string) =>
+    expect(validatePriceRange(min, max), `${min}|${max}`).toBeNull();
+  const bad = (
+    min: string,
+    max: string,
+    field: "min" | "max",
+    message: string
+  ) =>
+    expect(validatePriceRange(min, max), `${min}|${max}`).toEqual({
+      field,
+      message,
+    });
 
   ok("", ""); // no limit
   ok(" 1500 ", ""); // trimmed
@@ -35,8 +49,11 @@ test("005 R7: validates on blur, not on each keystroke", () => {
   const validity: boolean[] = [];
   render(
     <form data-testid="form" onSubmit={(e) => e.preventDefault()}>
-      <PriceRangeInput idPrefix="t" onValidityChange={(v) => validity.push(v)} />
-    </form>,
+      <PriceRangeInput
+        idPrefix="t"
+        onValidityChange={(v) => validity.push(v)}
+      />
+    </form>
   );
   const min = screen.getByLabelText("Min price");
   const max = screen.getByLabelText("Max price");

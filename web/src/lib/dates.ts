@@ -6,7 +6,12 @@ import { NIGHTS_MAX, NIGHTS_MIN } from "./limits";
 
 /** YYYY-MM-DD for `now` in `timeZone`. */
 function isoDay(now: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
 }
 
 function fromIso(iso: string): Date {
@@ -27,7 +32,10 @@ export function earliestCheckIn(now: Date, timeZone: string): Date {
 
 /** The browser's own earliest check-in. */
 export function earliestCheckInHere(): Date {
-  return earliestCheckIn(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return earliestCheckIn(
+    new Date(),
+    Intl.DateTimeFormat().resolvedOptions().timeZone
+  );
 }
 
 export function addDays(d: Date, n: number): Date {
@@ -37,19 +45,33 @@ export function addDays(d: Date, n: number): Date {
 /** Whole calendar days from `a` to `b`. */
 export function nightsBetween(a: Date, b: Date): number {
   return Math.round(
-    (Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86_400_000,
+    (Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) /
+      86_400_000
   );
 }
 
 /** A stay the API accepts: starts on or after `earliest`, 1 to 30 nights (R5b). */
-export function isAllowedStay(checkIn: Date, checkOut: Date, earliest: Date): boolean {
+export function isAllowedStay(
+  checkIn: Date,
+  checkOut: Date,
+  earliest: Date
+): boolean {
   const n = nightsBetween(checkIn, checkOut);
-  return nightsBetween(earliest, checkIn) >= 0 && n >= NIGHTS_MIN && n <= NIGHTS_MAX;
+  return (
+    nightsBetween(earliest, checkIn) >= 0 && n >= NIGHTS_MIN && n <= NIGHTS_MAX
+  );
 }
 
-const short = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const short = (d: Date) =>
+  d.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
 
-export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
 
 /** The picker's trigger text (R5d). */
 export function rangeLabel(from?: Date, to?: Date): string {
@@ -60,7 +82,10 @@ export function rangeLabel(from?: Date, to?: Date): string {
 
 /** A day button's accessible name: starts with the visible number (R5f). */
 export function dayLabel(d: Date, selected: boolean): string {
-  const month = d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  const month = d.toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+  });
   const weekday = d.toLocaleDateString("en-GB", { weekday: "long" });
   return `${d.getDate()} ${month}, ${weekday}${selected ? ", selected" : ""}`;
 }
@@ -73,7 +98,8 @@ export type Range = { from?: Date; to?: Date };
  * a new range; otherwise it is the check-out.
  */
 export function pickDay(range: Range | undefined, day: Date): Range {
-  if (!range?.from || range.to || nightsBetween(range.from, day) < 0) return { from: day, to: undefined };
+  if (!range?.from || range.to || nightsBetween(range.from, day) < 0)
+    return { from: day, to: undefined };
   return { from: range.from, to: day };
 }
 
@@ -83,7 +109,11 @@ export function pickDay(range: Range | undefined, day: Date): Range {
  * must be 1 to 30 nights later; earlier days stay enabled because clicking
  * one starts a new range (R5c).
  */
-export function isDayDisabled(day: Date, range: Range | undefined, earliest: Date): boolean {
+export function isDayDisabled(
+  day: Date,
+  range: Range | undefined,
+  earliest: Date
+): boolean {
   if (nightsBetween(earliest, day) < 0) return true;
   if (range?.from && !range.to) {
     const n = nightsBetween(range.from, day);
@@ -111,10 +141,18 @@ export function fromISODate(s: string | undefined): Date | undefined {
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(y, mo - 1, d);
   // new Date rolls 30 Feb over to 2 Mar: a real day reads back the same.
-  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? date : undefined;
+  return date.getFullYear() === y &&
+    date.getMonth() === mo - 1 &&
+    date.getDate() === d
+    ? date
+    : undefined;
 }
 
 /** YYYY-MM-DD for today + n days in UTC (the API's calendar, 002 R10). */
 export function utcDayPlus(now: Date, n: number): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)).toISOString().slice(0, 10);
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)
+  )
+    .toISOString()
+    .slice(0, 10);
 }
