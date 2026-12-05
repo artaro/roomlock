@@ -1,13 +1,33 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { connection } from "next/server";
+import { SiteHeader } from "@/components/roomlock/site-header";
+import { PopularCities } from "@/components/roomlock/popular-cities";
+import { SearchBox } from "./search-box";
 
-// Placeholder home until spec 006 builds the search page here.
-export default function Home() {
+export const metadata: Metadata = { title: "Roomlock: find a room" };
+
+// The home page (006 R22). Dynamic, so the popular cities' dates follow the
+// clock rather than the day of the build.
+export default async function Home() {
+  await connection();
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-4 px-4">
-      <h1 className="text-4xl font-extrabold">Roomlock</h1>
-      <p className="text-muted-foreground">Hotel booking, built spec by spec. The search pages arrive in spec 006.</p>
-      <div><Button asChild variant="outline"><Link href="/design">See the design system</Link></Button></div>
-    </main>
+    <>
+      <SiteHeader homeHref="/" />
+      <main className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:py-16">
+        <div className="space-y-2 text-center">
+          <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Find a room</h1>
+          <p className="text-muted-foreground">Hotels across Asia, with live availability for your dates.</p>
+        </div>
+        <SearchBox values={{ city: "", guests: 2 }} />
+        <PopularCities now={new Date()} />
+      </main>
+      <footer className="mx-auto max-w-6xl px-4 pb-10 text-center text-sm text-muted-foreground">
+        Built spec by spec.{" "}
+        <Link href="/design" className="inline-flex min-h-6 items-center rounded-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring">
+          See the design system
+        </Link>
+      </footer>
+    </>
   );
 }

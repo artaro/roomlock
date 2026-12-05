@@ -31,3 +31,52 @@ export async function gotoReady(page: Page, url: string) {
   await page.evaluate(() => document.fonts.ready);
   return res;
 }
+
+// ---- Spec 006: the real pages against the fake API (e2e/mock-api.ts) ----
+
+export const MOCK_API = "http://localhost:3124";
+
+/** YYYY-MM-DD for today + n days in UTC. Tests use dates relative to today, never fixed ones. */
+export const utcDay = (n: number) => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)).toISOString().slice(0, 10);
+};
+/** A 2-night stay two weeks out, matching the fixtures' `nights: 2`. */
+export const D = () => `checkIn=${utcDay(14)}&checkOut=${utcDay(16)}`;
+export const searchUrl = (city: string, extra = "") => `/search?city=${encodeURIComponent(city)}&${D()}&guests=2${extra}`;
+
+type Call = { path: string; query: Record<string, string>; search: string };
+/** The fake API's requests for one city (whole value) or path. */
+export async function apiCalls(filter: { city: string } | { path: string }): Promise<Call[]> {
+  const q = new URLSearchParams(filter as Record<string, string>);
+  return (await fetch(`${MOCK_API}/__calls?${q}`)).json();
+}
+
+/** Interactive elements smaller than 24×24 px, except inline links (WCAG 2.5.8). */
+export async function smallTargets(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const sel = 'a[href], button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])';
+    return [...document.querySelectorAll<HTMLElement>(sel)]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === "hidden") return false;
+        if (el.tagName === "A" && el.parentElement?.tagName === "P") return false;
+        if (el.closest('[aria-hidden="true"]')) return false;
+        return r.width < 24 || r.height < 24;
+      })
+      .map((el) => `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`);
+  });
+}
+
+/**
+ * The real pages' states for R23 to R25 (006 section 6). `ready` waits for
+ * what the state is about; `act` reaches states that need a click.
+ */
+export type PageState = {
+  name: string;
+  url: () => string;
+  ready: (page: Page) => Promise<void>;
+  act?: (page: Page) => Promise<void>;
+  /** "commit" for loading states: the streamed document only finishes after the slow API answers. */
+  waitUntil?: "commit" | "load";
+};

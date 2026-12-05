@@ -74,6 +74,14 @@ export function PriceRangeInput({
               onChange?.(next.min, next.max);
             }}
             onBlur={check}
+            // Enter applies too (006 R13). A form with two fields and no submit
+            // button never submits on Enter, so it's handled here.
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.currentTarget.form?.querySelector('[type="submit"]')) {
+                e.preventDefault();
+                check();
+              }
+            }}
             aria-invalid={bad || undefined}
             aria-describedby={bad ? `${id}-error` : undefined}
           />
