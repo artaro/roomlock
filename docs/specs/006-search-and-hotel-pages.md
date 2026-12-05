@@ -146,7 +146,7 @@ web/
   src/app/search/announcer.tsx   client: the persistent status region (R8)
   src/app/search/actions.ts      "use server": loadMore(search, cursor) (R14)
   src/app/hotels/[id]/page.tsx   hotel page (R15–R21)
-  src/app/hotels/[id]/loading.tsx   the hotel skeleton (005's loading state)
+  (no loading.tsx: page.tsx wraps the hotel in a Suspense keyed by the URL, see the changelog)
   src/app/hotels/[id]/not-found.tsx (R16)
   src/fixtures/e2e.ts            extra pages for the fake API, validated like 005's fixtures
   e2e/mock-api.ts                the fake API (section 6, Testing)

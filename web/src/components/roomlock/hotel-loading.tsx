@@ -1,7 +1,7 @@
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/** The hotel page's skeleton (005 R8 loading, 006 loading.tsx). */
+/** The hotel page's skeleton (005 R8 loading; the 006 hotel page's Suspense fallback). */
 export function HotelLoading() {
   return (
     <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading hotel">

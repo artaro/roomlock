@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { SiteHeader } from "@/components/roomlock/site-header";
+import { HotelLoading } from "@/components/roomlock/hotel-loading";
 import { HotelOverview, RoomList } from "@/components/roomlock/hotel-overview";
 import { HotelPhoto } from "@/components/roomlock/hotel-photo";
 import { loadHotel } from "@/lib/api/hotels";
@@ -42,8 +44,33 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   return { title: "Hotel · Roomlock" };
 }
 
-/** The hotel page (spec 006 R15–R21). */
+/**
+ * The hotel page (spec 006 R15–R21). The skeleton is a Suspense boundary
+ * keyed by the URL, not a loading.tsx: with loading.tsx, Next 15.5 sometimes
+ * never finished a router.push to the same page after the window had
+ * scrolled (the transition stayed pending), so Update did nothing.
+ */
 export default async function HotelPage(props: Props) {
+  const { id } = await props.params;
+  const key = `${id}?${new URLSearchParams(Object.entries(await props.searchParams).flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x]) : v === undefined ? [] : [[k, v]])))}`;
+  return (
+    <Suspense
+      key={key}
+      fallback={
+        <>
+          <SiteHeader homeHref="/" />
+          <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+            <HotelLoading />
+          </main>
+        </>
+      }
+    >
+      <Hotel {...props} />
+    </Suspense>
+  );
+}
+
+async function Hotel(props: Props) {
   const { id, stay, result } = await load(props);
   if (isNotFound(result)) notFound();
   const { outcome, staleLink } = result!;
