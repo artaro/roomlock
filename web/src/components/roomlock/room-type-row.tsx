@@ -14,9 +14,9 @@ export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number |
   const fewLeft = a !== null && a.available && a.roomsLeft >= 1 && a.roomsLeft <= 3;
   return (
     <div className={cn("flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between", soldOut && "text-muted-foreground")}>
-      <div className="flex min-w-0 items-center gap-3">
-        {/* Photo slot: a placeholder until the API has room images (backlog). */}
-        <HotelPhoto className="aspect-[4/3] w-24 shrink-0 rounded-lg [&_svg]:size-5" />
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
+        {/* Photo slot: full width on phones, a thumbnail from sm up. A placeholder until the API has room images (backlog). */}
+        <HotelPhoto className="aspect-[16/9] w-full shrink-0 rounded-lg sm:aspect-[4/3] sm:w-24 sm:[&_svg]:size-5" />
         <div className="min-w-0 space-y-1">
         {/* "Only N left" sits by the name: it is this room type that is running out. */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
