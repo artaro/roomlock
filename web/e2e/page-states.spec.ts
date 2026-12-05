@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { THEMES, WIDTHS, axeViolations, smallTargets, type PageState } from "./helpers";
-import { SEARCH_STATES } from "./pages";
+import { HOTEL_STATES, SEARCH_STATES } from "./pages";
 
 // Accessibility, layout and screenshots of the real pages (006 R23, R25).
-const STATES: PageState[] = [...SEARCH_STATES];
+const STATES: PageState[] = [...SEARCH_STATES, ...HOTEL_STATES];
 
 async function open(page: Page, s: PageState) {
   await page.goto(s.url(), { waitUntil: s.waitUntil ?? "load" });
@@ -19,7 +19,7 @@ for (const theme of THEMES) {
         const context = await browser.newContext({ colorScheme: theme, viewport: size, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const page = await context.newPage();
         await open(page, s);
-        expect(await axeViolations(page)).toEqual([]);
+        expect(await axeViolations(page, undefined, s.axeSkip)).toEqual([]);
         // Review artifact for Art (CI uploads e2e/screenshots/); not compared.
         await page.screenshot({ path: `e2e/screenshots/page-${s.name.replaceAll(" ", "-")}-${size.width}-${theme}.png`, fullPage: true });
         await context.close();

@@ -1,0 +1,94 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { SiteHeader } from "@/components/roomlock/site-header";
+import { HotelOverview, RoomList } from "@/components/roomlock/hotel-overview";
+import { HotelPhoto } from "@/components/roomlock/hotel-photo";
+import { loadHotel } from "@/lib/api/hotels";
+import { fromISODate } from "@/lib/dates";
+import { HOTEL_ID, guestsOrDefault, readStay, searchHref, type RawParams } from "@/lib/search-url";
+import { HotelBar } from "./hotel-bar";
+import { HotelError } from "./hotel-error";
+
+type Props = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<RawParams>;
+};
+
+const osm = (lat: number, lng: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+
+/** The hotel for this URL: undefined for an id that can't be one (no API call, R16). */
+async function load({ params, searchParams }: Props) {
+  const { id } = await params;
+  const stay = readStay(await searchParams);
+  if (!HOTEL_ID.test(id)) return { id, stay, result: undefined };
+  // Strings only, so the page and generateMetadata share one cached call (R15).
+  return {
+    id,
+    stay,
+    result: await loadHotel(id, stay.checkIn, stay.checkOut, stay.guests),
+  };
+}
+
+const isNotFound = (r: Awaited<ReturnType<typeof load>>["result"]) =>
+  r === undefined || r.outcome.kind === "not_found" || (r.outcome.kind === "invalid" && r.outcome.field === "id");
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const { result } = await load(props);
+  if (isNotFound(result)) return { title: "Hotel not found · Roomlock", robots: { index: false } };
+  if (result!.outcome.kind === "ok") return { title: `${result!.outcome.data.data.name} · Roomlock` };
+  return { title: "Hotel · Roomlock" };
+}
+
+/** The hotel page (spec 006 R15–R21). */
+export default async function HotelPage(props: Props) {
+  const { id, stay, result } = await load(props);
+  if (isNotFound(result)) notFound();
+  const { outcome, staleLink } = result!;
+  const guests = staleLink ? 1 : guestsOrDefault(stay.guests);
+  const datesValid = !staleLink && fromISODate(stay.checkIn) !== undefined && fromISODate(stay.checkOut) !== undefined;
+  const checkIn = datesValid ? stay.checkIn : undefined;
+  const checkOut = datesValid ? stay.checkOut : undefined;
+
+  if (outcome.kind !== "ok") {
+    // The API failed, or rejected a field this page doesn't send.
+    return (
+      <>
+        <SiteHeader homeHref="/" />
+        <main className="mx-auto max-w-4xl space-y-6 px-4 py-6" data-state="error">
+          <HotelError />
+        </main>
+      </>
+    );
+  }
+
+  const { data: hotel, meta } = outcome.data;
+  // Back to results: the search this page came from, without dates the API rejected (R20).
+  const back = searchHref({ city: hotel.city, checkIn, checkOut, guests });
+  return (
+    <>
+      <SiteHeader homeHref="/" />
+      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+        <Link
+          href={back}
+          className="inline-flex min-h-6 items-center gap-1 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          Back to results
+        </Link>
+        <HotelPhoto className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />
+        <HotelOverview hotel={hotel} mapHref={osm} />
+        {staleLink && <Alert>We couldn&apos;t use the dates or guests in this link. Choose them again to see prices.</Alert>}
+        <HotelBar key={`${id}?${checkIn}&${checkOut}&${guests}`} id={id} checkIn={checkIn} checkOut={checkOut} guests={guests} />
+        <section aria-labelledby="rooms-heading" className="space-y-2">
+          <h2 id="rooms-heading" className="font-display text-lg font-extrabold">
+            Rooms
+          </h2>
+          <RoomList rooms={hotel.roomTypes} nights={meta.nights} guests={guests} reserveNote />
+        </section>
+      </main>
+    </>
+  );
+}

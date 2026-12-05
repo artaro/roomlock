@@ -37,7 +37,8 @@ export function HotelOverview({ hotel, mapHref }: { hotel: HotelDetail; mapHref?
 }
 
 /** Room types in the API's order, or the no-fit message (005 R9). */
-export function RoomList({ rooms, nights, guests }: { rooms: RoomType[]; nights: number | null; guests: number }) {
+/** `reserveNote`: Reserve opens the "Booking opens in a later release" note (006 R21). */
+export function RoomList({ rooms, nights, guests, reserveNote }: { rooms: RoomType[]; nights: number | null; guests: number; reserveNote?: boolean }) {
   if (rooms.length === 0) {
     return (
       <p className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
@@ -50,7 +51,7 @@ export function RoomList({ rooms, nights, guests }: { rooms: RoomType[]; nights:
       {rooms.map((r, i) => (
         <div key={r.id}>
           {i > 0 && <Separator />}
-          <RoomTypeRow room={r} nights={nights} />
+          <RoomTypeRow room={r} nights={nights} reserveNote={reserveNote} />
         </div>
       ))}
     </Card>
