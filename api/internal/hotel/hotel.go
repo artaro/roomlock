@@ -95,35 +95,15 @@ func ParseSearchParams(raw RawQuery, today time.Time) (SearchParams, error) {
 		return SearchParams{}, &ValidationError{"city", "is required"}
 	}
 
-	in, err := time.Parse(dateLayout, raw.CheckIn)
+	stay, err := parseStay(raw.CheckIn, raw.CheckOut, today)
 	if err != nil {
-		return SearchParams{}, &ValidationError{"checkIn", "must be a date like 2027-01-31"}
+		return SearchParams{}, err
 	}
-	out, err := time.Parse(dateLayout, raw.CheckOut)
+	guests, err := parseGuests(raw.Guests)
 	if err != nil {
-		return SearchParams{}, &ValidationError{"checkOut", "must be a date like 2027-01-31"}
+		return SearchParams{}, err
 	}
-
-	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	if in.Before(today) {
-		return SearchParams{}, &ValidationError{"checkIn", "cannot be in the past"}
-	}
-	if !out.After(in) {
-		return SearchParams{}, &ValidationError{"checkOut", "must be after checkIn"}
-	}
-
-	p := SearchParams{City: city, CheckIn: in, CheckOut: out, Guests: 1, Sort: SortRating, Limit: defaultLimit}
-	if p.Nights() > maxNights {
-		return SearchParams{}, &ValidationError{"checkOut", fmt.Sprintf("stay cannot be longer than %d nights", maxNights)}
-	}
-
-	if raw.Guests != "" { // spec 002 R9: omitted means 1
-		n, err := strconv.Atoi(raw.Guests)
-		if err != nil || n < 1 || n > maxGuests {
-			return SearchParams{}, &ValidationError{"guests", fmt.Sprintf("must be a whole number from 1 to %d", maxGuests)}
-		}
-		p.Guests = n
-	}
+	p := SearchParams{City: city, CheckIn: stay.CheckIn, CheckOut: stay.CheckOut, Guests: guests, Sort: SortRating, Limit: defaultLimit}
 
 	if err := parseFilters(raw, &p); err != nil {
 		return SearchParams{}, err
@@ -149,6 +129,69 @@ func ParseSearchParams(raw RawQuery, today time.Time) (SearchParams, error) {
 		p.After = &c
 	}
 	return p, nil
+}
+
+// Stay is a validated check-in and check-out pair (half-open: the check-out
+// day is not a night of the stay).
+type Stay struct {
+	CheckIn, CheckOut time.Time
+}
+
+// Nights is the number of nights in the stay.
+func (s Stay) Nights() int { return int(s.CheckOut.Sub(s.CheckIn).Hours() / 24) }
+
+// The rules below are shared by search (spec 002 R10) and hotel detail
+// (spec 004 R7), so the two endpoints can never disagree about what a valid
+// stay is.
+
+// parseDate checks one YYYY-MM-DD value; impossible dates like 2027-02-30 fail.
+func parseDate(field, value string) (time.Time, error) {
+	d, err := time.Parse(dateLayout, value)
+	if err != nil {
+		return time.Time{}, &ValidationError{field, "must be a date like 2027-01-31"}
+	}
+	return d, nil
+}
+
+// checkStayRange applies the rules about a pair of valid dates.
+func checkStayRange(in, out, today time.Time) (Stay, error) {
+	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	if in.Before(today) {
+		return Stay{}, &ValidationError{"checkIn", "cannot be in the past"}
+	}
+	if !out.After(in) {
+		return Stay{}, &ValidationError{"checkOut", "must be after checkIn"}
+	}
+	stay := Stay{CheckIn: in, CheckOut: out}
+	if stay.Nights() > maxNights {
+		return Stay{}, &ValidationError{"checkOut", fmt.Sprintf("stay cannot be longer than %d nights", maxNights)}
+	}
+	return stay, nil
+}
+
+// parseStay validates a required check-in and check-out pair.
+func parseStay(checkIn, checkOut string, today time.Time) (Stay, error) {
+	in, err := parseDate("checkIn", checkIn)
+	if err != nil {
+		return Stay{}, err
+	}
+	out, err := parseDate("checkOut", checkOut)
+	if err != nil {
+		return Stay{}, err
+	}
+	return checkStayRange(in, out, today)
+}
+
+// parseGuests validates guests; omitted means 1 (spec 002 R9).
+func parseGuests(raw string) (int, error) {
+	if raw == "" {
+		return 1, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > maxGuests {
+		return 0, &ValidationError{"guests", fmt.Sprintf("must be a whole number from 1 to %d", maxGuests)}
+	}
+	return n, nil
 }
 
 // parseFilters validates the optional spec 003 parameters (R12, R13).

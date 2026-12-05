@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Done |
 | Depends on | 002, 003 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#19](https://github.com/artaro/roomlock/pull/19) |
 
 ## 1. Summary
 
@@ -157,7 +157,7 @@ WITH rooms AS (
     WHERE rt.hotel_id = $1 AND rt.capacity >= $4               -- guests (R8)
     GROUP BY rt.id
 )
-SELECT id, name, capacity, base_price::text, available,
+SELECT id, name, capacity, base_price::text AS base_price_text, available,
        CASE WHEN available THEN COALESCE(min_free, 0) ELSE 0 END AS rooms_left,  -- NULL without dates
        CASE WHEN available THEN stay_total::text END   AS total_price
 FROM rooms
@@ -167,6 +167,8 @@ ORDER BY available DESC,                                          -- R9
 ```
 
 Without dates every row has `available = (0 = 0)`, which is true, and `stay_total` is NULL, so the order falls through to `base_price, id`. That is exactly R9's no-dates order. `min_free` is NULL as well, and the `COALESCE` keeps it scannable into a Go `int`, which can't hold NULL. Otherwise every request without dates would be a 500. The Go code then sets `Availability` to nil (R5), so that meaningless `true` and 0 never reach the client.
+
+The text column is aliased `base_price_text` on purpose. Written as plain `base_price::text`, it keeps the name `base_price`, and `ORDER BY base_price` then sorts the text, so "500.00" lands after "4000.00". It's the same trap as search's `cursor_key` (003), and `TestDetail_R9_RoomTypeOrder` caught it during implementation.
 
 The prototype also showed why `total_price` must be nulled when unavailable. Before that change, a sold-out Family Suite reported a total of 17,107.20, because `SUM` adds every night in range that has a row, the full nights included.
 
@@ -276,8 +278,8 @@ components:
 
 ## 9. Tasks
 
-- [ ] PR 1: Shared `parseStay` and `writeError` refactor, with no behaviour change, plus the `GET /hotels/{id}` endpoint, queries, tests and OpenAPI 0.4.0 (R1–R13). This fits one PR: the endpoint is small, and the refactor exists for it.
-- [ ] After PR 1: measure R14 and record the Outcome (R14)
+- [x] PR 1 ([#19](https://github.com/artaro/roomlock/pull/19)): Shared `parseStay` and `writeError` refactor, with no behaviour change, plus the `GET /hotels/{id}` endpoint, queries, tests and OpenAPI 0.4.0 (R1–R13). This fits one PR: the endpoint is small, and the refactor exists for it.
+- [x] After PR 1: measure R14 and record the Outcome (R14)
 
 ## 10. Risks and open questions
 
@@ -287,6 +289,31 @@ components:
 No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
+
+**Shipped** in [#19](https://github.com/artaro/roomlock/pull/19). Every requirement from R1 to R13 has a test named after it (section 8), and R14 was measured. Three were mutation-checked: deliberately breaking the code made the test fail.
+
+- Counting the check-out night (`night <= checkOut`) fails `TestDetail_R4_AvailabilityPerRoomType` and `TestDetail_R10_AgreesWithSearch`.
+- Reporting a total for unavailable room types fails `TestDetail_R4_AvailabilityPerRoomType`.
+- Sorting `basePrice` as text (below) fails `TestDetail_R9_RoomTypeOrder` and `TestDetail_R8_OnlyRoomTypesThatFit`.
+
+`TestDetail_R10_AgreesWithSearch` builds 30 hotels in 3 cities with a fixed random seed: 0 to 3 room types each, and nights that are free, full or missing. It compares search and detail for 5 stays, 3 sort orders and pages of 4. It checks 50 or more search results each run, and fails if the fixture ever gets too sparse to prove anything.
+
+**Measured (R14)** on 2026-12-05 in a dev container with Postgres 16 and the default seed (500 hotels, 135,810 inventory rows), using exactly the R14 request (`checkIn` 2026-12-12, `checkOut` 2026-12-15, `guests=2`). There were 100 sequential requests over hotel ids 1 to 20, after 5 warm-up requests.
+
+| p50 | p95 | max |
+| --- | --- | --- |
+| 0.9 ms | 1.2 ms | 1.3 ms |
+
+Target p95 < 50 ms: **met**, by a wide margin. Both queries look up rows by primary key or index for one hotel, so the cost doesn't grow with the number of hotels. As with 002 and 003, this is single-client latency; concurrency is spec 018.
+
+**What surprised us**
+
+- The spec's own SQL had the text-sort trap that 003 warned about. `base_price::text` keeps the column name, so the order was by text. The prototype checked the numbers, not the order, so it missed this even though 120 seeded hotels would have shown room types in the wrong order. The R9 test used prices with different digit counts on purpose, and failed on the first run.
+- Sharing the validation was smaller than expected. Detail uses the same date check and range check as search, with the "both or neither" rule between them, so R6's order of checks fell out of the code's shape.
+
+**What we would do differently**
+
+- Whenever a query casts a column to text for output, give it a new name. Make that a checklist item in every SQL design section.
 
 ## 12. Interview notes
 
@@ -303,3 +330,4 @@ No [BLOCKING] questions.
 
 - 2026-12-05: Draft created. Room-type query prototyped against the default seed before writing the design; the prototype found that SUM reports a total for sold-out room types.
 - 2026-12-05: Independent review ([comment](https://github.com/artaro/roomlock/pull/18#issuecomment-7436290166)). R10 is limited to searches without price filters and checks both directions. R9 states the `basePrice` tie-break the SQL already used. R7 lists its rules instead of pointing at 002. R6 sets the order of checks. Empty dates count as omitted. R3 is a strict pattern. R12 covers only this endpoint's parameters. R14 gives exact inputs. The SQL `COALESCE`s `rooms_left` so requests without dates don't fail to scan. `guests` is parsed apart from the dates. The OpenAPI `id` has a maximum and `availability` is a nullable object. Depends on 002 and 003.
+- 2026-12-05: Implemented in [#19](https://github.com/artaro/roomlock/pull/19). The room-type query now aliases the text column `base_price_text`, because `base_price::text` sorted `basePrice` as text (found by `TestDetail_R9_RoomTypeOrder`). R14 measured and the Outcome written. Status Done.
