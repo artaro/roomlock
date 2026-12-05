@@ -118,4 +118,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #27 | 006 | nit | spec-sql-mismatch | Popular-city seed claim unverified; not-found.tsx and titles missing | Seed counts pasted; tree and titles added | P1 |
 | #28 | 006 | should-fix | missing-edge-test | FiltersSide kept its first values in refs, so a new URL showed old filters or merged them back | Remounted by a key of its starting values | - |
 | #28 | 006 | should-fix | missing-edge-test | SortSelect was uncontrolled, so Back/Forward didn't update the shown sort | Keyed by its value | - |
+| #30 | 006 | none | none | Light review of the home and search pages: no high-confidence findings | - | - |
 <!-- review-log:end -->
