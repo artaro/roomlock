@@ -18,6 +18,7 @@ const (
 	maxGuests    = 10
 	maxStarsList = 5
 	defaultLimit = 20
+	maxLimit     = 50
 )
 
 // Sort is a validated sort order. Only these values ever reach SQL, so the
@@ -45,6 +46,8 @@ type RawQuery struct {
 	Stars                           string // comma-separated, e.g. "4,5"
 	MinRating                       string
 	Sort                            string
+	Limit                           string
+	Cursor                          string // meta.nextCursor of the previous page
 }
 
 // SearchParams is a validated hotel search request.
@@ -61,7 +64,8 @@ type SearchParams struct {
 	Stars     []int // sorted, no duplicates; never an empty non-nil slice (R13)
 	MinRating *string
 	Sort      Sort
-	Limit     int
+	Limit     int     // page size, 1..50 (R7)
+	After     *Cursor // nil = first page (R9)
 }
 
 // Nights is the number of nights between check-in and check-out.
@@ -123,6 +127,26 @@ func ParseSearchParams(raw RawQuery, today time.Time) (SearchParams, error) {
 
 	if err := parseFilters(raw, &p); err != nil {
 		return SearchParams{}, err
+	}
+
+	if raw.Limit != "" {
+		n, err := strconv.Atoi(raw.Limit)
+		if err != nil || n < 1 || n > maxLimit {
+			return SearchParams{}, &ValidationError{"limit", fmt.Sprintf("must be a whole number from 1 to %d", maxLimit)}
+		}
+		p.Limit = n
+	}
+
+	// Last, because the cursor must match the search described by everything above.
+	if raw.Cursor != "" {
+		c, fp, ok := decodeCursor(raw.Cursor)
+		if !ok {
+			return SearchParams{}, &ValidationError{"cursor", "is not a valid cursor; send meta.nextCursor back unchanged"}
+		}
+		if fp != fingerprint(p) {
+			return SearchParams{}, &ValidationError{"cursor", "belongs to a different search; start again without a cursor"}
+		}
+		p.After = &c
 	}
 	return p, nil
 }
@@ -213,4 +237,6 @@ type Result struct {
 	// types that fit the guests. It is a decimal string ("4200.00") so money
 	// never goes through floating point.
 	FromPrice string `json:"fromPrice"`
+
+	sortKey string // position for the next-page cursor; never sent as JSON
 }

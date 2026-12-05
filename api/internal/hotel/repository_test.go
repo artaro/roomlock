@@ -90,6 +90,7 @@ func search(t *testing.T, tx pgx.Tx, city string, start time.Time, nights, guest
 	if err != nil {
 		t.Fatal(err)
 	}
+	got, _ = Page(got, p) // what the API returns: the extra row trimmed (spec 003 R8)
 	return got
 }
 

@@ -28,9 +28,11 @@ paths:
           schema: { type: array, maxItems: 5, items: { type: integer, minimum: 1, maximum: 5 } }
         - { name: minRating, in: query, required: false, schema: { type: string, pattern: "^(10(\\.0)?|[0-9](\\.[0-9])?)$" }, description: "0 to 10, at most 1 decimal place" }
         - { name: sort,      in: query, required: false, schema: { type: string, enum: [rating, price_asc, price_desc], default: rating } }
+        - { name: limit,     in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor,    in: query, required: false, schema: { type: string, maxLength: 256 }, description: "meta.nextCursor from the previous page. Opaque." }
       responses:
         "200":
-          description: Matching hotels in the requested order, at most 20
+          description: "One page of matching hotels in the requested order, at most `limit`"
           content:
             application/json:
               schema:
@@ -40,10 +42,11 @@ paths:
                   data: { type: array, items: { $ref: "#/components/schemas/HotelSummary" } }
                   meta:
                     type: object
-                    required: [count, nights]
+                    required: [count, nights, nextCursor]
                     properties:
                       count:  { type: integer }
                       nights: { type: integer }
+                      nextCursor: { type: [string, "null"], description: "Pass as cursor to get the next page; null on the last page" }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "500": { $ref: "#/components/responses/InternalError" }
 components:

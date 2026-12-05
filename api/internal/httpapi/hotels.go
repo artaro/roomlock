@@ -22,7 +22,8 @@ type errorBody struct {
 
 // GET /hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=2
 //
-//	&minPrice=1000&maxPrice=5000&stars=4,5&minRating=8&sort=price_asc (spec 003, all optional)
+//	&minPrice=1000&maxPrice=5000&stars=4,5&minRating=8&sort=price_asc&limit=20&cursor=...
+//	(spec 003, all optional)
 func searchHotels(logger *slog.Logger, hotels HotelSearcher, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -36,6 +37,7 @@ func searchHotels(logger *slog.Logger, hotels HotelSearcher, now func() time.Tim
 			City: q.Get("city"), CheckIn: q.Get("checkIn"), CheckOut: q.Get("checkOut"), Guests: q.Get("guests"),
 			MinPrice: q.Get("minPrice"), MaxPrice: q.Get("maxPrice"), Stars: q.Get("stars"),
 			MinRating: q.Get("minRating"), Sort: q.Get("sort"),
+			Limit: q.Get("limit"), Cursor: q.Get("cursor"),
 		}, now())
 		if err != nil {
 			v, _ := err.(*hotel.ValidationError)
@@ -50,12 +52,13 @@ func searchHotels(logger *slog.Logger, hotels HotelSearcher, now func() time.Tim
 			return
 		}
 
+		results, next := hotel.Page(results, params) // trims the extra row (spec 003 R8)
 		if results == nil {
 			results = []hotel.Result{} // spec 002 R8: always a JSON array, never null
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"data": results,
-			"meta": map[string]any{"count": len(results), "nights": params.Nights()},
+			"meta": map[string]any{"count": len(results), "nights": params.Nights(), "nextCursor": next},
 		})
 	}
 }

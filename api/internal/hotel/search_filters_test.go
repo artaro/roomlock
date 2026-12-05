@@ -41,6 +41,7 @@ func searchWith(t *testing.T, tx pgx.Tx, p SearchParams) []Result {
 	if err != nil {
 		t.Fatal(err)
 	}
+	got, _ = Page(got, p)
 	return got
 }
 
