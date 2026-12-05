@@ -38,10 +38,11 @@ def web_files():
                 yield f
 
 
-WEB_TITLE = re.compile(r"""\b(?:test|it)\(\s*['"`](\d{3} R\d+:[^'"`$]*)(\$\{)?""")
+# The title ends at its own closing quote, so "the URL's dates" keeps its apostrophe.
+WEB_TITLE = re.compile(r"""\b(?:test|it)\(\s*(['"`])(\d{3} R\d+:(?:(?!\1)[^$])*)(\$\{)?""")
 web_exact, web_prefix = set(), set()
 for f in web_files():
-    for title, templated in WEB_TITLE.findall(f.read_text()):
+    for _quote, title, templated in WEB_TITLE.findall(f.read_text()):
         # "005 R12: no axe violations (${x})" -> "005 R12: no axe violations"
         (web_prefix if templated else web_exact).add(title.rstrip(" ([-,:") if templated else title)
 
