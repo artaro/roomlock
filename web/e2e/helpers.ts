@@ -10,9 +10,10 @@ export const THEMES = ["light", "dark"] as const;
 export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 /** axe violations as short strings, so a failure says what and where. */
-export async function axeViolations(page: Page, include?: string): Promise<string[]> {
+export async function axeViolations(page: Page, include?: string, skip: string[] = []): Promise<string[]> {
   let builder = new AxeBuilder({ page }).withTags(AXE_TAGS);
   if (include) builder = builder.include(include);
+  if (skip.length) builder = builder.disableRules(skip);
   const { violations } = await builder.analyze();
   return violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")}`));
 }
@@ -79,4 +80,6 @@ export type PageState = {
   act?: (page: Page) => Promise<void>;
   /** "commit" for loading states: the streamed document only finishes after the slow API answers. */
   waitUntil?: "commit" | "load";
+  /** Axe rules this state can't meet yet, each with its reason where the state is defined. */
+  axeSkip?: string[];
 };

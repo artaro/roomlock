@@ -6,9 +6,10 @@ import { cn } from "@/lib/utils";
 import type { RoomType } from "@/fixtures/types";
 import { HotelPhoto } from "./hotel-photo";
 import { Price } from "./price";
+import { ReserveButton } from "./reserve-button";
 
 /** One room type (005 R9): price, "Only N left", sold out, or no dates. */
-export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number | null }) {
+export function RoomTypeRow({ room, nights, reserveNote = false }: { room: RoomType; nights: number | null; reserveNote?: boolean }) {
   const a = room.availability;
   const soldOut = a !== null && !a.available;
   const fewLeft = a !== null && a.available && a.roomsLeft >= 1 && a.roomsLeft <= 3;
@@ -39,7 +40,7 @@ export function RoomTypeRow({ room, nights }: { room: RoomType; nights: number |
               <Price amount={a.totalPrice} className="font-display text-lg font-extrabold tabular-nums" />
               <div className="text-xs text-muted-foreground">total, {plural(nights, "night", "nights")}</div>
             </div>
-            <Button aria-label={`Reserve ${room.name}`}>Reserve</Button>
+            {reserveNote ? <ReserveButton roomName={room.name} /> : <Button aria-label={`Reserve ${room.name}`}>Reserve</Button>}
           </>
         )}
       </div>
