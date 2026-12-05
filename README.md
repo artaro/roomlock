@@ -2,7 +2,7 @@
 
 A hotel booking platform built to show how real booking systems avoid the hard failures: **a room can never be double-booked**, search stays fast under load, booking events are never lost, and product changes ship behind **A/B experiments**.
 
-> Status: week 2 of a 10-week build. See the [roadmap](#roadmap).
+> Status: milestone M1 (searchable catalog). See the [roadmap](#roadmap).
 
 ## Stack
 
@@ -42,16 +42,20 @@ docs/adr/     Architecture decision records
 
 ## Design highlights
 
-- **No overselling, enforced twice.** Inventory is stored per room type per night. Bookings lock exactly the nights they need inside one transaction, and a database `CHECK (held + booked <= total)` refuses an oversell even if application code is wrong.
-- **Idempotent writes.** Booking requests carry an `Idempotency-Key`, so retries and double clicks never create duplicates.
-- **Transactional outbox.** Events are written in the same transaction as the booking and relayed to Redpanda, so nothing is lost if the broker is down.
-- **Deterministic experiment assignment.** `hash(user, experiment)` picks a variant with no lookup; results use a two-proportion z-test.
+These are the design targets. Each is built and proven by the spec named in brackets; see the [backlog](docs/specs/BACKLOG.md) for what is done.
+
+- **No overselling, enforced twice.** Inventory is stored per room type per night. Bookings lock exactly the nights they need inside one transaction, and a database `CHECK (held + booked <= total)` refuses an oversell even if application code is wrong. (spec 009)
+- **Idempotent writes.** Booking requests carry an `Idempotency-Key`, so retries and double clicks never create duplicates. (spec 009)
+- **Transactional outbox.** Events are written in the same transaction as the booking and relayed to Redpanda, so nothing is lost if the broker is down. (spec 012)
+- **Deterministic experiment assignment.** `hash(user, experiment)` picks a variant with no lookup; results use a two-proportion z-test. (spec 015)
 
 ## Roadmap
 
-- [x] Week 1–2: foundation (Go API, Postgres migrations, Docker Compose, CI)
-- [ ] Week 2–3: hotel search and pages
-- [ ] Week 4–5: booking flow with concurrency tests
-- [ ] Week 6: Redis cache, outbox, Redpanda, email consumer
-- [ ] Week 7–8: A/B experimentation service and dashboard
-- [ ] Week 9–10: k3s deploy, Grafana, k6 load tests, results write-up
+Built spec by spec, in the order of [docs/specs/BACKLOG.md](docs/specs/BACKLOG.md):
+
+- M1: searchable catalog
+- M2: first live demo (web pages, staging deployment)
+- M3: booking core (auth, room holds, payment, checkout)
+- M4: reliability and scale (outbox and events, caching, observability)
+- M5: experimentation
+- M6: production release, load testing, case study
