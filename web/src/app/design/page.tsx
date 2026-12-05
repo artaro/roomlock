@@ -89,7 +89,7 @@ export default function DesignPage() {
           <p className="font-display text-2xl font-bold">4 stays in Bangkok</p>
           <p className="font-display text-xl font-bold">Garden Double</p>
           <p>Breakfast is served on the river terrace every morning.</p>
-          <p className="text-sm text-muted-foreground">Sleeps 2 · total, 2 nights</p>
+          <p className="text-sm text-muted-foreground">Up to 2 guests · total, 2 nights</p>
           <p className="font-display text-2xl font-bold tabular-nums">฿6,336</p>
         </div>
       </Section>
