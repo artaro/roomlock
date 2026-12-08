@@ -141,6 +141,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    # Chromium and its system libraries come preinstalled, so no apt step can
+    # stall on a slow mirror (PR #42's first run lost 16 minutes there).
+    # The tag must match @playwright/test in web/package.json.
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
     strategy:
       fail-fast: false
       matrix:
@@ -163,13 +167,6 @@ jobs:
           restore-keys: next-${{ hashFiles('web/package-lock.json') }}-
       - name: Build
         run: npm run build
-      - name: Cache Playwright's Chromium
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
       - name: Accessibility, keyboard and layout tests (Playwright + axe)
         run: npm run e2e -- --shard ${{ matrix.shard }}/3
       - name: Upload mockup screenshots
