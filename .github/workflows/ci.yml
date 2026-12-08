@@ -27,6 +27,7 @@ jobs:
           fetch-depth: 0
       - name: Classify the changed files (spec 007 section 6.2)
         id: filter
+        shell: bash # -eo pipefail: a crash in ci_changes.py must fail here, not skip every job
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -36,6 +37,7 @@ jobs:
           else
             python3 scripts/ci_changes.py --all | tee -a "$GITHUB_OUTPUT"
           fi
+          grep -q '^everything=' "$GITHUB_OUTPUT" # fail closed if no outputs were written
 
   checks:
     name: Spec and review checks
