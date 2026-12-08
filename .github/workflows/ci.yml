@@ -4,14 +4,55 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
+# Pull requests: a newer push cancels the older run. Main: one group per commit,
+# so every commit gets its own CI and no run on main is ever cancelled (spec 007 R3, R11).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+      deploy: ${{ steps.filter.outputs.deploy }}
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Classify the changed files (spec 007 section 6.2)
+        id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --name-only "$BASE...$HEAD" | tee /dev/stderr | python3 scripts/ci_changes.py | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci_changes.py --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    name: Spec and review checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every spec requirement has its test (rule 6)
+        run: python3 scripts/check_spec_tests.py && python3 scripts/test_check_spec_tests.py
+      - name: Review findings patterns (warns only, never fails)
+        run: python3 scripts/review_patterns.py
+      - name: CI change filter self-test (spec 007 R1)
+        run: python3 scripts/test_ci_changes.py
+
   api:
     name: API (Go)
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,10 +79,6 @@ jobs:
         with:
           version: latest
           working-directory: api
-      - name: Every spec requirement has its test (rule 6)
-        run: python3 ../scripts/check_spec_tests.py && python3 ../scripts/test_check_spec_tests.py
-      - name: Review findings patterns (warns only, never fails)
-        run: python3 ../scripts/review_patterns.py
       - name: OpenAPI contract lint (Redocly)
         run: npx --yes @redocly/cli@2.77.0 lint openapi.yaml
       - name: Migrations apply cleanly (up, down, up)
@@ -64,6 +101,8 @@ jobs:
 
   web:
     name: Web (Next.js)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -84,27 +123,66 @@ jobs:
       - run: npx tsc --noEmit
       - name: Unit tests (Vitest)
         run: npm test
+      - uses: actions/cache@v4
+        with:
+          path: web/.next/cache
+          key: next-${{ hashFiles('web/package-lock.json') }}-${{ hashFiles('web/src/**', 'web/public/**', 'web/*.ts', 'web/*.mjs') }}
+          restore-keys: next-${{ hashFiles('web/package-lock.json') }}-
       - name: Build
         shell: bash # -eo pipefail, so a failed build fails here, not in the next step
         run: npm run build | tee build.log
       - name: First Load JS budget (spec 005 R16)
         run: python3 ../scripts/test_check_first_load_js.py && python3 ../scripts/check_first_load_js.py build.log
+
+  web-e2e:
+    name: Web e2e (shard ${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: web/.next/cache
+          key: next-${{ hashFiles('web/package-lock.json') }}-${{ hashFiles('web/src/**', 'web/public/**', 'web/*.ts', 'web/*.mjs') }}
+          restore-keys: next-${{ hashFiles('web/package-lock.json') }}-
+      - name: Build
+        run: npm run build
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: Accessibility, keyboard and layout tests (Playwright + axe)
-        run: npm run e2e
+        run: npm run e2e -- --shard ${{ matrix.shard }}/3
       - name: Upload mockup screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mockup-screenshots
+          name: mockup-screenshots-${{ matrix.shard }}
           path: web/e2e/screenshots/
           if-no-files-found: ignore
 
   stack:
     name: Pages on the real stack (spec 006 R27)
     runs-on: ubuntu-latest
-    needs: [api, web]
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true'
     services:
       postgres:
         image: postgres:17-alpine
@@ -147,6 +225,11 @@ jobs:
       - name: Build
         working-directory: web
         run: npm run build
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
       - name: Install Chromium for Playwright
         working-directory: web
         run: npx playwright install --with-deps chromium
@@ -162,7 +245,8 @@ jobs:
   images:
     name: Docker images build
     runs-on: ubuntu-latest
-    needs: [api, web]
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -180,3 +264,18 @@ jobs:
           push: false
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+
+  # The one required check (spec 007 R4): passes when every job passed or was
+  # skipped by the change filter, fails when any failed or was cancelled.
+  ci-ok:
+    name: CI ok
+    if: always()
+    needs: [changes, checks, api, web, web-e2e, stack, images]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          echo "$RESULTS" | python3 -c 'import json,sys; r=json.load(sys.stdin); bad=[x for x in r if x not in ("success","skipped")]; sys.exit(1 if bad else 0)'

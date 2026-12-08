@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Self-test for ci_changes.py (spec 007 R1, R3)."""
+import pathlib
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from ci_changes import classify  # noqa: E402
+
+SCRIPT = pathlib.Path(__file__).resolve().parent / "ci_changes.py"
+failures = 0
+
+
+def expect(paths, **want):
+    global failures
+    got = classify(paths)
+    for k, v in want.items():
+        if got[k] != v:
+            failures += 1
+            print(f"FAIL {paths}: {k}={got[k]}, want {v}")
+
+
+# R1: docs-only changes
+expect(["docs/specs/007-staging-deployment.md"], docs_only=True, api=False, web=False, everything=False)
+expect(["README.md", "CONTRIBUTING.md", "docs/review-log.md"], docs_only=True, everything=False)
+# A .md inside api/ or web/ is that app's change, not docs-only
+expect(["web/README.md"], docs_only=False, web=True, api=False)
+expect(["api/internal/hotel/doc.md"], docs_only=False, api=True, web=False)
+# Single areas
+expect(["web/src/app/page.tsx"], web=True, api=False, deploy=False, everything=False)
+expect(["api/cmd/api/main.go"], api=True, web=False, deploy=False)
+expect(["api/go.sum"], api=True, deploy=True)
+expect(["web/package-lock.json"], web=True, deploy=True)
+expect(["web/Dockerfile"], web=True, deploy=True)
+expect(["api/migrations.Dockerfile"], api=True, deploy=True)
+expect(["deploy/base/api.yaml"], deploy=True, api=False, web=False, everything=False)
+# Tooling and unknown paths run everything
+for p in (".github/workflows/ci.yml", "scripts/check_spec_tests.py", "Makefile", "docker-compose.yml", ".gitignore"):
+    expect([p], everything=True, api=True, web=True, deploy=True, docs_only=False)
+expect(["newtool/thing.txt"], everything=True, docs_only=False)
+expect(["LICENSE"], everything=True)
+# Mixed docs and code is not docs-only
+expect(["docs/x.md", "web/src/a.ts"], docs_only=False, web=True)
+# Nothing known changed: run everything
+expect([], everything=True, docs_only=False)
+expect(["", "  "], everything=True)
+
+# R3: --all on main
+out = subprocess.run([sys.executable, str(SCRIPT), "--all"], capture_output=True, text=True, input="docs/x.md\n").stdout
+if "everything=true" not in out or "docs_only=false" not in out:
+    failures += 1
+    print(f"FAIL --all printed {out!r}")
+
+print("ci_changes self-test:", "ok" if not failures else f"{failures} failure(s)")
+sys.exit(1 if failures else 0)
