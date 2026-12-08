@@ -1,6 +1,6 @@
 # Runbook: staging
 
-How to create, check and fix the staging environment of [spec 007](../specs/007-staging-deployment.md). Staging runs on one Oracle Cloud Always Free VM (Ampere A1, arm64) with k3s, at `https://staging.<domain>`. The host name lives in [`deploy/overlays/staging/staging.env`](../../deploy/overlays/staging/staging.env).
+How to create, check and fix the staging environment of [spec 007](../specs/007-staging-deployment.md). Staging runs on one Oracle Cloud Always Free VM (Ampere A1, arm64) with k3s, at `https://staging.roomlock.dev` (domain bought at Cloudflare Registrar, DNS at Cloudflare). The host name lives in [`deploy/overlays/staging/staging.env`](../../deploy/overlays/staging/staging.env).
 
 ## 1. Create the server (once)
 
