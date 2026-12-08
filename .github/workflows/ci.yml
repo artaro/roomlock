@@ -199,6 +199,8 @@ jobs:
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
     steps:
       - uses: actions/checkout@v4
+      - name: Trust the checkout (the container runs as root, the files belong to the runner)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-go@v5
         with:
           go-version-file: api/go.mod
