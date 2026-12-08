@@ -182,6 +182,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true'
+    # Same reason as web-e2e: no apt install of Chromium's libraries. In a
+    # container job, the Postgres service is reached by its name, not localhost.
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
     services:
       postgres:
         image: postgres:17-alpine
@@ -189,12 +192,11 @@ jobs:
           POSTGRES_USER: roomlock
           POSTGRES_PASSWORD: roomlock
           POSTGRES_DB: roomlock
-        ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U roomlock -d roomlock"
           --health-interval 2s --health-timeout 3s --health-retries 20
     env:
-      DATABASE_URL: postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable
+      DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -217,21 +219,13 @@ jobs:
         run: |
           go build -o /tmp/roomlock-api ./cmd/api
           nohup /tmp/roomlock-api > /tmp/api.log 2>&1 &
-          for _ in $(seq 60); do curl -sf http://localhost:8080/readyz && exit 0; sleep 1; done
+          for _ in $(seq 60); do node -e "fetch('http://localhost:8080/readyz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && exit 0; sleep 1; done
           cat /tmp/api.log; exit 1
       - run: npm ci
         working-directory: web
       - name: Build
         working-directory: web
         run: npm run build
-      - name: Cache Playwright's Chromium
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-      - name: Install Chromium for Playwright
-        working-directory: web
-        run: npx playwright install --with-deps chromium
       - name: Pages against the API (Playwright)
         working-directory: web
         env:
