@@ -286,7 +286,9 @@ jobs:
   # built natively (no QEMU), tagged <sha>-<arch>; `manifests` joins them.
   publish:
     name: Publish images (${{ matrix.arch }})
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # always(): ci-ok depends on jobs that a change can skip, and a skipped
+    # ancestor makes the default success() false, so ask for ci-ok's own result.
+    if: always() && needs.ci-ok.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: ci-ok
     strategy:
       matrix:
@@ -344,6 +346,7 @@ jobs:
   manifests:
     name: Publish multi-arch tags
     needs: publish
+    if: always() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       packages: write
