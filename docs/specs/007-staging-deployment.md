@@ -174,7 +174,7 @@ Staging host below means `staging.<domain>`, set once in `deploy/overlays/stagin
 
 ### 6.2 CI changes (R1–R4)
 
-- `ci.yml` keeps one workflow. A first job, `changes`, uses `dorny/paths-filter` (pinned by commit SHA) and sets these outputs. On `push` to `main` and on `workflow_dispatch` every output is true (R3).
+- `ci.yml` keeps one workflow. A first job, `changes`, pipes `git diff --name-only base...head` into `scripts/ci_changes.py` (with a self-test, `scripts/test_ci_changes.py`) and sets these outputs. On `push` to `main` and on `workflow_dispatch` every output is true (R3).
 
   | Output | True when a changed file matches |
   | --- | --- |
@@ -185,12 +185,12 @@ Staging host below means `staging.<domain>`, set once in `deploy/overlays/stagin
   | `docs_only` | every changed file matches `docs/**` or `*.md` at the repository root (`README.md`, `CONTRIBUTING.md`, …). A `.md` file under `api/` or `web/` counts as `api` or `web` |
 
   A file that matches none of the rows (a new top-level folder, say) sets `everything`, so the filter fails safe.
-- Jobs: `checks` (spec and review scripts plus `gitleaks`; always runs), `api` (if `api` or `everything`), `web-build` (lint, format, tsc, Vitest, build; uploads `.next` as an artifact), `web-e2e` (matrix of 3 Playwright shards with `--shard i/3`, downloads the build), `stack` (if `api`, `web` or `everything`), `images` (on PRs, if `deploy` or `everything`, build only), and `ci-ok` (`if: always()`, needs all of them; fails when any result is `failure` or `cancelled`, R4).
+- Jobs: `checks` (spec and review scripts plus `gitleaks`; always runs), `api` (if `api` or `everything`), `web` (lint, format, tsc, Vitest, build, bundle budget), `web-e2e` (matrix of 3 Playwright shards with `--shard i/3`, each building the app itself in parallel with `web`, sharing the `.next/cache`), `stack` (if `api`, `web` or `everything`), `images` (on PRs, if `deploy` or `everything`, build only), and `ci-ok` (`if: always()`, needs all of them; fails when any result is `failure` or `cancelled`, R4).
 - Caches: Playwright's browser folder keyed by the Playwright version, `web/.next/cache` keyed by the lockfile and source hash, Go modules and build cache through `setup-go` (already), Docker layers through the `gha` cache (already).
-- `stack` and `images` no longer wait for the web job; the critical path becomes `web-build` then the slowest shard.
+- `stack` and `images` no longer wait for the web job; the critical path becomes the slowest shard.
 - Concurrency: pull requests keep `group: ci-<ref>` with `cancel-in-progress: true`. Runs on `main` get a group per commit (`ci-<sha>`), so they neither queue behind each other nor cancel each other, and every commit gets its own CI (R3, R11). The deploy job has its own group (6.5).
 - `scripts/ci_timings.py` prints the wall time (defined under R4) of the last N successful runs, grouped by event and by which filters were true, from the GitHub API. R1, R2 and the README numbers come from it.
-- **Art's step, just before merging PR 1:** in branch protection, replace the four required checks with `CI ok`. The old names (`API (Go)`, `Web (Next.js)`, …) stop reporting once `web` splits, so PR 1 can't merge until the switch is made, and nothing else is blocked in between.
+- **Art's step, just before merging PR 1:** in branch protection, replace the four required checks with `CI ok`. The old required checks are skipped on PRs that don't need them, and `Docker images build` no longer runs on every PR, so PR 1 can't merge until the switch is made, and nothing else is blocked in between.
 
 ### 6.3 Images (R5, R6)
 
@@ -368,3 +368,4 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 - 2026-12-08: Draft created. CI baseline measured from the GitHub API before writing R1 and R2.
 - 2026-12-08: Independent full review (5 blockers, 15 should-fix, 6 nits), all fixed before handover. Namespace, RBAC and issuers moved to `deploy/cluster/`, applied by the bootstrap, since the deployer can't create cluster objects or Roles. New R24 seeds an empty database on deploy, because nothing else would before the first 03:00 reseed. The reseed generates 91 days, because it runs at 20:00 UTC. Rollback re-applies the previous commit instead of `rollout undo`, and a first deploy fails without one. CI on `main` runs per commit, and a deploy older than the live commit skips itself. Checks that need admin rights moved to an admin mode. The Environment accepts `main` only. Plus filter globs, the Secret layout, migrate Job limits, a migration fire drill, wall time defined, and smaller fixes.
 - 2026-12-08: Art chose Oracle Cloud Always Free (Ampere A1, arm64) and a `.com` from Cloudflare Registrar. Images become multi-arch (R5), built natively on amd64 and arm64 runners; R21's node budget is now 3 of 12 GiB; the firewall section covers Oracle's security list and the image's `iptables` rules; Hetzner CX23 stays as the fallback.
+- 2026-12-08: PR 1 detects changes with a small tested script (`scripts/ci_changes.py`) instead of `dorny/paths-filter`: no third-party action to pin, and the same rules classify past runs in `ci_timings.py`. Each e2e shard builds the app itself rather than downloading one build, so the shards start at once; `.next/cache` is shared through the Actions cache.

@@ -149,4 +149,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #35 | 007 | nit | other: graceful-shutdown | Web preStop and grace period unstated; Node exits on SIGTERM without draining | Stated, with why the 5 s pause covers it | - |
 | #35 | 007 | nit | test-robustness | Search page returns 200 with an error state, so 200 alone proves nothing | Probe also requires a hotel link | - |
 | #35 | 007 | nit | docs-trail | Status mismatch with BACKLOG, dated 90-day certificate claim, no IPv6 in R14 | Status In review, lifetime wording, IPv6 named | - |
+| #42 | 007 | should-fix | test-robustness | Change-filter step piped into tee without pipefail, so a crashing script would skip every job and CI ok would pass | `shell: bash` (pipefail) and a check that outputs were written | - |
 <!-- review-log:end -->
