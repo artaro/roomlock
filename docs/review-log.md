@@ -123,4 +123,30 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #32 | 006 | none | none | Light review of the stack CI job and measure_pages.sh: no high-confidence findings | - | - |
 | #33 | - | nit | other | `state in DETAILS` on the hotel mockup would also match inherited keys like `toString` | Not reachable: mockupState() whitelists the states; no change | - |
 | #34 | 006 | none | none | Light review of the Done docs and the check_spec_tests.py apostrophe fix: no high-confidence findings | - | - |
+| #35 | 007 | blocker | spec-accuracy | Deployer applied namespace and RBAC it can't create (cluster scope, escalation guard); Role missed Middlewares and pods/log | deploy/cluster/ applied by bootstrap only; Role lists Middlewares and pods/log | - |
+| #35 | 007 | blocker | other: deploy-ordering | Nothing seeded a fresh database, so the first deploy's smoke test would fail and roll back | New R24: seed -if-empty Job after migrations | - |
+| #35 | 007 | blocker | spec-sql-mismatch | Reseed at 20:00 UTC with 90 days from the UTC date left today+89 uncovered for 20 hours a day | Reseed generates 91 days; R20 states the UTC basis | - |
+| #35 | 007 | blocker | spec-accuracy | rollout undo returns to the previous ReplicaSet, not the last good commit; no previous version on a first deploy | Rollback re-applies the live commit from an annotation; first deploy fails without rollback | - |
+| #35 | 007 | blocker | other: concurrency | Workflow-level group would queue or cancel main runs; deploys could land out of order | Per-commit CI group on main; deploy skips when its commit is an ancestor of the live one | - |
+| #35 | 007 | should-fix | spec-accuracy | R5 'no other tag' contradicted the fire drill's missing tag | R5 excepts the drill | - |
+| #35 | 007 | should-fix | other: security | Concepts claimed the deployer can't read Secrets, but a pod it creates can mount them | Stated honestly; rotation covers the DB password | - |
+| #35 | 007 | should-fix | test-robustness | Several checks (R17, R18, R20, R21) can't run or can't fail correctly with the deployer credential | verify-staging.sh modes: smoke, deployer, admin | - |
+| #35 | 007 | should-fix | missing-edge-test | Stable-IDs check would reseed on every deploy | Runs in admin mode only, from a Job created from the CronJob | - |
+| #35 | 007 | should-fix | spec-accuracy | Traefik redirectScheme sends 301 for GET, not 308 | R13 accepts a permanent redirect (301 or 308) | - |
+| #35 | 007 | should-fix | spec-accuracy | Ingress hard-coded the production issuer while the edge case said staging issuer first | Bootstrap proves issuance with a throwaway staging certificate; Ingress uses production | - |
+| #35 | 007 | should-fix | spec-accuracy | envFrom can't build DATABASE_URL; base64 passwords break URLs | Secret holds a hex password and a full database-url key | - |
+| #35 | 007 | should-fix | other: deploy-ordering | Migrate Job retried 6 times by default and its name collided on re-runs | backoffLimit 0, activeDeadlineSeconds 180, run ID in the name | - |
+| #35 | 007 | should-fix | missing-edge-test | R7's test deployed from a branch that has no images and would leave the schema dirty | failing-migration drill on main with a migrate goto to a missing version | - |
+| #35 | 007 | should-fix | other: security | Nothing limited which branches can use the staging Environment | Environment accepts main only, checked in R16 | - |
+| #35 | 007 | should-fix | spec-accuracy | GHCR packages can't be made public before their first push | publish lands in PR 2, before the first deploy | - |
+| #35 | 007 | should-fix | input-validation | Path filters didn't say what happens for workflows, scripts or nested .md files | Filter table with globs; unmatched files run everything | P2 |
+| #35 | 007 | should-fix | spec-accuracy | R1 omitted gitleaks from the checks that run | R1 lists it | - |
+| #35 | 007 | should-fix | reproducibility | Wall time, cache state and what counts as a web PR were undefined | Defined under R4 and in R2 | P4 |
+| #35 | 007 | should-fix | spec-accuracy | Splitting the web job breaks the old required check names, blocking PR 1 | Art switches to CI ok just before merging PR 1 | - |
+| #35 | 007 | nit | missing-edge-test | Nothing proved secrets encryption at rest | Admin check on k3s secrets-encrypt status | - |
+| #35 | 007 | nit | spec-accuracy | Second bootstrap run could change the OS via apt, contradicting 'change nothing' | R22 limited to k3s, cert-manager and Kubernetes objects | - |
+| #35 | 007 | nit | spec-accuracy | Memory sentence ignored the rollout peak | Peak of about 1,664 Mi stated; R21 measured at rest | - |
+| #35 | 007 | nit | other: graceful-shutdown | Web preStop and grace period unstated; Node exits on SIGTERM without draining | Stated, with why the 5 s pause covers it | - |
+| #35 | 007 | nit | test-robustness | Search page returns 200 with an error state, so 200 alone proves nothing | Probe also requires a hotel link | - |
+| #35 | 007 | nit | docs-trail | Status mismatch with BACKLOG, dated 90-day certificate claim, no IPv6 in R14 | Status In review, lifetime wording, IPv6 named | - |
 <!-- review-log:end -->
