@@ -14,7 +14,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | **M2** | **First live demo** | | | | |
 | 005 | [Design system and mockups](005-design-system.md) | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | Done |
 | 006 | [Search and hotel pages](006-search-and-hotel-pages.md) | Next.js search results and hotel page wired to the API, with typed client generated from OpenAPI | OpenAPI contracts, server vs client components, loading and error states | 003, 004, 005 | Done |
-| 007 | [Staging deployment](007-staging-deployment.md) | One VPS with k3s, container registry, auto-deploy of `main` to a public staging URL with HTTPS | Containers, Kubernetes basics, Ingress and TLS, continuous deployment, secrets | 006 | In review |
+| 007 | [Staging deployment](007-staging-deployment.md) | One VPS with k3s, container registry, auto-deploy of `main` to a public staging URL with HTTPS | Containers, Kubernetes basics, Ingress and TLS, continuous deployment, secrets | 006 | Implementing |
 | **M3** | **Booking core** | | | | |
 | 008 | Accounts and auth | Sign up, log in, sessions, guest and admin roles | Password hashing (argon2id), JWT vs sessions, middleware, authorization | 001 | Not started |
 | 009 | Room holds: no double booking | Hold a room for 10 minutes with zero oversells under a concurrency test whose load the spec fixes; idempotent requests; hold expiry | Transactions, row locks (`SELECT … FOR UPDATE`), isolation levels, idempotency keys, background jobs | 004, 008 | Not started |

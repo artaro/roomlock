@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Implementing |
 | Depends on | 006 (pages worth showing) |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | #35 (spec), #41, #42, #43 |
 
 ## 1. Summary
 
@@ -333,8 +333,8 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 
 ## 9. Tasks
 
-- [ ] PR 0 (chore, not a spec requirement): GitHub tracking. A milestone per spec (001–006 backfilled and closed, 007 open), one issue per PR from here on, and a project board whose built-in workflows move items to Done when an issue closes or a PR merges. The markdown files stay the source of truth.
-- [ ] PR 1: Faster CI: `changes`, split web jobs, shards, caches, `ci-ok`, `ci_timings.py`, before and after numbers in the README (R1–R4). Then Art switches the required check to `CI ok`.
+- [x] PR 0 (chore, not a spec requirement): GitHub tracking. A milestone per spec (001–006 backfilled and closed, 007 open), one issue per PR from here on, and a project board whose built-in workflows move items to Done when an issue closes or a PR merges. The markdown files stay the source of truth.
+- [x] PR 1: Faster CI: `changes`, split web jobs, shards, caches, `ci-ok`, `ci_timings.py`, before and after numbers in the README (R1–R4). Then Art switches the required check to `CI ok`.
 - [ ] PR 2: Images and manifests: migrate image, commit header, `publish` job, `seed -if-empty`, `deploy/` cluster, base and overlay, bootstrap, runbook, `verify-staging.sh`, spec checker change, `gitleaks` (R5's images, R6, R13–R18, R20–R24). After it merges, Art makes the three packages public, creates the server, firewall and DNS record, and the bootstrap is run once.
 - [ ] PR 3: The deploy: `deploy-staging` job, probe, rollback, fire drills (R5, R7–R12). First real deploy.
 - [ ] PR 4: Measurements and Done: both fire drills, `verify-staging.sh admin`, restart and reboot tests, timings; Outcome filled in; README gets the staging link and CI numbers (R7–R9, R11, R12, R19, R22, R24 measured).
@@ -369,3 +369,4 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 - 2026-12-08: Independent full review (5 blockers, 15 should-fix, 6 nits), all fixed before handover. Namespace, RBAC and issuers moved to `deploy/cluster/`, applied by the bootstrap, since the deployer can't create cluster objects or Roles. New R24 seeds an empty database on deploy, because nothing else would before the first 03:00 reseed. The reseed generates 91 days, because it runs at 20:00 UTC. Rollback re-applies the previous commit instead of `rollout undo`, and a first deploy fails without one. CI on `main` runs per commit, and a deploy older than the live commit skips itself. Checks that need admin rights moved to an admin mode. The Environment accepts `main` only. Plus filter globs, the Secret layout, migrate Job limits, a migration fire drill, wall time defined, and smaller fixes.
 - 2026-12-08: Art chose Oracle Cloud Always Free (Ampere A1, arm64) and a `.com` from Cloudflare Registrar. Images become multi-arch (R5), built natively on amd64 and arm64 runners; R21's node budget is now 3 of 12 GiB; the firewall section covers Oracle's security list and the image's `iptables` rules; Hetzner CX23 stays as the fallback.
 - 2026-12-08: PR 1 detects changes with a small tested script (`scripts/ci_changes.py`) instead of `dorny/paths-filter`: no third-party action to pin, and the same rules classify past runs in `ci_timings.py`. Each e2e shard builds the app itself rather than downloading one build, so the shards start at once; `.next/cache` is shared through the Actions cache.
+- 2026-12-08: PR 2 (#43). The bootstrap is two scripts: `bootstrap.sh` runs locally and copies `deploy/` to the server, and `bootstrap-server.sh` runs there as root. The server script also removes the Oracle image's `FORWARD … REJECT` rule and accepts pod (10.42.0.0/16) and service (10.43.0.0/16) traffic, without which k3s networking breaks. The host name sits in `deploy/overlays/staging/staging.env` and reaches the Ingress through a kustomize replacement. `gitleaks` ignores one false positive (a base64 cursor in a test) in `.gitleaksignore`.

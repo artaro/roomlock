@@ -1,0 +1,5 @@
+# Which commit is live (R9, R11). The deploy job writes the SHA here before applying.
+# On Deployments only: an annotation on the Postgres pod template would restart it.
+- op: add
+  path: /metadata/annotations/roomlock~1commit
+  value: none

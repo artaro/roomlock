@@ -1,0 +1,44 @@
+# R20: fresh demo data every day. 03:00 Bangkok is 20:00 UTC the day before, and
+# the seed counts days from the UTC date, so 91 days keep today..today+89 covered
+# until the next run. Same seed and RESTART IDENTITY: hotel ids never change.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: reseed
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Asia/Bangkok
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: seed
+              image: ghcr.io/artaro/roomlock-api
+              command: ["/seed", "-reset", "-days", "91"]
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres
+                      key: database-url
+              resources:
+                limits:
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]

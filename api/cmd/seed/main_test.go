@@ -125,3 +125,71 @@ func TestSeed_R14_AllOrNothing(t *testing.T) {
 		t.Fatalf("hotels before = %d, after failed seed = %d; want unchanged", before, after)
 	}
 }
+
+// Spec 007 R24: -if-empty writes nothing when hotels already exist.
+func TestSeed_R24_IfEmptySkipsWhenHotelsExist(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	var before string
+	if err := tx.QueryRow(ctx, checksumSQL).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := smallOptions()
+	opts.Reset, opts.IfEmpty, opts.Seed = false, true, 99 // a different seed would change the data
+	c, err := seedTx(ctx, tx, opts)
+	if err != nil {
+		t.Fatalf("if-empty seed: %v", err)
+	}
+	if !c.skipped || c.hotels != 0 {
+		t.Errorf("counts = %+v, want skipped with no hotels written", c)
+	}
+	var after string
+	if err := tx.QueryRow(ctx, checksumSQL).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Errorf("data changed: checksum %s, then %s", before, after)
+	}
+}
+
+// Spec 007 R24: -if-empty seeds an empty database exactly like a normal seed.
+func TestSeed_R24_IfEmptySeedsAnEmptyDatabase(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	want, _ := seedAndChecksum(t, pool, smallOptions()) // before our transaction locks the table
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `TRUNCATE hotels RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	opts := smallOptions()
+	opts.Reset, opts.IfEmpty = false, true
+	c, err := seedTx(ctx, tx, opts)
+	if err != nil {
+		t.Fatalf("if-empty seed: %v", err)
+	}
+	if c.skipped || c.hotels != 6 {
+		t.Errorf("counts = %+v, want 6 hotels seeded", c)
+	}
+	var got string
+	if err := tx.QueryRow(ctx, checksumSQL).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("if-empty seed differs from a normal seed: %s vs %s", got, want)
+	}
+}

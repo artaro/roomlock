@@ -27,6 +27,8 @@ SPEC = """# 999: Fixture
 | R3 | Missing title |
 | R4 | Longer than a template prefix |
 | R5 | Apostrophe in a double-quoted title |
+| R6 | A deploy script check |
+| R7 | A deploy check nobody wrote |
 
 ## 8. Test plan
 
@@ -37,6 +39,8 @@ SPEC = """# 999: Fixture
 | R3 | Unit | `999 R3: nobody wrote this test` |
 | R4 | e2e | `999 R2: no axe violations with a modal open` |
 | R5 | Unit | `999 R5: keeps the URL's dates` |
+| R6 | Shell check | `999 R6: certificate is trusted` |
+| R7 | Shell check | `999 R7: no such check` |
 
 ## 9. Tasks
 """
@@ -56,6 +60,8 @@ def main():
         (root / "web/src/node_modules/x").mkdir(parents=True)
         (root / "web/e2e/.next").mkdir()
         (root / "docs/specs/999-fixture.md").write_text(SPEC)
+        (root / "deploy").mkdir()
+        (root / "deploy/verify.sh").write_text('check "999 R6: certificate is trusted" curl -sf https://x\n')
         (root / "web/src/a.test.ts").write_text('it("999 R1: exact title matches", () => {});\nit("999 R5: keeps the URL\'s dates", () => {});\n')
         (root / "web/e2e/b.spec.ts").write_text("test(`999 R2: no axe violations (${page})`, async () => {});\n")
         # A matching title under node_modules must not count.
@@ -70,12 +76,15 @@ def main():
             failures.append("the missing R3 test was not reported")
         if "999 R2: no axe violations with a modal open" not in out.stdout:
             failures.append("a plan entry longer than a template title's prefix was not reported")
-        for ok in ("'999 R1", "'999 R2: no axe violations'", "999 R5"):
+        if "999 R7: no such check" not in out.stdout:
+            failures.append("the missing R7 deploy check was not reported")
+        for ok in ("'999 R1", "'999 R2: no axe violations'", "999 R5", "999 R6"):
             if ok in out.stdout:
                 failures.append(f"{ok} was reported although its test exists")
 
         (root / "web/src/c.test.ts").write_text(
             "it('999 R3: nobody wrote this test', () => {});\nit('999 R2: no axe violations with a modal open', () => {});\n")
+        (root / "deploy/more.sh").write_text("check '999 R7: no such check' true\n")
         out = run(root)
         if out.returncode != 0:
             failures.append(f"expected exit 0 once every test exists, got {out.returncode}: {out.stdout}")
