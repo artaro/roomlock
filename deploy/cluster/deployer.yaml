@@ -1,0 +1,66 @@
+# The CI deploy credential (spec 007 R16): deploy into roomlock-staging and nothing more.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployer
+  namespace: roomlock-staging
+---
+# A long-lived token, because GitHub Actions can't refresh short-lived ones.
+# Rotate it with the runbook ("Rotate the deploy credential").
+apiVersion: v1
+kind: Secret
+metadata:
+  name: deployer-token
+  namespace: roomlock-staging
+  annotations:
+    kubernetes.io/service-account.name: deployer
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: roomlock-staging
+rules:
+  # What `kubectl apply -k deploy/overlays/staging` creates and updates.
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["traefik.io"]
+    resources: ["middlewares"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Migration and seed Jobs: created per deploy, old ones cleaned up.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Reading what happened: rollout status, a failed Job's logs, events.
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  # Deliberately absent: secrets, pods/exec, roles, rolebindings, anything cluster-wide.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: roomlock-staging
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: roomlock-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: deployer

@@ -1,0 +1,52 @@
+# Runbook: staging
+
+How to create, check and fix the staging environment of [spec 007](../specs/007-staging-deployment.md). Staging runs on one Oracle Cloud Always Free VM (Ampere A1, arm64) with k3s, at `https://staging.roomlock.dev` (domain bought at Cloudflare Registrar, DNS at Cloudflare). The host name lives in [`deploy/overlays/staging/staging.env`](../../deploy/overlays/staging/staging.env).
+
+## 1. Create the server (once)
+
+1. **Oracle Cloud account.** Sign up and pick the home region closest to Bangkok that has A1 capacity (Singapore first). Then upgrade the account to **Pay As You Go**: idle Always Free VMs on free-only accounts can be reclaimed. Usage inside the Always Free limits stays free. In Billing → Budgets, add a **budget of $1 with an alert at 100%**, so any charge shows up at once.
+2. **Network.** Networking → Virtual cloud networks → *Start VCN wizard* → "Create VCN with Internet Connectivity". In the public subnet's **security list**, keep the SSH rule and add ingress rules for TCP **80**, **443** and **6443** from `0.0.0.0/0`. Nothing else.
+3. **VM.** Compute → Instances → Create: image **Canonical Ubuntu 24.04** (aarch64), shape **VM.Standard.A1.Flex** with **2 OCPU and 12 GB** memory, the public subnet, a public IPv4, and your SSH public key. If it says "Out of host capacity", try another availability domain, or try again later. If it keeps failing, fall back to Hetzner CX23 (x86, about €6/month): the images are multi-arch, so nothing else changes.
+4. **DNS.** In Cloudflare DNS for your domain, add an **A record** `staging` → the VM's public IP, **DNS only** (grey cloud: cert-manager must reach the server directly). Check it: `dig +short staging.<domain>` prints the IP.
+
+## 2. Bootstrap k3s (once, and after changing `deploy/versions.env`)
+
+From a checkout of the repository:
+
+```bash
+deploy/bootstrap.sh ubuntu@<server ip> staging.<domain> <your email>
+```
+
+It opens the server's own firewall (Oracle images reject everything but SSH) and installs k3s and cert-manager at the pinned versions. It then creates the namespace, the deployer credential and the Let's Encrypt issuers, and generates the Postgres password, which never leaves the server. Finally it proves a test certificate can be issued, and prints a kubeconfig between two marker lines. Running it again changes nothing.
+
+Then, in GitHub:
+
+1. **Settings → Environments → New environment `staging`.** Under *Deployment branches and tags*, choose **Selected branches** and add `main`. Add the secret **`STAGING_KUBECONFIG`** with the printed kubeconfig.
+2. After the first merge that publishes images: **your profile → Packages**. For `roomlock-api`, `roomlock-web` and `roomlock-migrate`, open **Package settings → Change visibility → Public**. A package can only be made public after its first push.
+
+## 3. Check it
+
+- From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC).
+- On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, and memory.
+
+## 4. Fix things
+
+**The certificate isn't issued.** Run `sudo k3s kubectl -n roomlock-staging describe certificate web-tls`, then the same for `challenges`. The usual causes:
+- DNS doesn't point at the server yet.
+- Cloudflare's proxy is on (orange cloud).
+- Port 80 is closed in the security list or the server's iptables.
+
+Let's Encrypt allows 5 certificates for the same host per week, so fix the cause before retrying.
+
+**A migration failed and the schema is dirty.** The deploy stopped, and the old pods still serve. On the server:
+
+```bash
+sudo k3s kubectl -n roomlock-staging logs job/<migrate job name>
+# after fixing the migration in a PR, force the version back to the last good one:
+sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
+  --image=ghcr.io/artaro/roomlock-migrate:<live sha> --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"m","image":"ghcr.io/artaro/roomlock-migrate:<live sha>","args":["-database","postgres://roomlock:<password>@postgres:5432/roomlock?sslmode=disable","force","<last good version>"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+```
+
+**Rotate the deploy credential** (or after a suspected leak). Run `sudo k3s kubectl -n roomlock-staging delete secret deployer-token`, re-run the bootstrap, and paste the new kubeconfig into the `staging` Environment. A pod can mount the Postgres Secret, so rotate the database password too: run `ALTER USER roomlock PASSWORD '<new hex>'` in `psql`, then replace both keys of Secret `postgres` and run `kubectl rollout restart deploy/api`.
+
+**Staging has no data** (a new server or a lost volume). The next deploy seeds it (R24). To seed without deploying, run `sudo k3s kubectl -n roomlock-staging create job seed-now --from=cronjob/reseed`.

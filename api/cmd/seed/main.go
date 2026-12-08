@@ -58,14 +58,20 @@ func main() {
 	days := flag.Int("days", 90, "days of inventory to create, starting today")
 	seed := flag.Uint64("seed", 42, "random seed (same seed, same data)")
 	reset := flag.Bool("reset", false, "delete existing hotels before seeding")
+	ifEmpty := flag.Bool("if-empty", false, "seed only when there are no hotels yet, otherwise do nothing (spec 007 R24)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	if *reset && *ifEmpty {
+		logger.Error("-reset and -if-empty contradict each other: pick one")
+		os.Exit(2)
+	}
 	opts := options{
 		HotelsPerCity: *hotelsPerCity,
 		Days:          *days,
 		Seed:          *seed,
 		Reset:         *reset,
+		IfEmpty:       *ifEmpty,
 		Today:         time.Now().UTC().Truncate(24 * time.Hour),
 		Cities:        cities,
 	}
@@ -82,11 +88,15 @@ type options struct {
 	Days          int
 	Seed          uint64
 	Reset         bool
+	IfEmpty       bool // seed only an empty database (spec 007 R24)
 	Today         time.Time
 	Cities        []city
 }
 
-type counts struct{ hotels, roomTypes, inventory int64 }
+type counts struct {
+	hotels, roomTypes, inventory int64
+	skipped                      bool // IfEmpty found hotels and wrote nothing
+}
 
 func run(ctx context.Context, opts options, logger *slog.Logger) error {
 	url := os.Getenv("DATABASE_URL")
@@ -103,6 +113,10 @@ func run(ctx context.Context, opts options, logger *slog.Logger) error {
 	c, err := seedDB(ctx, pool, opts)
 	if err != nil {
 		return err
+	}
+	if c.skipped {
+		logger.Info("already seeded, nothing to do", "took", time.Since(start).Round(time.Millisecond))
+		return nil
 	}
 	logger.Info("seeded",
 		"hotels", c.hotels, "room_types", c.roomTypes, "inventory_rows", c.inventory,
@@ -127,6 +141,22 @@ func seedTx(ctx context.Context, tx pgx.Tx, opts options) (counts, error) {
 	rng := rand.New(rand.NewPCG(opts.Seed, opts.Seed))
 	today := opts.Today
 	var c counts
+
+	if opts.IfEmpty {
+		// The lock makes "is it empty?" and the inserts one step, so two
+		// seeds started at once can't both see an empty table.
+		if _, err := tx.Exec(ctx, `LOCK TABLE hotels IN EXCLUSIVE MODE`); err != nil {
+			return c, fmt.Errorf("lock hotels: %w", err)
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hotels)`).Scan(&exists); err != nil {
+			return c, fmt.Errorf("check for hotels: %w", err)
+		}
+		if exists {
+			c.skipped = true
+			return c, nil
+		}
+	}
 
 	if opts.Reset {
 		if _, err := tx.Exec(ctx, `TRUNCATE hotels RESTART IDENTITY CASCADE`); err != nil {

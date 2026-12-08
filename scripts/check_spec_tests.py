@@ -9,7 +9,9 @@ For every spec in docs/specs/:
     test(...) or it(...) title in web/src/**/*.test.ts(x) or
     web/e2e/**/*.spec.ts (spec 005 R17). A title built from a template
     string (`005 R12: no axe violations (${state})`) matches on its text
-    before the first `${`.
+    before the first `${`;
+  * every infra check named in section 8 exists as `check "007 R13: title"`
+    in deploy/**/*.sh (spec 007 R23), matched like a web title.
 
 Specs with status Done fail the build on any problem. Specs still being
 implemented only get warnings, because their tests land PR by PR.
@@ -45,6 +47,15 @@ for f in web_files():
     for _quote, title, templated in WEB_TITLE.findall(f.read_text()):
         # "005 R12: no axe violations (${x})" -> "005 R12: no axe violations"
         (web_prefix if templated else web_exact).add(title.rstrip(" ([-,:") if templated else title)
+
+
+# Spec 007 R23: infra checks in deploy scripts: check "007 R13: title" ...
+SHELL_TITLE = re.compile(r"""\bcheck\s+(['"])(\d{3} R\d+:(?:(?!\1).)*)\1""")
+shell_count = 0
+for f in (ROOT / "deploy").rglob("*.sh") if (ROOT / "deploy").is_dir() else []:
+    for _quote, title in SHELL_TITLE.findall(f.read_text()):
+        web_exact.add(title)
+        shell_count += 1
 
 
 def web_test_exists(name):
@@ -83,7 +94,7 @@ for spec in SPECS:
 
     for name in sorted(set(re.findall(r"`(\d{3} R\d+:[^`]+)`", plan))):
         if not web_test_exists(name):
-            problems.append(f"web test '{name}' is in the test plan but not in web/")
+            problems.append(f"test '{name}' is in the test plan but not in web/ or deploy/*.sh")
 
     for p in problems:
         level = "error" if strict else "warning"
@@ -93,5 +104,5 @@ for spec in SPECS:
     else:
         warnings += len(problems)
 
-print(f"checked {len(SPECS)} specs against {len(tests)} Go tests and {len(web_exact) + len(web_prefix)} web tests: {errors} errors, {warnings} warnings")
+print(f"checked {len(SPECS)} specs against {len(tests)} Go tests, {len(web_exact) + len(web_prefix) - shell_count} web tests and {shell_count} deploy checks: {errors} errors, {warnings} warnings")
 sys.exit(1 if errors else 0)

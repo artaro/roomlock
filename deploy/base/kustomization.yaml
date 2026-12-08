@@ -1,0 +1,10 @@
+# Applied by every deploy, as the deployer (spec 007 section 6.4).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: roomlock-staging
+resources:
+  - postgres.yaml
+  - api.yaml
+  - web.yaml
+  - ingress.yaml
+  - reseed.yaml

@@ -1,0 +1,40 @@
+# Created by the deploy job after migrating (R24) as seed-<sha7>-<run id>.
+# Seeds only an empty database; on a seeded one it logs "already seeded" and exits 0.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: NAME
+  namespace: roomlock-staging
+  labels:
+    app: seed
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: IMAGE
+          command: ["/seed", "-if-empty", "-days", "91"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: database-url
+          resources:
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

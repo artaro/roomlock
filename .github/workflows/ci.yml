@@ -50,6 +50,8 @@ jobs:
         run: python3 scripts/review_patterns.py
       - name: CI change filter self-test (spec 007 R1)
         run: python3 scripts/test_ci_changes.py
+      - name: No secrets in the repository (spec 007 R18)
+        run: docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.28.0 dir . --redact --no-banner
 
   api:
     name: API (Go)
@@ -241,7 +243,8 @@ jobs:
     name: Docker images build
     runs-on: ubuntu-latest
     needs: changes
-    if: needs.changes.outputs.deploy == 'true'
+    # On main, `publish` builds and pushes the images instead (spec 007 R5).
+    if: needs.changes.outputs.deploy == 'true' && github.ref != 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -250,15 +253,19 @@ jobs:
         with:
           context: api
           push: false
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,mode=max,scope=api
+          cache-from: type=gha,scope=api-amd64
+      - name: Build migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: api
+          file: api/migrations.Dockerfile
+          push: false
       - name: Build web image
         uses: docker/build-push-action@v6
         with:
           context: web
           push: false
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
+          cache-from: type=gha,scope=web-amd64
 
   # The one required check (spec 007 R4): passes when every job passed or was
   # skipped by the change filter, fails when any failed or was cancelled.
@@ -274,3 +281,85 @@ jobs:
         run: |
           echo "$RESULTS"
           echo "$RESULTS" | python3 -c 'import json,sys; r=json.load(sys.stdin); bad=[x for x in r if x not in ("success","skipped")]; sys.exit(1 if bad else 0)'
+
+  # Spec 007 R5: on main, push api, web and migrate for amd64 and arm64, each
+  # built natively (no QEMU), tagged <sha>-<arch>; `manifests` joins them.
+  publish:
+    name: Publish images (${{ matrix.arch }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: ci-ok
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: api
+          push: true
+          tags: ghcr.io/artaro/roomlock-api:${{ github.sha }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/artaro/roomlock
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=api-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=api-${{ matrix.arch }}
+      - name: Migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: api
+          file: api/migrations.Dockerfile
+          push: true
+          tags: ghcr.io/artaro/roomlock-migrate:${{ github.sha }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/artaro/roomlock
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          push: true
+          build-args: COMMIT_SHA=${{ github.sha }}
+          tags: ghcr.io/artaro/roomlock-web:${{ github.sha }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/artaro/roomlock
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=web-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }}
+
+  manifests:
+    name: Publish multi-arch tags
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join amd64 and arm64 under the commit SHA
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          for name in api web migrate; do
+            img=ghcr.io/artaro/roomlock-$name
+            docker buildx imagetools create -t "$img:$SHA" "$img:$SHA-amd64" "$img:$SHA-arm64"
+            docker buildx imagetools inspect "$img:$SHA" | grep -E 'Platform: +linux/(amd64|arm64)'
+          done

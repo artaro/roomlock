@@ -1,0 +1,40 @@
+# Created by the deploy job for each deploy (R7) as migrate-<sha7>-<run id>.
+# NAME and IMAGE are filled in by the deploy job; ARGS default to "up".
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: NAME
+  namespace: roomlock-staging
+  labels:
+    app: migrate
+spec:
+  backoffLimit: 0 # a failed migration leaves the schema to a human, never a retry
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: IMAGE
+          args: ["-database", "$(DATABASE_URL)", "up"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: database-url
+          resources:
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
