@@ -99,6 +99,15 @@ Rows in the review log name the rule that now guards against them (`P1`, …), s
 | P3 | `null-handling` | #13, #18 | Spec template item (section 6) | For every value that can be NULL or missing, the design says what Go scans it into and what the JSON shows. |
 | P4 | `reproducibility` | #13, #18 | Spec template item (section 5) | Every performance requirement names the exact request, data, request count and warm-up. |
 
+## Tracking on GitHub
+
+The markdown files are the source of truth: the spec says what to build, [BACKLOG.md](docs/specs/BACKLOG.md) says in what order. GitHub mirrors them so progress is visible at a glance, from spec 007 on:
+
+- **One milestone per spec**, named `NNN Title` and linking the spec. Every issue and PR for that spec goes in it. Milestones 001–006 were backfilled with their merged PRs and closed.
+- **One issue per planned PR**, created from the spec's section 9 tasks when the spec is approved, titled `NNN PR n: …`. The PR body says `Closes #<issue>`, so merging closes it.
+- **A project board** (Roomlock, owned by `artaro`) with the columns Todo, In progress and Done. Its built-in workflows add every new issue and PR of this repository, and move an item to Done when its issue closes or its PR merges. No Action or token is needed for that.
+- A milestone is closed when its spec is marked Done.
+
 ## Environments
 
 | Environment | Deployed when |
