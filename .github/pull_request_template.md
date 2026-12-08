@@ -16,7 +16,7 @@
 
 ## Why
 
-<!-- The problem or roadmap item it addresses. Link the issue if there is one. -->
+<!-- The problem or roadmap item it addresses. From spec 007 on, write "Closes #<issue>" for the planned PR's issue, and set the spec's milestone. -->
 
 ## How it was tested
 
