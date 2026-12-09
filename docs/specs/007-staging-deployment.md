@@ -359,12 +359,13 @@ Measurements so far (PR 4 fills in the rest and the summary):
 | R1 | A docs-only PR (#46) ran only `What changed`, `Spec and review checks` and `CI ok`, which passed; 18 s of wall time | [run 48400495139](https://github.com/artaro/roomlock/actions/runs/48400495139) |
 | R2 | Median 155 s (2 min 35 s) over the 5 full-pipeline PR runs after #42 (141, 153, 155, 168, 189 s), down from the 6 min 15 s baseline | `scripts/ci_timings.py` |
 | R3 | #46's commit on `main` changed only docs and still ran every job, then published and deployed | [run 48400957510](https://github.com/artaro/roomlock/actions/runs/48400957510) |
+| R4 | A deliberately failing Playwright test in #47 failed shard 3 of 3; the other jobs passed, and `CI ok` failed. The test was removed in the next commit | [run 48407717126](https://github.com/artaro/roomlock/actions/runs/48407717126) |
 | R7 | `failing-migration` drill: the migrate Job failed ("no migration found for version 99999999"), nothing rolled out, job red; probe 10 requests, 0 failures | [run 48395286577](https://github.com/artaro/roomlock/actions/runs/48395286577) |
 | R9 | `missing-image` drill: `web` rollout passed its progress deadline, the deploy re-applied `de6d343` and saw it served again, job red with "rolled back"; probe 180 requests, 0 failures | [run 48396360680](https://github.com/artaro/roomlock/actions/runs/48396360680) |
 | R12 | Deploy 1 (#45, first deploy): 588 s from the commit to a passing smoke test | [run 48392456673](https://github.com/artaro/roomlock/actions/runs/48392456673) |
 | R12, R8 | Deploy 2 (#46): 367 s; probe 40 requests, 0 failures | [run 48400957510](https://github.com/artaro/roomlock/actions/runs/48400957510) |
 | R13–R16, R5, R6 | `verify-staging.sh deployer` after deploy 1: 11 of 11 checks passed | same run |
-| R17, R18, R20 | `verify-staging.sh admin` on the server (2026-12-09): privileged pod refused, Secret present and not in git, encryption at rest on, inventory covers today to today + 89 | Art's run |
+| R17, R18, R20, R21 | `verify-staging.sh admin` on the server (2026-12-09): 6 of 6 checks passed (privileged pod refused, Secret present and not in git, encryption at rest on, inventory covers today to today + 89, hotel ids survive a reseed, memory within budget) | Art's run |
 | R22 | First bootstrap on a fresh Ubuntu 24.04 A1 VM: every step passed, including the Let's Encrypt staging test certificate | Art's run |
 | R24 | Deploy 1 found an empty database and seeded it before the rollout | run 48392456673 |
 
