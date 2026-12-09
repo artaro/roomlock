@@ -366,3 +366,44 @@ jobs:
             docker buildx imagetools create -t "$img:$SHA" "$img:$SHA-amd64" "$img:$SHA-arm64"
             docker buildx imagetools inspect "$img:$SHA" | grep -E 'Platform: +linux/(amd64|arm64)'
           done
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: manifests
+    if: always() && needs.manifests.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The Environment holds STAGING_KUBECONFIG and accepts main only (spec 007 R16).
+    environment:
+      name: staging
+      url: https://staging.roomlock.dev
+    # One deploy at a time, never cancelled midway; the fire drills share the group (R11).
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the ancestor check needs history (R11)
+      - name: Install kubectl
+        run: |
+          deploy/install-kubectl.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Write the deploy credential
+        env:
+          STAGING_KUBECONFIG: ${{ secrets.STAGING_KUBECONFIG }}
+        run: |
+          [ -n "$STAGING_KUBECONFIG" ] || { echo "::error::The staging Environment has no STAGING_KUBECONFIG secret"; exit 1; }
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s\n' "$STAGING_KUBECONFIG" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Deploy (spec 007 section 6.5)
+        id: deploy
+        run: deploy/deploy.sh "$GITHUB_SHA"
+      - name: Check the environment (spec 007 section 6.8)
+        if: steps.deploy.outputs.result == 'deployed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: deploy/verify-staging.sh deployer

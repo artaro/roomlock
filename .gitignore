@@ -22,3 +22,4 @@ next-env.d.ts
 .claude/memory/
 .claude/state/
 __pycache__/
+deploy/overlays/.deploy-*/
