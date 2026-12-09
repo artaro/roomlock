@@ -50,3 +50,10 @@ sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
 **Rotate the deploy credential** (or after a suspected leak). Run `sudo k3s kubectl -n roomlock-staging delete secret deployer-token`, re-run the bootstrap, and paste the new kubeconfig into the `staging` Environment. A pod can mount the Postgres Secret, so rotate the database password too: run `ALTER USER roomlock PASSWORD '<new hex>'` in `psql`, then replace both keys of Secret `postgres` and run `kubectl rollout restart deploy/api`.
 
 **Staging has no data** (a new server or a lost volume). The next deploy seeds it (R24). To seed without deploying, run `sudo k3s kubectl -n roomlock-staging create job seed-now --from=cronjob/reseed`.
+
+## 5. Fire drills
+
+Actions → **Staging fire drill** → *Run workflow* on `main`, then pick a drill. Both are expected to end red while staging keeps serving the live commit (spec 007 section 6.6):
+
+- `missing-image`: the web image points at a tag that doesn't exist. The rollout times out after 4 minutes, the deploy re-applies the live commit, and the summary says "rolled back" with the probe's counts.
+- `failing-migration`: the migration Job asks for a version that doesn't exist. The deploy stops before any rollout.

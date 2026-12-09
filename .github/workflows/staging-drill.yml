@@ -1,0 +1,49 @@
+name: Staging fire drill
+
+# Spec 007 section 6.6: prove the deploy fails safely. Both drills reuse the live
+# commit's images and are expected to end red, with staging still serving it.
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "missing-image: web tag that doesn't exist, expect a rollback (R9). failing-migration: migrate to a version that doesn't exist, expect no rollout (R7)."
+        type: choice
+        required: true
+        options:
+          - missing-image
+          - failing-migration
+
+jobs:
+  drill:
+    name: Fire drill (${{ inputs.drill }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://staging.roomlock.dev
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install kubectl
+        run: |
+          deploy/install-kubectl.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Write the deploy credential
+        env:
+          STAGING_KUBECONFIG: ${{ secrets.STAGING_KUBECONFIG }}
+        run: |
+          [ -n "$STAGING_KUBECONFIG" ] || { echo "::error::The staging Environment has no STAGING_KUBECONFIG secret"; exit 1; }
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s\n' "$STAGING_KUBECONFIG" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Run the drill
+        env:
+          DRILL: ${{ inputs.drill }}
+        run: deploy/deploy.sh --drill "$DRILL"

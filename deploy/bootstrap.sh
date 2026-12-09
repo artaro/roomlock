@@ -20,5 +20,5 @@ case "$email" in *@*.*) ;; *) echo "email looks wrong: '$email'" >&2; exit 2 ;; 
 
 remote_dir=/tmp/roomlock-deploy
 ssh "$target" "rm -rf $remote_dir && mkdir -p $remote_dir"
-tar -C "$here" -cf - cluster versions.env bootstrap-server.sh | ssh "$target" "tar -C $remote_dir -xf -"
+tar -C "$here" -cf - cluster versions.env bootstrap-server.sh | ssh "$target" "tar -C $remote_dir --warning=no-unknown-keyword -xf -" # macOS tar adds xattr headers GNU tar does not know
 ssh -t "$target" "sudo bash $remote_dir/bootstrap-server.sh '$host' '$email'"

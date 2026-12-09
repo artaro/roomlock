@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006 (pages worth showing) |
-| Implementation PRs | #35 (spec), #41, #42, #43 |
+| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45 |
 
 ## 1. Summary
 
@@ -212,7 +212,9 @@ deploy/
   jobs/seed-if-empty.yaml  Job template for R24
   bootstrap.sh             one-time server setup (R22)
   verify-staging.sh        checks named "007 Rn: …", in three modes (section 6.8)
+  deploy.sh                the deploy steps of 6.5 and the fire drills of 6.6, run by CI
   probe.sh                 the request loop for R8
+  install-kubectl.sh       kubectl at the server's Kubernetes version, checksum verified
   versions.env             pinned k3s and cert-manager versions
 docs/runbooks/staging.md   create the server, firewall and DNS, bootstrap, publish and make packages public,
                            rotate the credential and the database password, fix a dirty migration
@@ -370,3 +372,5 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 - 2026-12-08: Art chose Oracle Cloud Always Free (Ampere A1, arm64) and a `.com` from Cloudflare Registrar. Images become multi-arch (R5), built natively on amd64 and arm64 runners; R21's node budget is now 3 of 12 GiB; the firewall section covers Oracle's security list and the image's `iptables` rules; Hetzner CX23 stays as the fallback.
 - 2026-12-08: PR 1 detects changes with a small tested script (`scripts/ci_changes.py`) instead of `dorny/paths-filter`: no third-party action to pin, and the same rules classify past runs in `ci_timings.py`. Each e2e shard builds the app itself rather than downloading one build, so the shards start at once; `.next/cache` is shared through the Actions cache.
 - 2026-12-08: PR 2 (#43). The bootstrap is two scripts: `bootstrap.sh` runs locally and copies `deploy/` to the server, and `bootstrap-server.sh` runs there as root. The server script also removes the Oracle image's `FORWARD … REJECT` rule and accepts pod (10.42.0.0/16) and service (10.43.0.0/16) traffic, without which k3s networking breaks. The host name sits in `deploy/overlays/staging/staging.env` and reaches the Ingress through a kustomize replacement. `gitleaks` ignores one false positive (a base64 cursor in a test) in `.gitleaksignore`.
+- 2026-12-09: #44 fixed `publish` being skipped on `main`: `CI ok` depends on PR-only jobs, and a skipped ancestor makes the default `success()` false, so `publish`, `manifests` and the deploy job use `always()` plus their direct dependency's result.
+- 2026-12-09: PR 3. The steps of 6.5 live in `deploy/deploy.sh`, so CI and the drills run the same code. The deploy applies the Postgres StatefulSet and Service first (selected by label `app=postgres`), since the migration of step 4 needs a database on the first deploy; Postgres isn't a Deployment, so R7 still holds. The image tags and commit annotation go into a generated overlay on top of `overlays/staging` instead of `kustomize edit`, so the runner needs only kubectl. The smoke test is retried for up to 3 minutes, because on a first deploy the certificate is issued only after the Ingress exists. The probe runs only when a commit is live. The drills are a separate workflow (`staging-drill.yml`) with a choice input, in the same `deploy-staging` concurrency group, so a drill doesn't rerun CI; `deploy.sh` still rejects any other drill name.
