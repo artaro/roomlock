@@ -19,6 +19,22 @@ func TestDB_R3_ConnectFailsWhenUnreachable(t *testing.T) {
 	}
 }
 
+// Startup waits for a database that is still booting (spec 007 R19, after a
+// reboot) and gives up only when its context ends.
+func TestDB_ConnectRetriesUntilTheContextEnds(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	pool, err := Connect(ctx, "postgres://roomlock:roomlock@127.0.0.1:1/roomlock?sslmode=disable&connect_timeout=1")
+	if err == nil {
+		pool.Close()
+		t.Fatal("Connect succeeded against an unreachable database, want an error")
+	}
+	if waited := time.Since(start); waited < 2500*time.Millisecond {
+		t.Fatalf("Connect gave up after %v, want it to retry until the 3 s context ends", waited)
+	}
+}
+
 // Spec 001 R12: the database refuses an oversell even if application code
 // tries one. Needs a migrated Postgres (TEST_DATABASE_URL); always runs in CI.
 func TestSchema_R12_RejectsOversell(t *testing.T) {
