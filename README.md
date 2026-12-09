@@ -2,7 +2,7 @@
 
 A hotel booking platform built to show how real booking systems avoid the hard failures: **a room can never be double-booked**, search stays fast under load, booking events are never lost, and product changes ship behind **A/B experiments**.
 
-> Status: milestone M1 (searchable catalog). See the [roadmap](#roadmap).
+> Status: milestone M2 (first live demo). **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
 
 ## Stack
 
@@ -12,7 +12,7 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 | API and workers | Go, chi, pgx |
 | Data | Postgres (inventory and bookings), Redis (search cache) |
 | Events | Redpanda (Kafka API) with a transactional outbox |
-| Infra | Docker, k3s on a single VPS, GitHub Actions |
+| Infra | Docker, k3s on one Oracle Cloud ARM VM, cert-manager + Let's Encrypt, GitHub Actions |
 | Observability | Prometheus, Grafana, structured JSON logs |
 | Testing | Go tests (unit, integration, concurrency), Playwright, k6 |
 
@@ -37,8 +37,17 @@ Run tests with `make test`. Integration tests run against Postgres when `TEST_DA
 api/          Go service: cmd/api, internal packages, SQL migrations
 web/          Next.js frontend
 docs/adr/     Architecture decision records
-.github/      CI: lint, tests, migration check, Docker builds
+deploy/       k3s manifests, bootstrap, deploy and verification scripts
+.github/      CI, image publishing, staging deploy and fire drills
 ```
+
+## CI and deploys
+
+Every pull request runs only the jobs its changes need, behind one required `CI ok` check; Playwright runs in 3 shards. Every commit on `main` runs everything, publishes multi-arch images tagged with the commit SHA, and deploys them to staging ([spec 007](docs/specs/007-staging-deployment.md)):
+
+- **CI time for a pull request:** 6 min 15 s → **2 min 35 s** (median of 5 runs, `scripts/ci_timings.py`).
+- **Deploy:** migration Job first, then a rolling update, a smoke test, and an automatic rollback if either fails. A probe hits the site every 500 ms during each deploy; the fire drill that ships a broken image rolled back with 0 failed requests out of 180.
+- **Which commit is live:** every response carries `X-Roomlock-Commit`.
 
 ## Design highlights
 

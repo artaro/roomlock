@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006 (pages worth showing) |
-| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45 |
+| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45, #46 |
 
 ## 1. Summary
 
@@ -337,8 +337,8 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 
 - [x] PR 0 (chore, not a spec requirement): GitHub tracking. A milestone per spec (001–006 backfilled and closed, 007 open), one issue per PR from here on, and a project board whose built-in workflows move items to Done when an issue closes or a PR merges. The markdown files stay the source of truth.
 - [x] PR 1: Faster CI: `changes`, split web jobs, shards, caches, `ci-ok`, `ci_timings.py`, before and after numbers in the README (R1–R4). Then Art switches the required check to `CI ok`.
-- [ ] PR 2: Images and manifests: migrate image, commit header, `publish` job, `seed -if-empty`, `deploy/` cluster, base and overlay, bootstrap, runbook, `verify-staging.sh`, spec checker change, `gitleaks` (R5's images, R6, R13–R18, R20–R24). After it merges, Art makes the three packages public, creates the server, firewall and DNS record, and the bootstrap is run once.
-- [ ] PR 3: The deploy: `deploy-staging` job, probe, rollback, fire drills (R5, R7–R12). First real deploy.
+- [x] PR 2: Images and manifests: migrate image, commit header, `publish` job, `seed -if-empty`, `deploy/` cluster, base and overlay, bootstrap, runbook, `verify-staging.sh`, spec checker change, `gitleaks` (R5's images, R6, R13–R18, R20–R24). After it merges, Art makes the three packages public, creates the server, firewall and DNS record, and the bootstrap is run once.
+- [x] PR 3: The deploy: `deploy-staging` job, probe, rollback, fire drills (R5, R7–R12). First real deploy.
 - [ ] PR 4: Measurements and Done: both fire drills, `verify-staging.sh admin`, restart and reboot tests, timings; Outcome filled in; README gets the staging link and CI numbers (R7–R9, R11, R12, R19, R22, R24 measured).
 
 ## 10. Risks and open questions
@@ -351,6 +351,21 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 - **Unscheduled backlog item:** "hotel photos and amenity badges" could come before or after this spec. This spec goes first because it's next in the backlog and a live URL helps every later spec; the photos item could follow as 007a before 008. Art decides when merging.
 
 ## 11. Outcome (filled in when Done)
+
+Measurements so far (PR 4 fills in the rest and the summary):
+
+| Req | Result | Evidence |
+| --- | --- | --- |
+| R2 | Median 155 s (2 min 35 s) over the 5 full-pipeline PR runs after #42 (141, 153, 155, 168, 189 s), down from the 6 min 15 s baseline | `scripts/ci_timings.py` |
+| R7 | `failing-migration` drill: the migrate Job failed ("no migration found for version 99999999"), nothing rolled out, job red; probe 10 requests, 0 failures | [run 48395286577](https://github.com/artaro/roomlock/actions/runs/48395286577) |
+| R9 | `missing-image` drill: `web` rollout passed its progress deadline, the deploy re-applied `de6d343` and saw it served again, job red with "rolled back"; probe 180 requests, 0 failures | [run 48396360680](https://github.com/artaro/roomlock/actions/runs/48396360680) |
+| R12 | Deploy 1 (#45, first deploy): 588 s from the commit to a passing smoke test | [run 48392456673](https://github.com/artaro/roomlock/actions/runs/48392456673) |
+| R13–R16, R5, R6 | `verify-staging.sh deployer` after deploy 1: 11 of 11 checks passed | same run |
+| R17, R18, R20 | `verify-staging.sh admin` on the server (2026-12-09): privileged pod refused, Secret present and not in git, encryption at rest on, inventory covers today to today + 89 | Art's run |
+| R22 | First bootstrap on a fresh Ubuntu 24.04 A1 VM: every step passed, including the Let's Encrypt staging test certificate | Art's run |
+| R24 | Deploy 1 found an empty database and seeded it before the rollout | run 48392456673 |
+
+The first deploy's smoke test failed once (the certificate wasn't issued yet) and passed on the retry, as designed in PR 3.
 
 ## 12. Interview notes
 
@@ -374,3 +389,4 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 - 2026-12-08: PR 2 (#43). The bootstrap is two scripts: `bootstrap.sh` runs locally and copies `deploy/` to the server, and `bootstrap-server.sh` runs there as root. The server script also removes the Oracle image's `FORWARD … REJECT` rule and accepts pod (10.42.0.0/16) and service (10.43.0.0/16) traffic, without which k3s networking breaks. The host name sits in `deploy/overlays/staging/staging.env` and reaches the Ingress through a kustomize replacement. `gitleaks` ignores one false positive (a base64 cursor in a test) in `.gitleaksignore`.
 - 2026-12-09: #44 fixed `publish` being skipped on `main`: `CI ok` depends on PR-only jobs, and a skipped ancestor makes the default `success()` false, so `publish`, `manifests` and the deploy job use `always()` plus their direct dependency's result.
 - 2026-12-09: PR 3. The steps of 6.5 live in `deploy/deploy.sh`, so CI and the drills run the same code. The deploy applies the Postgres StatefulSet and Service first (selected by label `app=postgres`), since the migration of step 4 needs a database on the first deploy; Postgres isn't a Deployment, so R7 still holds. The image tags and commit annotation go into a generated overlay on top of `overlays/staging` instead of `kustomize edit`, so the runner needs only kubectl. The smoke test is retried for up to 3 minutes, because on a first deploy the certificate is issued only after the Ingress exists. The probe runs only when a commit is live. The drills are a separate workflow (`staging-drill.yml`) with a choice input, in the same `deploy-staging` concurrency group, so a drill doesn't rerun CI; `deploy.sh` still rejects any other drill name.
+- 2026-12-09: The first VM came up with Ubuntu 20.04 (the console's default image) and was replaced with 24.04 before the bootstrap, since 20.04's standard support has ended. First deploy, both fire drills and the first admin checks recorded in section 11.
