@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/db"
@@ -33,7 +34,11 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	// Wait up to 20 s for the database: less than the liveness probe's 30 s,
+	// so a slow Postgres after a reboot doesn't get this pod killed.
+	connectCtx, cancelConnect := context.WithTimeout(ctx, 20*time.Second)
+	pool, err := db.Connect(connectCtx, cfg.DatabaseURL)
+	cancelConnect()
 	if err != nil {
 		return err
 	}
