@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006 (pages worth showing) |
-| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45, #46, #47 |
+| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45, #46, #47, #48, #49 |
 
 ## 1. Summary
 
@@ -366,6 +366,7 @@ Measurements so far (PR 4 fills in the rest and the summary):
 | R12, R8 | Deploy 2 (#46): 367 s; probe 40 requests, 0 failures | [run 48400957510](https://github.com/artaro/roomlock/actions/runs/48400957510) |
 | R13–R16, R5, R6 | `verify-staging.sh deployer` after deploy 1: 11 of 11 checks passed | same run |
 | R17, R18, R20, R21 | `verify-staging.sh admin` on the server (2026-12-09): 6 of 6 checks passed (privileged pod refused, Secret present and not in git, encryption at rest on, inventory covers today to today + 89, hotel ids survive a reseed, memory within budget) | Art's run |
+| R19 | Deleting the Postgres pod: 500 hotels before and after. Rebooting the server: 500 hotels after, Postgres answered about 23 s after SSH did, and the search page served hotels again within 1–2 minutes | Art's run, 2026-12-09 |
 | R22 | First bootstrap on a fresh Ubuntu 24.04 A1 VM: every step passed, including the Let's Encrypt staging test certificate | Art's run |
 | R24 | Deploy 1 found an empty database and seeded it before the rollout | run 48392456673 |
 
@@ -394,3 +395,4 @@ The first deploy's smoke test failed once (the certificate wasn't issued yet) an
 - 2026-12-09: #44 fixed `publish` being skipped on `main`: `CI ok` depends on PR-only jobs, and a skipped ancestor makes the default `success()` false, so `publish`, `manifests` and the deploy job use `always()` plus their direct dependency's result.
 - 2026-12-09: PR 3. The steps of 6.5 live in `deploy/deploy.sh`, so CI and the drills run the same code. The deploy applies the Postgres StatefulSet and Service first (selected by label `app=postgres`), since the migration of step 4 needs a database on the first deploy; Postgres isn't a Deployment, so R7 still holds. The image tags and commit annotation go into a generated overlay on top of `overlays/staging` instead of `kustomize edit`, so the runner needs only kubectl. The smoke test is retried for up to 3 minutes, because on a first deploy the certificate is issued only after the Ingress exists. The probe runs only when a commit is live. The drills are a separate workflow (`staging-drill.yml`) with a choice input, in the same `deploy-staging` concurrency group, so a drill doesn't rerun CI; `deploy.sh` still rejects any other drill name.
 - 2026-12-09: The first VM came up with Ubuntu 20.04 (the console's default image) and was replaced with 24.04 before the bootstrap, since 20.04's standard support has ended. First deploy, both fire drills and the first admin checks recorded in section 11.
+- 2026-12-09: The reboot test showed the API can start before Postgres. It used to exit at once and rely on Kubernetes' restart back-off, which grows to 5 minutes and could break R19, so #48 makes it wait up to 20 s for the database (under the liveness probe's 30 s); startup still fails on a database that never answers (001 R3). #48 and #49 were merged less than a minute apart for R11.
