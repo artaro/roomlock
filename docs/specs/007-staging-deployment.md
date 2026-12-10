@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 006 (pages worth showing) |
-| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45, #46, #47, #48, #49 |
+| Implementation PRs | #35 (spec), #41, #42, #43, #44, #45, #46, #47, #48, #49, #50 |
 
 ## 1. Summary
 
@@ -339,7 +339,7 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 - [x] PR 1: Faster CI: `changes`, split web jobs, shards, caches, `ci-ok`, `ci_timings.py`, before and after numbers in the README (R1–R4). Then Art switches the required check to `CI ok`.
 - [x] PR 2: Images and manifests: migrate image, commit header, `publish` job, `seed -if-empty`, `deploy/` cluster, base and overlay, bootstrap, runbook, `verify-staging.sh`, spec checker change, `gitleaks` (R5's images, R6, R13–R18, R20–R24). After it merges, Art makes the three packages public, creates the server, firewall and DNS record, and the bootstrap is run once.
 - [x] PR 3: The deploy: `deploy-staging` job, probe, rollback, fire drills (R5, R7–R12). First real deploy.
-- [ ] PR 4: Measurements and Done: both fire drills, `verify-staging.sh admin`, restart and reboot tests, timings; Outcome filled in; README gets the staging link and CI numbers (R7–R9, R11, R12, R19, R22, R24 measured).
+- [x] PR 4: Measurements and Done: both fire drills, `verify-staging.sh admin`, restart and reboot tests, timings; Outcome filled in; README gets the staging link and CI numbers (R7–R9, R11, R12, R19, R22, R24 measured).
 
 ## 10. Risks and open questions
 
@@ -352,7 +352,7 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 
 ## 11. Outcome (filled in when Done)
 
-Measurements so far (PR 4 fills in the rest and the summary):
+Shipped in #41 (GitHub tracking), #42 (faster CI), #43 (images, manifests, bootstrap), #44 (publish on `main`), #45 (the deploy job and fire drills), #48 (the API waits for its database) and the measurement PRs #46, #47, #49 and this one. Staging runs at https://staging.roomlock.dev on one Oracle Cloud Always Free A1 VM (2 OCPU, 12 GB, Ubuntu 24.04, k3s v1.34.13), for the price of the domain. All 24 requirements have a test, a named check or a recorded measurement, and `check_spec_tests.py` finds every named check in section 8.
 
 | Req | Result | Evidence |
 | --- | --- | --- |
@@ -362,15 +362,26 @@ Measurements so far (PR 4 fills in the rest and the summary):
 | R4 | A deliberately failing Playwright test in #47 failed shard 3 of 3; the other jobs passed, and `CI ok` failed. The test was removed in the next commit | [run 48407717126](https://github.com/artaro/roomlock/actions/runs/48407717126) |
 | R7 | `failing-migration` drill: the migrate Job failed ("no migration found for version 99999999"), nothing rolled out, job red; probe 10 requests, 0 failures | [run 48395286577](https://github.com/artaro/roomlock/actions/runs/48395286577) |
 | R9 | `missing-image` drill: `web` rollout passed its progress deadline, the deploy re-applied `de6d343` and saw it served again, job red with "rolled back"; probe 180 requests, 0 failures | [run 48396360680](https://github.com/artaro/roomlock/actions/runs/48396360680) |
-| R12 | Deploy 1 (#45, first deploy): 588 s from the commit to a passing smoke test | [run 48392456673](https://github.com/artaro/roomlock/actions/runs/48392456673) |
-| R12, R8 | Deploy 2 (#46): 367 s; probe 40 requests, 0 failures | [run 48400957510](https://github.com/artaro/roomlock/actions/runs/48400957510) |
+| R8, R12 | Deploys on `main`, from the commit landing to a passing smoke test, with the probe's counts: #45 588 s (first deploy, nothing to probe); #46 367 s, 40/0; #47 341 s, 52/0; #48 388 s, 30/0; #49 459 s, 38/0. All under 10 minutes, 0 failed requests in 160. The fifth probed deploy is this PR's own merge; its result goes in the 007 milestone's description. The missing-image drill also probed a 4-minute broken rollout: 180/0 | runs [48392456673](https://github.com/artaro/roomlock/actions/runs/48392456673), [48400957510](https://github.com/artaro/roomlock/actions/runs/48400957510), [48409665321](https://github.com/artaro/roomlock/actions/runs/48409665321), [48412673930](https://github.com/artaro/roomlock/actions/runs/48412673930), [48412826188](https://github.com/artaro/roomlock/actions/runs/48412826188) |
+| R11 | #48 and #49 merged 48 s apart. Both CI runs passed; the deploys ran one after the other (21:50:55–21:52:33 and 21:52:37–21:54:38 UTC), neither was cancelled, and staging ended on #49's commit `4c12b89` | runs 48412673930 and 48412826188 |
 | R13–R16, R5, R6 | `verify-staging.sh deployer` after deploy 1: 11 of 11 checks passed | same run |
 | R17, R18, R20, R21 | `verify-staging.sh admin` on the server (2026-12-09): 6 of 6 checks passed (privileged pod refused, Secret present and not in git, encryption at rest on, inventory covers today to today + 89, hotel ids survive a reseed, memory within budget) | Art's run |
 | R19 | Deleting the Postgres pod: 500 hotels before and after. Rebooting the server: 500 hotels after, Postgres answered about 23 s after SSH did, and the search page served hotels again within 1–2 minutes | Art's run, 2026-12-09 |
-| R22 | First bootstrap on a fresh Ubuntu 24.04 A1 VM: every step passed, including the Let's Encrypt staging test certificate | Art's run |
+| R22 | First bootstrap on a fresh Ubuntu 24.04 A1 VM: every step passed, including the Let's Encrypt staging test certificate. Second run: firewall and both installs "already", every object `unchanged`, Secret and certificate kept, exit 0 | Art's runs |
 | R24 | Deploy 1 found an empty database and seeded it before the rollout | run 48392456673 |
 
-The first deploy's smoke test failed once (the certificate wasn't issued yet) and passed on the retry, as designed in PR 3.
+**What changed from the spec while building:**
+- Postgres is applied before the migration Job, which needs a database on the first deploy (PR 3).
+- The smoke test retries for up to 3 minutes. It failed once on most deploys right after the rollout and then passed: on the first deploy the certificate wasn't issued yet, and later Traefik still routed a request to the old pod for a moment. The probe counts no failures in those moments, so users didn't see one; the check is just stricter than a user (it wants the new commit's header).
+- The fire drills are their own workflow with a choice input, so a drill doesn't rerun CI.
+- The reboot test (R19) passed, but showed that the API could start before Postgres and exit, leaving recovery to Kubernetes' restart back-off of up to 5 minutes. #48 makes it wait 20 s for the database.
+- The first VM came up with Ubuntu 20.04, the console's default, and was replaced before the bootstrap.
+
+**Lessons:**
+- **Fire drills are cheap and convincing.** Two manual runs proved the rollback and the stop-before-rollout paths on the real cluster, with the probe showing users saw nothing; reading the code would not have.
+- **GitHub Actions' `success()` skips a job whenever any ancestor was skipped**, even through a job that passed. Every job after an aggregate check needs `always()` plus its direct dependency's result (#44).
+- **A Ruleset is not branch protection.** The `staging` Environment's "protected branches only" option let every branch deploy, because rulesets don't count; it has to name `main` explicitly.
+- **Free tiers need care, not money:** a Pay-As-You-Go upgrade so the VM isn't reclaimed, a $1 budget alert, and a check of the OS image before the bootstrap.
 
 ## 12. Interview notes
 
@@ -396,3 +407,4 @@ The first deploy's smoke test failed once (the certificate wasn't issued yet) an
 - 2026-12-09: PR 3. The steps of 6.5 live in `deploy/deploy.sh`, so CI and the drills run the same code. The deploy applies the Postgres StatefulSet and Service first (selected by label `app=postgres`), since the migration of step 4 needs a database on the first deploy; Postgres isn't a Deployment, so R7 still holds. The image tags and commit annotation go into a generated overlay on top of `overlays/staging` instead of `kustomize edit`, so the runner needs only kubectl. The smoke test is retried for up to 3 minutes, because on a first deploy the certificate is issued only after the Ingress exists. The probe runs only when a commit is live. The drills are a separate workflow (`staging-drill.yml`) with a choice input, in the same `deploy-staging` concurrency group, so a drill doesn't rerun CI; `deploy.sh` still rejects any other drill name.
 - 2026-12-09: The first VM came up with Ubuntu 20.04 (the console's default image) and was replaced with 24.04 before the bootstrap, since 20.04's standard support has ended. First deploy, both fire drills and the first admin checks recorded in section 11.
 - 2026-12-09: The reboot test showed the API can start before Postgres. It used to exit at once and rely on Kubernetes' restart back-off, which grows to 5 minutes and could break R19, so #48 makes it wait up to 20 s for the database (under the liveness probe's 30 s); startup still fails on a database that never answers (001 R3). #48 and #49 were merged less than a minute apart for R11.
+- 2026-12-09: Done. Deploys 3–5 (#47, #48, #49) measured; #48 and #49 merged 48 s apart for R11; second bootstrap run unchanged (R22). Outcome filled in.
