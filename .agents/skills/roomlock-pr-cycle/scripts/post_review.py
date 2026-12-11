@@ -128,10 +128,26 @@ def has_marker(token: str, pr_number: int, marker: str) -> bool:
     return False
 
 
+def resolve_commit_id(token: str, pr_number: int, commit_id: str | None) -> str | None:
+    if not commit_id:
+        return None
+    sha = commit_id.strip().lower()
+    if re.fullmatch(r"[0-9a-f]{40}", sha):
+        return sha
+    if not re.fullmatch(r"[0-9a-f]{7,39}", sha):
+        raise ValueError(f"--commit-id must be a 7-40 char hex SHA, got {commit_id!r}")
+    pr = api_request(f"/repos/{REPO_OWNER}/{REPO_NAME}/pulls/{pr_number}", token)
+    head_sha = (pr.get("head") or {}).get("sha", "")
+    if not head_sha.lower().startswith(sha):
+        raise ValueError(f"Abbreviated --commit-id {commit_id!r} does not match PR #{pr_number} head {head_sha!r}")
+    return head_sha
+
+
 def post_review(token: str, pr_number: int, body: str, commit_id: str | None, comments: list[dict] | None) -> str:
     payload: dict = {"body": body, "event": "COMMENT"}
-    if commit_id:
-        payload["commit_id"] = commit_id
+    full_sha = resolve_commit_id(token, pr_number, commit_id)
+    if full_sha:
+        payload["commit_id"] = full_sha
     if comments:
         payload["comments"] = comments
     resp = api_request(

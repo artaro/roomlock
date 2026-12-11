@@ -155,4 +155,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #48 | 007 | none | none | Light review of the API waiting for the database at startup: no high-confidence findings | - | - |
 | #51 | - | - | none | No findings (/code-review low) | - | - |
 | #52 | - | - | none | No findings (/code-review low) | - | - |
+| #53 | - | should-fix | other: workflow-idempotency | SKILL.md Step 3.3 gates security review on code-review marker instead of checking agy-security-review independently | Step 3.3 now checks `agy-code-review` and `agy-security-review` markers independently | - |
+| #53 | - | should-fix | input-validation | post_review.py forwards short commit SHAs verbatim to GitHub reviews API causing HTTP 422 | Added `resolve_commit_id()` to validate 40-char SHAs and resolve abbreviated SHAs against PR head | - |
 <!-- review-log:end -->

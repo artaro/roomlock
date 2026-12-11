@@ -58,10 +58,17 @@ second implementation PR. Instead:
 2. **Failing CI or human comments from Art:** Fix the failure or address Art's
    feedback, verify locally, push, and update the PR summary.
 3. **Independent AI Review once `CI ok` is green:**
-   - Check for `<!-- agy-code-review: <headRefOid> -->`.
-   - If absent, invoke `roomlock-reviewer` (Light Code Review). If the PR
-     implements a risky spec (`008`, `009`, `010`, `017`), invoke
-     `roomlock-security-reviewer` in parallel.
+   - Always pass the full 40-character `headRefOid` to reviewer subagents and
+     `post_review.py`.
+   - Check `<!-- agy-code-review: <headRefOid> -->` and, for risky specs
+     (`008`, `009`, `010`, `017`), check
+     `<!-- agy-security-review: <headRefOid> -->` **independently** so a
+     timeout or failure in one reviewer never causes the other to be skipped on
+     subsequent polls.
+   - Invoke any missing reviewer (`roomlock-reviewer` for Light Code Review;
+     `roomlock-security-reviewer` in parallel for risky specs). If a custom
+     subagent type is unavailable in the current session, invoke `self` with
+     instructions to read and follow `.agents/agents/<name>.md`.
    - Fix every real finding (or reply explaining any disagreement), append the
      `docs/review-log.md` rows with filled-in fixes on your own branch, update
      the PR's plain-language summary (including measured numbers for Section 11
