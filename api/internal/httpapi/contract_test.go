@@ -258,3 +258,64 @@ func TestContract_CatchesDrift(t *testing.T) {
 		})
 	}
 }
+
+// Spec 020 R6: photo is a Photo object or null, and the new fields are required.
+func TestContract_R6_PhotoNullAndObject(t *testing.T) {
+	c := loadContract(t)
+	photo := &hotel.Photo{URL: "/photos/hotel-07-1280.webp", SmallURL: "/photos/hotel-07-640.webp"}
+	total := "4800.00"
+
+	// Both shapes, from the real handlers.
+	results := []hotel.Result{
+		{ID: 1, Name: "With photo", City: "Bangkok", Stars: 4, FromPrice: "2400.00", Photo: photo, FreeCancellation: true, SortKey: "-0"},
+		{ID: 2, Name: "No photo", City: "Bangkok", Stars: 3, FromPrice: "1800.00", BreakfastIncluded: true, SortKey: "-0"},
+	}
+	detail := hotel.HotelDetail{ID: 42, Name: "Riverside", City: "Bangkok", Stars: 4, Photo: photo,
+		RoomTypes: []hotel.RoomType{
+			{ID: 7, Name: "Deluxe", Capacity: 2, BasePrice: "2400.00", Photo: photo, FreeCancellation: true, BreakfastIncluded: true,
+				Availability: &hotel.Availability{Available: true, RoomsLeft: 3, TotalPrice: &total}},
+			{ID: 8, Name: "Suite", Capacity: 4, BasePrice: "6000.00"}, // photo and availability null
+		}}
+	for _, tc := range []struct{ name, path, url string }{
+		{"search", "/hotels", "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12"},
+		{"detail", "/hotels/{id}", "/hotels/42"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := getPath(newTestRouter(&fakeSearcher{results: results, detail: detail}), tc.url)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d; body %s", rec.Code, rec.Body)
+			}
+			if err := c.check(tc.path, http.MethodGet, rec); err != nil {
+				t.Fatal(err)
+			}
+			body := rec.Body.String()
+			for _, want := range []string{`"photo":null`, `"smallUrl":"/photos/hotel-07-640.webp"`, `"freeCancellation":true`} {
+				if !strings.Contains(body, want) {
+					t.Errorf("body has no %s: %s", want, body)
+				}
+			}
+		})
+	}
+
+	// And the contract rejects what it should.
+	respond := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Content-Type", "application/json")
+		rec.WriteHeader(http.StatusOK)
+		_, _ = rec.WriteString(body)
+		return rec
+	}
+	const meta = `"meta":{"count":1,"nights":2,"nextCursor":null}`
+	for _, tc := range []struct{ name, summary string }{
+		{"photo missing", `{"id":1,"name":"a","city":"b","stars":3,"rating":null,"fromPrice":"10.00","freeCancellation":false,"breakfastIncluded":false}`},
+		{"perk missing", `{"id":1,"name":"a","city":"b","stars":3,"rating":null,"fromPrice":"10.00","photo":null,"freeCancellation":false}`},
+		{"perk null", `{"id":1,"name":"a","city":"b","stars":3,"rating":null,"fromPrice":"10.00","photo":null,"freeCancellation":null,"breakfastIncluded":false}`},
+		{"photo url off the photos path", `{"id":1,"name":"a","city":"b","stars":3,"rating":null,"fromPrice":"10.00","photo":{"url":"https://cdn.example/x.webp","smallUrl":"/photos/x-640.webp"},"freeCancellation":false,"breakfastIncluded":false}`},
+	} {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			if err := c.check("/hotels", http.MethodGet, respond(`{"data":[`+tc.summary+`],`+meta+`}`)); err == nil {
+				t.Fatal("the contract accepted it")
+			}
+		})
+	}
+}

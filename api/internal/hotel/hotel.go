@@ -281,6 +281,12 @@ type Result struct {
 	// never goes through floating point.
 	FromPrice string `json:"fromPrice"`
 
+	// Photo is null when the hotel has no photo key (spec 020 R2).
+	Photo *Photo `json:"photo"`
+	// The perks of the room type that sets FromPrice (spec 020 R4).
+	FreeCancellation  bool `json:"freeCancellation"`
+	BreakfastIncluded bool `json:"breakfastIncluded"`
+
 	// SortKey is this row's position in the sort order, as exact decimal
 	// text, used to build the next-page cursor. Never sent as JSON.
 	SortKey string `json:"-"`

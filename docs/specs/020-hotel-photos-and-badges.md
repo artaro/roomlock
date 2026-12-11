@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 004, 005, 006 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#62](https://github.com/artaro/roomlock/pull/62) |
 
 ## 1. Summary
 
@@ -290,7 +290,7 @@ At 1280 px and a pixel ratio of 1, a card needs 224 px and a room row 96 px, so 
 
 ## 9. Tasks
 
-- [ ] PR 1: Migration `000002`, the seed's photo keys and perks with the unchanged-data checksum, the photo files and `CREDITS.md`, and the runbook's reseed line (R1, R8, R9).
+- [x] PR 1 ([#62](https://github.com/artaro/roomlock/pull/62)): Migration `000002`, the seed's photo keys and perks with the unchanged-data checksum, the photo files and `CREDITS.md`, and the runbook's reseed line (R1, R8, R9).
 - [ ] PR 2: OpenAPI 0.5.0 first, then the search and detail queries, types and handlers, contract and agreement tests (R2–R6). In the same PR, regenerate `web/src/lib/api/schema.ts` and add the new fields to `web/src/fixtures/`, with no UI change, so `main`'s web job stays green (section 6, rollout). Measure and record R7 after it merges.
 - [ ] PR 3: Web: HotelPhoto with the image, PerkBadges, fixtures, mockups and `/design`, the e2e tests and the stack test (R10–R19). Screenshots of every changed state for Art.
 
@@ -325,3 +325,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-11: Draft created from the "Not yet scheduled" backlog item. The search-to-detail agreement on perks (R5) and the search timing were prototyped against the seed before the requirements were written.
 - 2026-12-11: Independent full review (1 blocker, 2 should-fix, 2 nits), all fixed. PR 2 now regenerates the web schema and fixtures, because every merge to `main` runs the web job. HotelPhoto's slot gets `relative overflow-hidden`, and a failed load is caught on mount too (a server-rendered 404 can finish before hydration) and keyed to the URL. R7 states its warm-up. Sold-out rows grey their badges with `muted` rather than opacity.
 - 2026-12-11: Approved: Art merged the spec PR (#57).
+- 2026-12-11: Implementing. PR 1 (#62) merged. From PR 2 on, Claude writes the code and Antigravity reviews, after Art swapped the roles.

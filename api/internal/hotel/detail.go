@@ -98,16 +98,21 @@ type HotelDetail struct {
 	Description string     `json:"description"`
 	Lat         *float64   `json:"lat"` // null when unknown
 	Lng         *float64   `json:"lng"`
+	Photo       *Photo     `json:"photo"`     // null without a photo key (spec 020 R2)
 	RoomTypes   []RoomType `json:"roomTypes"` // never null (R8)
 }
 
 // RoomType is one bookable kind of room in a hotel.
 type RoomType struct {
-	ID           int64         `json:"id"`
-	Name         string        `json:"name"`
-	Capacity     int           `json:"capacity"`
-	BasePrice    string        `json:"basePrice"`
-	Availability *Availability `json:"availability"` // null without dates (R5)
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Capacity  int    `json:"capacity"`
+	BasePrice string `json:"basePrice"`
+	Photo     *Photo `json:"photo"`
+	// Perks of the room type, with or without dates (spec 020 R3).
+	FreeCancellation  bool          `json:"freeCancellation"`
+	BreakfastIncluded bool          `json:"breakfastIncluded"`
+	Availability      *Availability `json:"availability"` // null without dates (R5)
 }
 
 // Availability of one room type for the requested stay (R4).
@@ -118,7 +123,7 @@ type Availability struct {
 }
 
 const hotelSQL = `
-SELECT id, name, city, stars, rating::float8, description, lat, lng
+SELECT id, name, city, stars, rating::float8, description, lat, lng, photo_key
 FROM hotels WHERE id = $1`
 
 // How the room query works (spec 004, section 6):
@@ -139,6 +144,7 @@ FROM hotels WHERE id = $1`
 const roomTypesSQL = `
 WITH rooms AS (
     SELECT rt.id, rt.name, rt.capacity, rt.base_price,
+           rt.photo_key, rt.free_cancellation, rt.breakfast_included,
            COUNT(i.night) FILTER (WHERE i.total - i.held - i.booked > 0) = $5 AS available,
            MIN(i.total - i.held - i.booked) AS min_free,
            SUM(i.price)                     AS stay_total
@@ -148,7 +154,8 @@ WITH rooms AS (
     WHERE rt.hotel_id = $1 AND rt.capacity >= $4
     GROUP BY rt.id
 )
-SELECT id, name, capacity, base_price::text AS base_price_text, available,
+SELECT id, name, capacity, base_price::text AS base_price_text,
+       photo_key, free_cancellation, breakfast_included, available,
        CASE WHEN available THEN COALESCE(min_free, 0) ELSE 0 END AS rooms_left,
        CASE WHEN available THEN stay_total::text END AS total_price
 FROM rooms
@@ -164,7 +171,9 @@ func (r *Repository) Detail(ctx context.Context, id int64, p DetailParams) (Hote
 	}
 	h, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (HotelDetail, error) {
 		var h HotelDetail
-		err := row.Scan(&h.ID, &h.Name, &h.City, &h.Stars, &h.Rating, &h.Description, &h.Lat, &h.Lng)
+		var photoKey *string
+		err := row.Scan(&h.ID, &h.Name, &h.City, &h.Stars, &h.Rating, &h.Description, &h.Lat, &h.Lng, &photoKey)
+		h.Photo = photoFor(photoKey)
 		return h, err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -190,7 +199,11 @@ func (r *Repository) Detail(ctx context.Context, id int64, p DetailParams) (Hote
 	h.RoomTypes, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (RoomType, error) {
 		var rt RoomType
 		var a Availability
-		err := row.Scan(&rt.ID, &rt.Name, &rt.Capacity, &rt.BasePrice, &a.Available, &a.RoomsLeft, &a.TotalPrice)
+		var photoKey *string
+		err := row.Scan(&rt.ID, &rt.Name, &rt.Capacity, &rt.BasePrice,
+			&photoKey, &rt.FreeCancellation, &rt.BreakfastIncluded,
+			&a.Available, &a.RoomsLeft, &a.TotalPrice)
+		rt.Photo = photoFor(photoKey)
 		if p.Stay != nil {
 			rt.Availability = &a
 		}
