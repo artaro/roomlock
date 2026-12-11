@@ -142,11 +142,9 @@ environment_main_only() {
   local policy
   policy=$(gh api repos/artaro/roomlock/environments/staging --jq '.deployment_branch_policy | "\(.protected_branches) \(.custom_branch_policies)"') || return 1
   echo "deployment_branch_policy: $policy"
-  if [ "$policy" = "false true" ]; then
-    gh api repos/artaro/roomlock/environments/staging/deployment-branch-policies --jq '[.branch_policies[].name] | join(",")' | grep -qx main
-  else
-    [ "$policy" = "true false" ]
-  fi
+  # "true false" (protected branches) lets every branch deploy under Rulesets (spec 007 §11), so only a custom main policy passes.
+  [ "$policy" = "false true" ] || return 1
+  gh api repos/artaro/roomlock/environments/staging/deployment-branch-policies --jq '[.branch_policies[].name] | join(",")' | grep -qx main
 }
 
 deployer() {
