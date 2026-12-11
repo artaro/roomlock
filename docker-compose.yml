@@ -30,6 +30,7 @@ services:
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
+      COOKIE_SECURE: "false" # spec 008 R9: local stack is plain HTTP
     ports:
       - "8080:8080"
     depends_on:
