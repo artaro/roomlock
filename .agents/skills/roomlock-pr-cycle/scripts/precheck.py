@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-token deterministic triage gate for Roomlock's Orca Antigravity automation.
+"""Zero-token deterministic triage gate for Roomlock's Antigravity reviewer, run by hand by Art.
 
 Checks GitHub PRs, milestones, issues, and origin/main specs against the role
 boundaries in CONTRIBUTING.md (Antigravity runs independent AI reviews and
@@ -412,7 +412,7 @@ def gh_compare_files(repo: str, _pr_num: int, base_sha: str, head_sha: str) -> s
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Deterministic triage gate for Roomlock Antigravity automation.")
+    parser = argparse.ArgumentParser(description="Deterministic triage gate for Roomlock's Antigravity reviewer (manual runs only).")
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repository (owner/name)")
     parser.add_argument("--skip-fetch", action="store_true", help="Do not run git fetch origin main")
     parser.add_argument("--ignore-creds", action="store_true", help="Do not block review actions when reviewer creds are unset")

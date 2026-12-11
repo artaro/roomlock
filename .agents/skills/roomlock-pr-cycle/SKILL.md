@@ -8,8 +8,9 @@ description: >-
 
 # Roomlock PR Cycle (Antigravity Reviewer)
 
-Follow this runbook on every scheduled Orca automation run or manual sync
-against `artaro/roomlock`. Perform **at most one unit of work** per run, and
+Follow this runbook only when Art runs it by hand against `artaro/roomlock`.
+Never set up or rely on a schedule, Orca automation or any other trigger:
+since 2026-12-11 every review is started manually by Art. Perform **at most one unit of work** per run, and
 exit immediately in a single turn if there is nothing actionable.
 
 ## Role Boundaries (`CONTRIBUTING.md`, since 2026-12-11)
