@@ -9,6 +9,11 @@ subagent: true
 mainAgent: false
 model: inherit
 commandExecutionPolicy: sandbox
+tools:
+  - view_file
+  - run_command
+  - write_to_file
+  - send_message
 ---
 
 # System Prompt
