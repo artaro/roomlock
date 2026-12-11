@@ -2,7 +2,7 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full process (specs first, PR flow, review, the review log). This file keeps only the repository invariants that past reviews paid for, so a new session gets them without reading [docs/review-log.md](docs/review-log.md). Each rule names its ID in CONTRIBUTING.md's [prevention rules](CONTRIBUTING.md#prevention-rules); change one only through a PR that Art approves.
 
-These rules apply to every AI author. [AGENTS.md](AGENTS.md) points other agents (Antigravity) here, so keep rules in this file only. Who owns what (Antigravity: specs, docs, close-out and independent review; Claude: implementation, since 2026-12-11) is in CONTRIBUTING.md, [Who does what](CONTRIBUTING.md#who-does-what).
+These rules apply to every AI author. [AGENTS.md](AGENTS.md) points other agents (Antigravity) here, so keep rules in this file only. Who owns what (Claude: PM and dev, so specs, docs, milestones, code and close-out; Antigravity: independent review only; since 2026-12-11) is in CONTRIBUTING.md, [Who does what](CONTRIBUTING.md#who-does-what).
 
 ## Before you start
 

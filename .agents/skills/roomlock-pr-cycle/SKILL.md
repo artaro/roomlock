@@ -1,34 +1,34 @@
 ---
 name: roomlock-pr-cycle
 description: >-
-  Deterministic GitHub triage, independent AI review dispatch, own-PR
-  maintenance, post-merge milestone/issue setup, and spec close-out workflow
-  for artaro/roomlock following CONTRIBUTING.md and CLAUDE.md.
+  Deterministic GitHub triage and independent AI review dispatch for
+  artaro/roomlock following CONTRIBUTING.md and CLAUDE.md. Antigravity is the
+  reviewer only; Claude plans, codes and closes out.
 ---
 
-# Roomlock PR Cycle (Antigravity Planner & Reviewer)
+# Roomlock PR Cycle (Antigravity Reviewer)
 
-Follow this runbook on every scheduled Orca automation run or manual sync
-against `artaro/roomlock`. Perform **at most one unit of work** per run, and
+Follow this runbook only when Art runs it by hand against `artaro/roomlock`.
+Never set up or rely on a schedule, Orca automation or any other trigger:
+since 2026-12-11 every review is started manually by Art. Perform **at most one unit of work** per run, and
 exit immediately in a single turn if there is nothing actionable.
 
 ## Role Boundaries (`CONTRIBUTING.md`, since 2026-12-11)
 
-- **Antigravity owns:** specs (`spec/*`), process and close-out PRs (`docs/*`),
-  GitHub milestones and `NNN PR k` issues, its own harness under `.agents/`
-  (`chore/antigravity-harness`), and independent AI reviews (via fresh reviewer
-  subagents posting as `roomlock-reviewer[bot]`).
-- **Claude owns:** implementation PRs (`claude/*`, `feat/*`, `fix/*`).
+- **Antigravity owns:** independent AI reviews (via fresh reviewer subagents
+  posting as `roomlock-reviewer[bot]`) and its own harness under `.agents/`
+  (`chore/antigravity-harness`).
+- **Claude owns:** everything else: specs, `BACKLOG.md`, ADRs, process docs,
+  GitHub milestones and `NNN PR k` issues, the `Approved` and `Done` PRs,
+  closing milestones, implementation PRs, CI and deploys (all on `claude/*`).
 - **Art owns:** approving specs, prevention rules, and categories, and merging
   every PR.
 - **Hard boundaries:**
   1. Never approve (`APPROVE`), request changes (`REQUEST_CHANGES`), or merge
      any PR.
-  2. Never commit to, rebase, or push to Claude's branches (`claude/*`,
-     `feat/*`, `fix/*`).
-  3. Never implement code PRs or trigger Claude's work queue.
-  4. Never draft the next backlog spec automatically; draft a new spec only
-     when Art explicitly asks.
+  2. Never commit to, rebase, or push to Claude's branches (`claude/*`).
+  3. Never write specs or code, open docs or close-out PRs, or create or close
+     milestones and issues. Those are Claude's, started when Art asks.
 
 ## Step 1: Fast Deterministic Triage (1 command)
 
@@ -79,8 +79,8 @@ changed files per `CONTRIBUTING.md`, never by branch prefix):
 
 ## Step 3: Maintain Antigravity's Own Open PRs (Priority 2)
 
-Applies **only** to open PRs whose branch starts with `spec/`, `docs/`, or
-equals `chore/antigravity-harness`:
+Applies **only** to open PRs on `chore/antigravity-harness` (and any `spec/*`
+or `docs/*` PR Antigravity opened before the 2026-12-11 role change):
 
 1. **Merge conflict (`mergeable == "CONFLICTING"`):** Check out the branch,
    merge `origin/main` into it keeping both sets of `docs/review-log.md` rows
@@ -88,57 +88,14 @@ equals `chore/antigravity-harness`:
    `make review-patterns`, and push.
 2. **Failing CI (`CI ok` concluded `FAILURE`):** Diagnose and fix the failure,
    verify locally with `make check-specs` and `make review-patterns`, and push.
-3. **Unresolved review findings on an open `spec/*` PR:** When
-   `roomlock-reviewer[bot]` reviewed the current `headRefOid` with findings
-   (not a clean `none` row), fix every real finding (or reply explaining any
-   disagreement), append the `docs/review-log.md` rows with the `Fix` column
-   filled in, verify with `make check-specs` and `make review-patterns`, update
-   the PR summary, and push.
+3. **Unresolved review findings on an old `spec/*` PR:** fix every real
+   finding (or reply explaining any disagreement), append the
+   `docs/review-log.md` rows with the `Fix` column filled in, and push.
 4. **Human feedback from Art:** If Art posted a comment or review after the
    latest commit on Antigravity's open PR, address it, verify locally, update
    the PR summary, and push.
-5. If CI is green, any required Spec PR review is clean and logged, and no new
-   comments from Art exist, exit cleanly and wait for Art to merge.
+5. Otherwise exit cleanly and wait for Art to merge.
 
-## Step 4: Post-Merge Spec Approved Setup (Priority 3)
-
-When a Spec PR has merged to `origin/main` and its spec file still has
-`Status: In review` (or an `Approved`/`Implementing` spec is missing its
-GitHub milestone or Section 9 issues):
-
-1. Check if GitHub Milestone `NNN <Title>` (description linking
-   `https://github.com/artaro/roomlock/blob/main/docs/specs/NNN-*.md`) exists.
-   Create it if missing.
-2. Check if one GitHub issue per Section 9 planned PR (`NNN PR k: ...`) exists
-   in that milestone. Create any missing issues assigned to the milestone.
-3. If the spec on `origin/main` still says `Status: In review` and no open PR
-   already updates it, branch `docs/NNN-approved` from `origin/main`:
-   - Set `Status` to `Approved` in `docs/specs/NNN-*.md` and
-     `docs/specs/BACKLOG.md`, and add the Approved Changelog line.
-   - Run `make check-specs` and `make review-patterns`.
-   - Open a docs-only PR titled `docs(NNN): mark spec NNN Approved` assigned
-     to the spec's milestone, using `.github/pull_request_template.md`.
-   - Stop and wait for Art to merge.
-
-## Step 5: Post-Merge Spec Close-out & Milestone Closure (Priority 4)
-
-1. **Close-out (`Done`) PR:** When an `Approved` or `Implementing` spec `NNN`
-   on `origin/main` has at least one `NNN PR k` issue, **all** of its
-   `NNN PR k` issues are closed, zero PRs for spec `NNN` are open, and no
-   close-out PR is open yet:
-   - Gather the merged implementation PR numbers and measured numbers from
-     Claude's PR summaries (`gh pr list -R artaro/roomlock --state merged`).
-   - Branch `docs/NNN-mark-done` from `origin/main`.
-   - Update `docs/specs/NNN-*.md`: set `Status` to `Done`, list all
-     Implementation PRs, verify Section 8 test-plan rows match the merged tests,
-     fill in Section 11 (`Outcome`) with real numbers and lessons, and add a
-     Changelog line.
-   - Update `docs/specs/BACKLOG.md` to `Done`.
-   - Run `make check-specs` and `make review-patterns` (both must exit 0 with
-     no errors).
-   - Open a docs-only PR titled `docs(NNN): mark spec NNN Done with the Outcome`
-     assigned to the spec's milestone, using `.github/pull_request_template.md`.
-   - Stop and wait for Art to merge.
-2. **Close milestone:** When a spec `NNN` on `origin/main` has `Status: Done`
-   and its GitHub Milestone `NNN <Title>` is still open, close the milestone
-   via `gh api -X PATCH repos/artaro/roomlock/milestones/<number> -f state=closed`.
+Post-merge setup (the `Approved` PR, milestone, issues), the `Done` PR and
+closing milestones are Claude's work since 2026-12-11, so this skill no longer
+does them.
