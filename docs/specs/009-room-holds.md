@@ -58,16 +58,16 @@ Naively checking `total - held - booked > 0` in Go and then running `UPDATE inve
 | R2 | `POST /holds` SHALL sit behind `RequireAuth` (missing, empty, repeated, malformed, unknown, or expired `roomlock_session` cookie returns `401 {"error": "unauthorized"}`; unexpected session lookup DB error returns `500 {"error": "internal_error"}`; all `/holds` and `/holds/{id}` responses carry `Cache-Control: no-store`). Once authenticated, `POST /holds` SHALL validate inputs in this exact order, returning `400 {"error": "invalid_request", "details": {"field": ..., "message": ...}}` on the first failure: (1) exactly one `Idempotency-Key` header (`len(r.Header.Values("Idempotency-Key")) == 1`), not trimmed, matching `^[A-Za-z0-9._:-]{1,128}$` (`field: "Idempotency-Key"`); (2) exactly one `Content-Type` header (`len(r.Header.Values("Content-Type")) == 1`) whose media type (`mime.ParseMediaType`) is `application/json` (`field: "body"`); (3) raw body at most 4,096 bytes (`http.MaxBytesReader`), valid UTF-8 (`utf8.Valid(bodyBytes)`), starting with `'{'` after optional JSON whitespace, decoding as a single JSON object with `DisallowUnknownFields()` (rejecting `null`, arrays, primitives, unknown fields, wrong JSON types such as string/float/exponent/int64-overflow numbers or non-string dates, and trailing JSON tokens) (`field: "body"`); (4) `roomTypeId` present, non-`null`, and `>= 1` (`field: "roomTypeId"`); (5) `checkIn` present, non-`null`, non-empty, and a valid calendar `YYYY-MM-DD` date (`field: "checkIn"`); (6) `checkOut` present, non-`null`, non-empty, and a valid calendar `YYYY-MM-DD` date (`field: "checkOut"`); (7) stay range against `today := Deps.Now().UTC()` using shared `hotel.ParseStay` rules: `checkIn < today` (`field: "checkIn"`), `checkOut <= checkIn` (`field: "checkOut"`), `nights > 30` (`field: "checkOut"`); (8) `guests` present, non-`null`, and in `1..10` (`field: "guests"`). |
 | R3 | WHEN an authenticated user sends a valid `POST /holds` with a fresh `(user_id, Idempotency-Key)` for an existing `room_type` with `capacity >= guests` and an `inventory` row with `total - held - booked >= 1` for every night `checkIn <= night < checkOut`, THE API SHALL execute one `READ COMMITTED` transaction that locks all matching `inventory` rows via `ORDER BY room_type_id ASC, night ASC FOR UPDATE`, increments `inventory.held` by `1` on every night of the stay, computes `total_price = SUM(inventory.price)` in Postgres over those locked nights, inserts a `holds` row with `status = 'active'`, `created_at = Deps.Now().UTC().Truncate(time.Second)`, and `expires_at = created_at + 10 minutes`, and returns `201 Created` with `Cache-Control: no-store` and `{"data": Hold}` (`id`, `hotelId`, `roomTypeId`, `checkIn`, `checkOut`, `nights`, `guests`, `totalPrice`, `status`, `createdAt`, `expiresAt` with RFC 3339 UTC `Z` timestamps and `YYYY-MM-DD` dates). |
 | R4 | Inside the hold transaction, after checking idempotency (R5): (a) WHEN `roomTypeId` does not exist in `room_types`, THE API SHALL roll back without changing `inventory` or `holds` and return `404 {"error": "not_found"}`; (b) WHEN `guests > room_types.capacity`, THE API SHALL roll back and return `400 {"error": "invalid_request", "details": {"field": "guests", "message": "exceeds room type capacity"}}`; (c) WHEN any night in `[checkIn, checkOut)` has no `inventory` row OR has `total - held - booked < 1`, THE API SHALL roll back without modifying `inventory` or recording the idempotency key and return `409 {"error": "no_availability"}`. Unexpected Postgres errors SHALL return `500 {"error": "internal_error"}` with `Cache-Control: no-store`. |
-| R5 | Idempotency keys SHALL be case-sensitive and scoped per `(user_id, idempotency_key)`. Inside the hold transaction, BEFORE querying `holds` or locking `inventory`, THE API SHALL acquire `pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2, 0))` for `(user_id, idempotency_key)`. WHEN a `holds` row already exists for `(user_id, idempotency_key)` with identical `(room_type_id, check_in, check_out, guests)`, THE API SHALL NOT modify `inventory` and SHALL return `200 OK` with `{"data": Hold}` (reporting `status: "expired"` when `status == 'active'` and `expires_at <= Deps.Now().UTC()`), even if `0` rooms remain or the hold has already expired. WHEN a `holds` row already exists for `(user_id, idempotency_key)` with any different `(room_type_id, check_in, check_out, guests)`, THE API SHALL NOT modify `inventory` and SHALL return `409 {"error": "idempotency_conflict", "details": {"field": "Idempotency-Key", "message": "this idempotency key was already used with different request parameters"}}`. Failed requests (`400`, `401`, `404`, `409 no_availability`, `500`) SHALL NOT record an idempotency key. Two different users sending the same `Idempotency-Key` SHALL NOT collide. |
+| R5 | Idempotency keys SHALL be case-sensitive and scoped per `(user_id, idempotency_key)`. Inside the hold transaction, BEFORE querying `holds` or locking `inventory`, THE API SHALL acquire `pg_advisory_xact_lock(hashtextextended($1, 0))` on the formatted key `fmt.Sprintf("%d:%s", userID, idempotencyKey)`. WHEN a `holds` row already exists for `(user_id, idempotency_key)` with identical `(room_type_id, check_in, check_out, guests)`, THE API SHALL NOT modify `inventory` and SHALL return `200 OK` with `{"data": Hold}` (reporting `status: "expired"` when `status == 'active'` and `expires_at <= Deps.Now().UTC()`), even if `0` rooms remain or the hold has already expired. WHEN a `holds` row already exists for `(user_id, idempotency_key)` with any different `(room_type_id, check_in, check_out, guests)`, THE API SHALL NOT modify `inventory` and SHALL return `409 {"error": "idempotency_conflict", "details": {"field": "Idempotency-Key", "message": "this idempotency key was already used with different request parameters"}}`. Failed requests (`400`, `401`, `404`, `409 no_availability`, `500`) SHALL NOT record an idempotency key. Two different users sending the same `Idempotency-Key` SHALL NOT collide. |
 | R6 | (a) WHEN 100 concurrent authenticated `POST /holds` requests with distinct `Idempotency-Key`s are released simultaneously via a barrier against real Postgres for the same `room_type_id` and 3-night stay whose bottleneck night has `total - booked = 1` (while other nights have more free rooms), **exactly 1** SHALL return `201 Created`, **exactly 99** SHALL return `409 {"error": "no_availability"}`, **zero** SHALL return `500` or fail with Postgres deadlock (`40P01`), `holds` SHALL contain 1 active row for that room type, and every night of the stay SHALL have `inventory.held == 1` and `held + booked <= total`. (b) WHEN 100 concurrent authenticated `POST /holds` requests target a 3-night stay whose bottleneck night has `total - booked = 3`, **exactly 3** SHALL return `201 Created`, **exactly 97** SHALL return `409 {"error": "no_availability"}`, **zero** SHALL return `500`, `holds` SHALL contain 3 active rows, and every night of the stay SHALL have `inventory.held == 3`. |
 | R7 | WHEN 40 concurrent authenticated `POST /holds` requests (distinct `Idempotency-Key`s) target the same `room_type_id` (`total = 100, booked = 0`) across mixed overlapping stays (`[D, D+3)`, `[D+1, D+4)`, `[D+2, D+5)`, `[D, D+5)`), all 40 SHALL return `201 Created` with **zero** deadlocks (`40P01`) and **zero** `500` errors, and each night's `inventory.held` SHALL equal the exact number of holds covering that night. |
 | R8 | WHEN 50 concurrent authenticated `POST /holds` requests from the same user with the **same `Idempotency-Key`** and identical payload target a room type with **only 1 free room** (`total = 1, booked = 0`), **exactly 1** SHALL return `201 Created`, **exactly 49** SHALL return `200 OK`, **zero** SHALL return `409` or `500`, all 50 responses SHALL return the identical `id`, `totalPrice`, `createdAt`, and `expiresAt`, `holds` SHALL contain 1 row, and every night of the stay SHALL have `inventory.held == 1`. |
 | R9 | `GET /holds/{id}` SHALL sit behind `RequireAuth` (`Cache-Control: no-store`), validate `{id}` with `hotel.ParseID` (`^[1-9][0-9]{0,18}$` fitting `int64`, `1..9223372036854775807`, rejecting `0`, negative, leading zero, `+1`, non-digits, and overflow with `400 {"error": "invalid_request", "details": {"field": "id", "message": "must be a positive whole number, like 42"}}` before querying Postgres), and return `200 OK` with `{"data": Hold}` ONLY when `holds.user_id == Principal.UserID` (reporting `status: "expired"` immediately when `status == 'active'` and `expires_at <= Deps.Now().UTC()`, without mutating Postgres). WHEN `{id}` does not exist OR belongs to another user (including when the caller has `role = 'admin'`), THE API SHALL return `404 {"error": "not_found"}`. Unexpected Postgres errors SHALL return `500 {"error": "internal_error"}`. |
-| R10 | `internal/hold` SHALL provide `ExpireHolds(ctx, now, batchSize)` that atomically transitions up to `batchSize` (default `100`) active holds with `expires_at <= now` (boundary `expires_at == now` IS expired) to `status = 'expired'` using `ORDER BY expires_at ASC, id ASC LIMIT $2 FOR UPDATE SKIP LOCKED` and decrements `inventory.held` across all covered nights in deterministic `(room_type_id ASC, night ASC)` lock order. `cmd/api` SHALL run a background expiry loop (once immediately at startup, then every 15 seconds, draining batches until a batch expires fewer than `batchSize` holds or context cancels), sharing `cleanupCtx` and `wg` so it stops cleanly before `pool.Close()` even when `server.Serve` returns early. Under 5 concurrent `ExpireHolds` workers (`batchSize = 10`) sweeping 25 expired holds across multiple room types, the summed expired count SHALL be **exactly 25** with zero errors/deadlocks and `inventory.held == 0` on every night; under concurrent `ExpireHolds` and `POST /holds` on the same room types, zero deadlocks (`40P01`) and zero `500`s SHALL occur and `inventory.held` SHALL equal the exact count of remaining `'active'` holds on every night. |
-| R11 | Creating a hold SHALL immediately decrement `roomsLeft` by `1` on `GET /hotels/{id}` (flipping `available` to `false` and `totalPrice` to `null` when `roomsLeft` reaches `0`), exclude the hotel from `GET /hotels` when no room type remains available, and produce `hold.totalPrice == availability.totalPrice` from `GET /hotels/{id}` before the hold. Expiring that hold via `ExpireHolds` SHALL restore `roomsLeft` on `GET /hotels/{id}`, make the hotel appear in `GET /hotels` again, and allow a new `POST /holds` with a fresh `Idempotency-Key` to succeed. Running `seed -reset` (`TRUNCATE hotels RESTART IDENTITY CASCADE`) SHALL clear `holds` along with `hotels`, `room_types`, and `inventory` while preserving `users` and `sessions` untouched (spec 008 R13). |
+| R10 | `internal/hold` SHALL provide `ExpireHolds(ctx, now, batchSize)` (normalizing `batchSize <= 0` to `ExpiryBatchSize = 100`) that atomically transitions up to `batchSize` active holds with `expires_at <= now` (boundary `expires_at == now` IS expired) to `status = 'expired'` using `ORDER BY expires_at ASC, id ASC LIMIT $2 FOR UPDATE SKIP LOCKED` and decrements `inventory.held` across all covered nights in deterministic `(room_type_id ASC, night ASC)` lock order. `cmd/api` SHALL run a background expiry loop (`RunExpiry`, normalizing `batchSize <= 0` to `100` and `interval <= 0` to `15s`, running once immediately at startup, then every 15 seconds, draining batches until a batch expires fewer than `batchSize` holds or context cancels), sharing `cleanupCtx` and `wg` so it stops cleanly before `pool.Close()` even when `server.Serve` returns early. Under 5 concurrent `ExpireHolds` workers (`batchSize = 10`) sweeping 25 expired holds across multiple room types, the summed expired count SHALL be **exactly 25** with zero errors/deadlocks and `inventory.held == 0` on every night; under concurrent `ExpireHolds` and `POST /holds` on the same room types, zero deadlocks (`40P01`) and zero `500`s SHALL occur and `inventory.held` SHALL equal the exact count of remaining `'active'` holds on every night. |
+| R11 | Creating a hold SHALL immediately decrement `roomsLeft` by `1` on `GET /hotels/{id}` (flipping `available` to `false` and `totalPrice` to `null` when `roomsLeft` reaches `0`), exclude the hotel from `GET /hotels` when no room type fitting `guests` remains available, and produce `hold.totalPrice == availability.totalPrice` from `GET /hotels/{id}` before the hold. Expiring that hold via `ExpireHolds` SHALL restore `roomsLeft` on `GET /hotels/{id}`, make the hotel appear in `GET /hotels` again, and allow a new `POST /holds` with a fresh `Idempotency-Key` to succeed. Running `seed -reset` (`TRUNCATE hotels RESTART IDENTITY CASCADE`) SHALL clear `holds` along with `hotels`, `room_types`, and `inventory` while preserving `users` and `sessions` untouched (spec 008 R13). |
 | R12 | Neither `Cookie`, `Set-Cookie`, `roomlock_session`, nor raw database error strings SHALL appear in HTTP response bodies, and neither `Cookie`, `Set-Cookie`, nor `roomlock_session` SHALL appear in structured `slog` logs across `POST /holds`, `GET /holds/{id}`, and the background expiry loop. |
-| R13 | `api/openapi.yaml` SHALL bump `info.version` to `0.7.0`, document `POST /holds` (required `Idempotency-Key` header, `CreateHoldRequest`, `Hold`, `HoldResponse`, responses `200`, `201`, `400`, `401`, `404`, `409`, `500`) and `GET /holds/{id}` (`200`, `400`, `401`, `404`, `500`), both with `security: [{ sessionCookie: [] }]`, and extend `Error.error` with `no_availability` and `idempotency_conflict`. Redocly lint (`make lint-api`) SHALL pass with zero errors. `contract_test.go` SHALL cover every documented status of `POST /holds` (including both `no_availability` and `idempotency_conflict` for `409`) and `GET /holds/{id}`. `web/src/lib/api/schema.ts` SHALL be regenerated in the same PR so `main`'s web job stays green. |
-| R14 | Against a local API and Postgres 17 holding the default seed (500 hotels, ~136,000 `inventory` rows) plus 1,000 rows in `users`, 1,000 active `sessions`, and 1,000 historical `expired` rows in `holds`: (a) `POST /holds` (3-night stay `[today+7, today+10)`, `guests: 2`, on a room type with sufficient free inventory, distinct `Idempotency-Key` per request, valid `roomlock_session` cookie; 5 uncounted warm-up requests, then 50 sequential requests) SHALL complete with **p95 < 25 ms**; (b) `GET /holds/{id}` (valid owner `roomlock_session` cookie; 5 uncounted warm-up requests, then 100 sequential requests) SHALL complete with **p95 < 15 ms**. |
+| R13 | `api/openapi.yaml` SHALL bump `info.version` to `0.7.0`, document `POST /holds` (required `Idempotency-Key` header, `CreateHoldRequest`, `Hold`, `HoldResponse`, responses `200`, `201`, `400`, `401`, `404`, `409`, `500`) and `GET /holds/{id}` (`200`, `400`, `401`, `404`, `500`), both with `security: [{ sessionCookie: [] }]`, and extend `Error.error` with `no_availability` and `idempotency_conflict`. Redocly lint (`make lint-api`) SHALL pass with zero errors. `contract_test.go` SHALL cover every documented status of `POST /holds` (including both `no_availability` and `idempotency_conflict` for `409`) and `GET /holds/{id}`, assert `info.version == "0.7.0"` in `TestContract_R13_HoldEndpoints`, and relax `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` version check so past-spec tests remain valid on version bumps. `web/src/lib/api/schema.ts` SHALL be regenerated in the same PR so `main`'s web job stays green. |
+| R14 | Against a local API and Postgres 17 holding the default seed (500 hotels, ~136,000 `inventory` rows) plus 1,000 rows in `users`, 1,000 active `sessions`, and 1,000 historical `expired` rows in `holds`, with `room_type_id = 1`'s `inventory` rows for `[today+7, today+10)` set to `total = 100, held = 0, booked = 0` (because `cmd/seed` caps `inventory.total` at 20): (a) `POST /holds` (`roomTypeId: 1`, 3-night stay `[today+7, today+10)`, `guests: 2`, distinct `Idempotency-Key` per request, valid `roomlock_session` cookie; 5 uncounted warm-up requests, then 50 sequential requests) SHALL complete with **p95 < 25 ms**; (b) `GET /holds/{id}` (fetching the last hold created in part (a) with its owner's `roomlock_session` cookie; 5 uncounted warm-up requests, then 100 sequential requests) SHALL complete with **p95 < 15 ms**. |
 
 ### Edge cases and failure modes
 
@@ -172,12 +172,12 @@ Foreign-key semantics:
      - `EffectiveStatus(status Status, expiresAt, now time.Time) Status`: returns `StatusExpired` when `status == StatusActive && !expiresAt.After(now)`, otherwise `status`.
    - `validate.go`:
      - `ValidateIdempotencyKey(raw string) error`: rejects empty, `> 128` bytes, or any byte outside `[A-Za-z0-9._:-]` (no trimming).
-     - `ValidateCreateInput(roomTypeID *int64, checkIn, checkOut *string, guests *int, today time.Time)` returning a structured `*ValidationError{Field, Message}` in the exact R2 order (4) `roomTypeId`, (5) `checkIn`, (6) `checkOut`, (7) stay range via `hotel.ParseStay(*checkIn, *checkOut, today.UTC())`, (8) `guests`.
+     - `ValidateCreateInput(roomTypeID *int64, checkIn, checkOut *string, guests *int, today time.Time)` returning a structured `*ValidationError{Field, Message}` in the exact R2 order: (4) `roomTypeId` (`roomTypeID == nil || *roomTypeID < 1`), then maps `nil` `checkIn`/`checkOut` pointers to `""` (`ci`, `co`) and calls `hotel.ParseStay(ci, co, today.UTC())` so (5) `checkIn` format is validated before (6) `checkOut` format even when `checkIn` is malformed and `checkOut` is missing/`null`, followed by (7) stay range (`checkIn < today`, `checkOut <= checkIn`, `nights > 30`), and finally (8) `guests` (`guests == nil || *guests < 1 || *guests > MaxGuests`).
    - `repository.go`: `Repository` backed by `*pgxpool.Pool` (every `TIMESTAMPTZ` scan normalizes `.UTC()`):
      - **`CreateHold(ctx context.Context, in CreateInput, now time.Time) (CreateResult, error)`** runs inside one `pgx.BeginFunc` (`READ COMMITTED`) transaction:
-       1. Serialize same-user same-key callers before reading `holds` or locking `inventory`:
+       1. Serialize same-user same-key callers before reading `holds` or locking `inventory`, passing a single pre-formatted Go string `fmt.Sprintf("%d:%s", in.UserID, in.IdempotencyKey)` as `$1` (so Postgres infers `$1` as `text` cleanly under `pgx/v5`):
           ```sql
-          SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2, 0))
+          SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
           ```
        2. Check for an existing hold with `(user_id, idempotency_key)`:
           ```sql
@@ -241,7 +241,7 @@ Foreign-key semantics:
        ```
        Maps `pgx.ErrNoRows` to `ErrNotFound`; normalizes timestamps with `.UTC()`; computes `h.Status = EffectiveStatus(h.Status, h.ExpiresAt, now.UTC())`.
      - **`ExpireHolds(ctx context.Context, now time.Time, batchSize int) (int, error)`**:
-       Runs one atomic statement in a transaction (`pgx.BeginFunc`):
+       Normalizes `batchSize <= 0` to `ExpiryBatchSize` (`100`) before querying, then runs one atomic statement in a transaction (`pgx.BeginFunc`):
        ```sql
        WITH expired AS (
            SELECT id
@@ -288,7 +288,7 @@ Foreign-key semantics:
        Returns `expired_holds`.
    - `expiry.go`:
      - `RunExpiry(ctx context.Context, expirer Expirer, interval time.Duration, batchSize int, now func() time.Time, logger *slog.Logger)`:
-       Runs one drain cycle immediately at startup (matching spec 008's session cleanup lesson so frequent redeploys never postpone expiry), then on every `interval` tick until `ctx.Done()`. Each drain cycle loops `ExpireHolds(ctx, now().UTC(), batchSize)` until `expired < batchSize`, an error occurs (logged and retried on the next tick), or `ctx` cancels.
+       Normalizes `interval <= 0` to `ExpiryInterval` (`15s`) and `batchSize <= 0` to `ExpiryBatchSize` (`100`) so `time.NewTicker` never panics and the drain loop can never spin on `0 < 0`. Runs one drain cycle immediately at startup (matching spec 008's session cleanup lesson so frequent redeploys never postpone expiry), then on every `interval` tick until `ctx.Done()`. Each drain cycle loops `ExpireHolds(ctx, now().UTC(), batchSize)` until `expired < batchSize`, an error occurs (logged only when `ctx.Err() == nil`, matching `auth.RunSessionCleanup`, and retried on the next tick), or `ctx` cancels.
 
 ```mermaid
 sequenceDiagram
@@ -299,14 +299,15 @@ sequenceDiagram
     C->>API: POST /holds (roomTypeId, checkIn, checkOut, guests)
     API->>API: RequireAuth + R2 validation (steps 1..8)
     API->>PG: BEGIN
-    API->>PG: pg_advisory_xact_lock(user_id || ':' || key)
+    API->>PG: pg_advisory_xact_lock(hashtextextended(user_id:key, 0))
     API->>PG: SELECT hold WHERE (user_id, key)
     alt Existing hold found
         PG-->>API: existing hold
-        API->>PG: COMMIT
         alt Same parameters
+            API->>PG: COMMIT
             API-->>C: 200 OK (existing Hold)
         else Different parameters
+            API->>PG: ROLLBACK
             API-->>C: 409 idempotency_conflict
         end
     else Fresh key
@@ -341,8 +342,9 @@ sequenceDiagram
   - Reads `Principal` from context (guaranteed by `RequireAuth`).
   - Step (1): validates `r.Header.Values("Idempotency-Key")` (must have length 1 and pass `hold.ValidateIdempotencyKey`).
   - Steps (2)–(3): decodes JSON object into `struct { RoomTypeID *int64; CheckIn *string; CheckOut *string; Guests *int }` via `decodeJSONObject`.
-  - Steps (4)–(8): calls `hold.ValidateCreateInput(..., d.Now().UTC())`.
-  - Calls `d.Holds.CreateHold(ctx, input, d.Now().UTC())`:
+  - Captures `now := d.Now().UTC()` once per request so stay validation and `CreateHold` observe the same instant.
+  - Steps (4)–(8): calls `hold.ValidateCreateInput(..., now)`.
+  - Calls `d.Holds.CreateHold(ctx, input, now)`:
     - `ErrIdempotencyConflict` → `409 {"error": "idempotency_conflict", "details": {"field": "Idempotency-Key", "message": "this idempotency key was already used with different request parameters"}}`.
     - `ErrNotFound` → `404 {"error": "not_found"}`.
     - `ErrCapacityExceeded` → `400 {"error": "invalid_request", "details": {"field": "guests", "message": "exceeds room type capacity"}}`.
@@ -459,7 +461,68 @@ UPDATE 3
 (1 row)
 ```
 
-`hold.total_price` (`6732.00`) matches `GET /hotels/1`'s `total_price_text` (`6732.00`) exactly. Immediately after commit, `GET /hotels/1` reports `available = f, rooms_left = 0, total_price_text = NULL`, and the `GET /hotels` search query drops hotel 1 (`Harbour Bangkok Residence`) from `1` bookable room type to `0 rows`.
+`hold.total_price` (`6732.00`) matches `GET /hotels/1`'s `total_price_text` (`6732.00`) exactly. Immediately after commit, both `GET /hotels/1` and `GET /hotels` reflect the held room:
+
+```sql
+-- 2b. GET /hotels/1 availability after hold (rooms_left decremented 1 -> 0)
+WITH stay_dates AS (
+    SELECT (now() AT TIME ZONE 'UTC')::date + 7 AS ci,
+           (now() AT TIME ZONE 'UTC')::date + 10 AS co
+),
+rooms AS (
+    SELECT rt.id, rt.name,
+           COUNT(i.night) FILTER (WHERE i.total - i.held - i.booked > 0) = 3 AS available,
+           MIN(i.total - i.held - i.booked) AS min_free,
+           SUM(i.price) AS stay_total
+    FROM room_types rt
+    CROSS JOIN stay_dates d
+    LEFT JOIN inventory i ON i.room_type_id = rt.id
+                         AND i.night >= d.ci AND i.night < d.co
+    WHERE rt.id = 1
+    GROUP BY rt.id
+)
+SELECT id, name, available,
+       CASE WHEN available THEN COALESCE(min_free, 0) ELSE 0 END AS rooms_left,
+       CASE WHEN available THEN stay_total::text END AS total_price_text
+FROM rooms;
+```
+
+```
+ id |      name       | available | rooms_left | total_price_text
+----+-----------------+-----------+------------+------------------
+  1 | Standard Double | f         |          0 |
+(1 row)
+```
+
+```sql
+-- 2c. GET /hotels search query for hotel 1 before vs after holding room_type_id = 1
+SELECT h.id, h.name, COUNT(*) AS bookable_room_types
+FROM hotels h
+JOIN room_types rt ON rt.hotel_id = h.id AND rt.capacity >= 2
+JOIN (
+    SELECT i.room_type_id, COUNT(*) AS free_nights
+    FROM inventory i
+    WHERE i.night >= (now() AT TIME ZONE 'UTC')::date + 7
+      AND i.night <  (now() AT TIME ZONE 'UTC')::date + 10
+      AND i.total - i.held - i.booked > 0
+    GROUP BY i.room_type_id
+) s ON s.room_type_id = rt.id AND s.free_nights = 3
+WHERE h.id = 1
+GROUP BY h.id;
+```
+
+```
+-- Before hold:
+ id |           name            | bookable_room_types
+----+---------------------------+---------------------
+  1 | Harbour Bangkok Residence |                   1
+(1 row)
+
+-- After hold:
+ id | name | bookable_room_types
+----+------+---------------------
+(0 rows)
+```
 
 ```sql
 -- 3. ExpireHolds plan with 1,000 historical expired holds + 1 active expired hold (verifies partial index + LockRows order)
@@ -520,7 +583,11 @@ SELECT (SELECT COUNT(*)::int FROM marked) AS expired_holds,
            ->  Sort (actual time=0.034..0.034 rows=3 loops=1)
                  Sort Key: i.room_type_id, i.night
    CTE released
-     ->  Update on inventory i_1 (actual time=0.056..0.062 rows=3 loops=3)
+     ->  Update on inventory i_1 (actual time=0.056..0.062 rows=3 loops=1)
+           ->  Nested Loop (actual time=0.042..0.046 rows=3 loops=1)
+                 ->  CTE Scan on locked_inv l (actual time=0.038..0.040 rows=3 loops=1)
+                 ->  Index Scan using inventory_pkey on inventory i_1 (actual time=0.002..0.002 rows=1 loops=3)
+                       Index Cond: ((room_type_id = l.room_type_id) AND (night = l.night))
  Execution Time: 0.211 ms
 ```
 
@@ -643,7 +710,7 @@ components:
 ### 6.8 Rollout
 
 - **PR 1** adds migration `000004_room_holds`, exports `hotel.ParseStay`, and adds `internal/hold` with full repository, concurrency, deadlock, idempotency, expiry, and `seed -reset` tests without modifying `api/openapi.yaml` or HTTP routes. Staging stays green and deployable.
-- **PR 2** updates `api/openapi.yaml` to `0.7.0` and regenerates `web/src/lib/api/schema.ts` in the same PR (keeping `main`'s web schema-freshness check green), adds `contract_test.go` cases for every documented status, wires `POST /holds`, `GET /holds/{id}`, and the `cmd/api` expiry goroutine, adds HTTP-level validation/concurrency/IDOR/consistency/no-secret tests, and records R14 latency measurements in the PR summary.
+- **PR 2** updates `api/openapi.yaml` to `0.7.0` and regenerates `web/src/lib/api/schema.ts` in the same PR (keeping `main`'s web schema-freshness check green), adds `contract_test.go` cases for every documented status (updating `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` assertion and checking `"0.7.0"` in `TestContract_R13_HoldEndpoints`), wires `POST /holds`, `GET /holds/{id}`, and the `cmd/api` expiry goroutine, adds HTTP-level validation/concurrency/IDOR/consistency/no-secret tests, and records R14 latency measurements in the PR summary.
 
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P1, P3):
 
@@ -678,13 +745,13 @@ components:
 | R10 | Integration (concurrency) | `TestExpireHolds_R10_MultiWorkerAndConcurrentCreateHold` (expiry boundary `expires_at == now` expired while `expires_at > now` untouched; 5 concurrent workers × `batchSize = 10` on 25 expired holds → summed 25, `held == 0`; concurrent `ExpireHolds` + `POST /holds` → zero deadlocks and exact `held` match; `RunExpiry` runs at start and stops cleanly on context cancel) |
 | R11 | Integration | `TestHolds_R11_SearchDetailConsistencyAndSeedReset` (`POST /holds` decrements `GET /hotels/{id}` `roomsLeft` and drops sold-out hotel from `GET /hotels`, `hold.totalPrice == detail.totalPrice`, `ExpireHolds` restores both and allows re-hold), `TestSeed_R11_ResetClearsHoldsAndPreservesUsers` |
 | R12 | Unit + integration | `TestHoldLogs_R12_NoSecretsLoggedOrReturned` (captures `slog` JSON output and HTTP bodies across `POST /holds`, `GET /holds/{id}`, auth failures, DB errors, and expiry loop; asserts `Cookie`, `Set-Cookie`, `roomlock_session`, and raw DB errors never leak) |
-| R13 | CI step + unit | Redocly lint (`make lint-api`); web `schema.ts` freshness check in CI; `TestContract_ResponsesMatchOpenAPI` extended with `TestContract_R13_HoldEndpoints` covering every documented status of `POST /holds` (including both `409` codes) and `GET /holds/{id}` |
-| R14 | Measured | Local API + Postgres with default seed + 1,000 users, 1,000 active sessions, 1,000 historical expired holds: `POST /holds` (5 warm-up, 50 sequential, target p95 < 25 ms) and `GET /holds/{id}` (5 warm-up, 100 sequential, target p95 < 15 ms); recorded in PR 2 summary and section 11 at Done |
+| R13 | CI step + unit | Redocly lint (`make lint-api`); web `schema.ts` freshness check in CI; `TestContract_ResponsesMatchOpenAPI` extended with `TestContract_R13_HoldEndpoints` (covering every documented status of `POST /holds` including both `409` codes, `GET /holds/{id}`, and asserting `info.version == "0.7.0"`, while relaxing `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` check) |
+| R14 | Measured | Local API + Postgres with default seed (with `room_type_id = 1` for `[today+7, today+10)` set to `total = 100, held = 0, booked = 0`) + 1,000 users, 1,000 active sessions, 1,000 historical expired holds: `POST /holds` (5 warm-up, 50 sequential, target p95 < 25 ms) and `GET /holds/{id}` on the last created hold (5 warm-up, 100 sequential, target p95 < 15 ms); recorded in PR 2 summary and section 11 at Done |
 
 ## 9. Tasks
 
 - [ ] PR 1: Migration `000004_room_holds` (up/down), export `hotel.ParseStay`, `internal/hold` package (validators, transactional `CreateHold` with advisory lock + ordered `SELECT ... FOR UPDATE`, owner-scoped `GetHold`, multi-pod-safe `ExpireHolds`, `RunExpiry` loop), repository/concurrency/expiry tests, and `seed -reset` hold-clearing test (R1, R3, R4, R5, R6, R7, R8, R9, R10, R11).
-- [ ] PR 2: OpenAPI `0.7.0` first + regenerated `web/src/lib/api/schema.ts`, `contract_test.go` hold cases, `httpapi` handlers (`POST /holds`, `GET /holds/{id}` behind `noStore` + `RequireAuth`) reusing strict `decodeJSONObject`, `cmd/api` expiry loop wiring, HTTP validation/concurrency/IDOR/consistency/no-secret tests, and R14 latency measurements in the PR summary (R2, R3–R14).
+- [ ] PR 2: OpenAPI `0.7.0` first + regenerated `web/src/lib/api/schema.ts`, `contract_test.go` hold cases (and relaxing `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` check), `httpapi` handlers (`POST /holds`, `GET /holds/{id}` behind `noStore` + `RequireAuth`) reusing strict `decodeJSONObject`, `cmd/api` expiry loop wiring, HTTP validation/concurrency/IDOR/consistency/no-secret tests, and R14 latency measurements in the PR summary (R2, R3–R14).
 
 ## 10. Risks and open questions
 
@@ -714,3 +781,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 ## Changelog
 
 - 2026-12-11: Draft created (`In review`). Prototyped migration `000004`, hold creation + `GET /hotels/1` + `GET /hotels` consistency, `ExpireHolds` `EXPLAIN (ANALYZE)` with partial index and ordered `LockRows`, `ON DELETE RESTRICT`, `TRUNCATE hotels CASCADE`, and the down migration against PostgreSQL 16.4 with the default seed before opening for review.
+- 2026-12-11: Independent full review on PR #78 (0 blockers, 4 should-fix, 3 nits), all fixed. Switched R5/6.3 advisory lock SQL to `hashtextextended($1, 0)` with a single pre-formatted `"%d:%s"` string so `pgx/v5` encodes cleanly; clarified `ValidateCreateInput` maps `nil` date pointers to `""` before `hotel.ParseStay` to preserve R2 step (5) before (6); pinned R14's fixture adjustment (`room_type_id = 1` set to `total = 100, held = 0, booked = 0` for `[today+7, today+10)`) and target hold for part (b); normalized `batchSize <= 0` and `interval <= 0` in `ExpireHolds`/`RunExpiry` and suppressed shutdown error logs when `ctx.Err() != nil`; noted relaxing `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` assertion in PR 2; pasted verbatim post-hold `GET /hotels/1`, `GET /hotels`, and `CTE released` `EXPLAIN (ANALYZE)` outputs in section 6.6 and qualified R11 with "fitting `guests`"; fixed Mermaid `ROLLBACK` on `409 idempotency_conflict` and captured `now := d.Now().UTC()` once per `POST /holds` request.
