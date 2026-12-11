@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 001, 002, 006, 007 |
-| Implementation PRs | [#73](https://github.com/artaro/roomlock/pull/73) |
+| Implementation PRs | [#73](https://github.com/artaro/roomlock/pull/73), [#74](https://github.com/artaro/roomlock/pull/74) |
 
 ## 1. Summary
 
@@ -494,7 +494,7 @@ Note on Redocly lint: `POST /auth/logout` intentionally defines no `4xx` respons
 ## 9. Tasks
 
 - [x] PR 1 ([#73](https://github.com/artaro/roomlock/pull/73)): Migration `000003_auth_sessions` (up/down), `internal/auth` package (Argon2id + 4-slot semaphore, email/password validators, token generation/hashing, Postgres repository, expired-session cleanup), `COOKIE_SECURE` config, `deploy/base/api.yaml` (`256Mi` memory limit, `COOKIE_SECURE: "true"`), `docker-compose.yml` (`COOKIE_SECURE: "false"`), and `seed -reset` user-preservation test (R1, R2, R3 semaphore/manifest, R4 validators, R8, R9 config, R13).
-- [ ] PR 2: OpenAPI `0.6.0` first + regenerated `web/src/lib/api/schema.ts`, extended `contract_test.go` (all methods + `204`), HTTP handlers and middleware (`POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `GET /admin/summary`, `RequireAuth`, `RequireRole`), router and `cmd/api` cleanup loop wiring, concurrency test, and no-secret-leak test (R3 concurrency, R4–R11, R14, R15).
+- [x] PR 2 ([#74](https://github.com/artaro/roomlock/pull/74)): OpenAPI `0.6.0` first + regenerated `web/src/lib/api/schema.ts`, extended `contract_test.go` (all methods + `204`), HTTP handlers and middleware (`POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `GET /admin/summary`, `RequireAuth`, `RequireRole`), router and `cmd/api` cleanup loop wiring, concurrency test, and no-secret-leak test (R3 concurrency, R4–R11, R14, R15).
 - [ ] PR 3: Operator CLI `api/cmd/promote`, `/promote` copied into `api/Dockerfile`, staging runbook update (`docs/runbooks/staging.md`), and R16 latency measurements recorded in the PR summary (R12, R16).
 
 ## 10. Risks and open questions
@@ -531,3 +531,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-11: Approved: Art merged the spec PR (#68).
 - 2026-12-11: Implementing: PR 1 (migration `000003`, `internal/auth`, `COOKIE_SECURE`, API memory limit) opened by Claude. `golang.org/x/crypto` is pinned to v0.55.0, the newest release that still builds with Go 1.25 (`api/go.mod`, `golang:1.25-alpine`); v0.56.0 and later require Go 1.26.
 - 2026-12-11: PR 2 (HTTP endpoints, middleware, OpenAPI 0.6.0) opened by Claude. `cmd/api` runs the session cleanup at start and then hourly (R13 says hourly; the extra run at start keeps frequent redeploys from postponing cleanup). Validation unit tests for R4's email and password rules live in `internal/auth` as `TestValidate_R4_*`, next to the HTTP-level `TestAuthValidation_R4_CheckOrderAndBoundaries`.
+- 2026-12-11: PR 3 (`cmd/promote`, runbook, R16 measurements) opened by Claude. R16 met: `GET /auth/me` p95 1.0 to 1.1 ms (target < 15 ms), `POST /auth/login` p50 26 to 30 ms and p95 31 to 41 ms (targets p50 15 to 250 ms, p95 < 300 ms), measured on Postgres 16 in the dev container rather than 17; numbers in the PR 3 summary. The runbook documents signing up through a port-forward until spec 011 adds a sign-up page.
