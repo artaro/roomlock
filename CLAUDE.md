@@ -2,6 +2,8 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full process (specs first, PR flow, review, the review log). This file keeps only the repository invariants that past reviews paid for, so a new session gets them without reading [docs/review-log.md](docs/review-log.md). Each rule names its ID in CONTRIBUTING.md's [prevention rules](CONTRIBUTING.md#prevention-rules); change one only through a PR that Art approves.
 
+These rules apply to every AI author. [AGENTS.md](AGENTS.md) points other agents (Antigravity) here, so keep rules in this file only. Who owns what (Claude: specs, docs, close-out; Antigravity: implementation and independent review) is in CONTRIBUTING.md, [Who does what](CONTRIBUTING.md#who-does-what).
+
 ## Before you start
 
 - No code without an Approved spec in [docs/specs/](docs/specs/README.md), in [BACKLOG.md](docs/specs/BACKLOG.md) order. Tests name their requirement: `TestX_R3_...` in Go, `'NNN R3: ...'` in web tests.
