@@ -15,6 +15,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 005 | [Design system and mockups](005-design-system.md) | shadcn/ui + Tailwind setup, mockups of the key screens | Design tokens, accessible components, designing without a designer | none | Done |
 | 006 | [Search and hotel pages](006-search-and-hotel-pages.md) | Next.js search results and hotel page wired to the API, with typed client generated from OpenAPI | OpenAPI contracts, server vs client components, loading and error states | 003, 004, 005 | Done |
 | 007 | [Staging deployment](007-staging-deployment.md) | One VPS with k3s, container registry, auto-deploy of `main` to a public staging URL with HTTPS | Containers, Kubernetes basics, Ingress and TLS, continuous deployment, secrets | 006 | Done |
+| 020 | [Hotel photos and amenity badges](020-hotel-photos-and-badges.md) | Self-hosted hotel and room photos, "Free cancellation" and "Breakfast included" badges on room rows and search cards | Responsive images (`srcset`, `sizes`), layout shift, lazy loading, argmin in SQL, expand-only migrations | 004, 005, 006 | In review |
 | **M3** | **Booking core** | | | | |
 | 008 | Accounts and auth | Sign up, log in, sessions, guest and admin roles | Password hashing (argon2id), JWT vs sessions, middleware, authorization | 001 | Not started |
 | 009 | Room holds: no double booking | Hold a room for 10 minutes with zero oversells under a concurrency test whose load the spec fixes; idempotent requests; hold expiry | Transactions, row locks (`SELECT … FOR UPDATE`), isolation levels, idempotency keys, background jobs | 004, 008 | Not started |
@@ -34,11 +35,9 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 
 ## Not yet scheduled
 
-Items that came up while writing a spec and need a home in the order above. Each gets a number when Art picks its place.
+Items that came up while writing a spec and need a home in the order above. Each gets a number when Art picks its place. A number is never reused or shifted: an item picked up out of order gets the next free number and its row sits where it is built (020 sits in M2, after 007).
 
-| Item | Delivers | Why it came up | Depends on |
-| --- | --- | --- | --- |
-| Hotel photos and amenity badges | An image field (and photo URLs in the seed) for hotels and room types, plus API fields for badges such as "Free cancellation" and "Breakfast included" | Spec 005's Harbour design has a `HotelPhoto` slot on hotels and room types, and badges that the 003 and 004 responses can't fill. Until this lands, 006 shows a placeholder and no badges | 004 (API shape), 005 (where they render) |
+None right now.
 
 ## How the old GitHub issues map here
 
