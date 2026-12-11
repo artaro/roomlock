@@ -17,6 +17,16 @@ Specs with status Done fail the build on any problem. Specs still being
 implemented only get warnings, because their tests land PR by PR.
 Rows proven by a measurement or a CI step name no test and are skipped.
 
+The spec's paperwork is checked too, and fails the build at any status,
+because these were the most repeated review findings (`docs-trail` and
+`spec-accuracy` in docs/review-log.md, rule P5 in CONTRIBUTING.md):
+  * the spec's Status matches its row in BACKLOG.md, and every spec linked
+    from BACKLOG.md exists;
+  * an Approved, Implementing or Done spec has no [BLOCKING] marker left
+    (the sentence "No [BLOCKING] questions." is allowed);
+  * a Done spec lists its Implementation PRs and has a filled-in
+    "## 11. Outcome" section.
+
 Run from the repository root: python3 scripts/check_spec_tests.py
 (or pass another root, as scripts/test_check_spec_tests.py does).
 """
@@ -69,11 +79,61 @@ def section(text, n):
     return m.group(0) if m else ""
 
 
+def backlog():
+    """Maps spec number to (status, linked file or None) from BACKLOG.md."""
+    path = ROOT / "docs" / "specs" / "BACKLOG.md"
+    rows = {}
+    if not path.is_file():
+        return rows
+    for line in path.read_text().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 3 and re.fullmatch(r"\d{3}", cells[0]):
+            link = re.search(r"\]\(([^)]+\.md)\)", cells[1])
+            rows[cells[0]] = (cells[-1], link.group(1) if link else None)
+    return rows
+
+
+NO_BLOCKING = re.compile(r"^\s*No \**\[BLOCKING\]\** questions\.?\s*$", re.I)
+PLACEHOLDER_PRS = {"", "-", "(filled in later)"}
+
+
+def paperwork(spec, text, status, listed):
+    """Problems with the spec's status, open questions and Done trail."""
+    problems = []
+    number = spec.name[:3]
+    if number not in listed:
+        problems.append("is not listed in BACKLOG.md")
+    elif listed[number][0] != status:
+        problems.append(f"Status is '{status}' but BACKLOG.md says '{listed[number][0]}'")
+    if status in ("Approved", "Implementing", "Done"):
+        for n, line in enumerate(text.splitlines(), 1):
+            if "[BLOCKING]" in line.upper() and not NO_BLOCKING.match(line):
+                problems.append(f"line {n} still has a [BLOCKING] question; answer it before approval")
+    if status == "Done":
+        prs = re.search(r"^\| Implementation PRs \| (.*?) \|\s*$", text, re.M)
+        if not prs or prs.group(1).strip().lower() in PLACEHOLDER_PRS:
+            problems.append("is Done but its Implementation PRs row is missing or empty")
+        outcome = re.search(r"^## 11\. Outcome.*?\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+        body = outcome.group(1).strip() if outcome else ""
+        if not body or body.startswith("What shipped, measured results, what surprised us"):
+            problems.append("is Done but '## 11. Outcome' is missing or still the template text")
+    return problems
+
+
+listed = backlog()
 errors = warnings = 0
+for name, (_status, link) in sorted(listed.items()):
+    if link and not (ROOT / "docs" / "specs" / link).is_file():
+        print(f"error: BACKLOG.md: {name} links to {link}, which does not exist")
+        errors += 1
+
 for spec in SPECS:
     text = spec.read_text()
     status = re.search(r"^\| Status \| (.+?) \|", text, re.M)
     status = status.group(1).strip() if status else "?"
+    for p in paperwork(spec, text, status, listed):
+        print(f"error: {spec.name} ({status}): {p}")
+        errors += 1
     if status in ("Draft", "In review", "Not started"):
         continue
     strict = status == "Done"

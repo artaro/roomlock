@@ -43,7 +43,7 @@ The review effort goes where it pays off most: the spec. A spec is short, cheap 
 | **Code PR for a risky spec** (auth, booking and holds, payment) | The light review plus `/security-review`. Search and other read-only endpoints skip it. |
 | **Docs-only PR** that changes no requirement, or a dependency bump with green CI | No AI review. |
 
-"Every requirement has a test" is checked by CI, not by the AI reviewer: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) fails the build if a Done spec has a requirement with no row in its test plan, or names a test that doesn't exist (`make check-specs` runs it locally).
+"Every requirement has a test" is checked by CI, not by the AI reviewer: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) fails the build if a Done spec has a requirement with no row in its test plan, or names a test that doesn't exist (`make check-specs` runs it locally). The same script checks each spec's paperwork (rule P5): its Status matches [BACKLOG.md](docs/specs/BACKLOG.md), no `[BLOCKING]` question is left once it is Approved, and a Done spec lists its Implementation PRs and has a filled-in Outcome. The API contract is checked the same way: a Go test validates every handler response against `api/openapi.yaml` (rule P6).
 
 The author fixes every real finding in the same PR, and replies on the PR to explain any finding it disagrees with. Findings and their outcomes are listed in the PR summary. The AI review never approves or merges: only Art does.
 
@@ -55,7 +55,7 @@ A finding fixed once is good. The same kind of finding fixed in three PRs is a g
 
 1. **Log.** At the end of every review, the reviewer appends one row per finding to [`docs/review-log.md`](docs/review-log.md): PR, spec, severity (`blocker`, `should-fix`, `nit`), category, a one-line summary, the fix, and the prevention rule that covers it (`-` if none). A review with no findings gets one row with category `none`. The author fills in the fix column when resolving.
 2. **Tag.** The category comes from the fixed list below. When none fits, the reviewer writes `other: <suggested-name>`, for example `other: timezone-handling`, and never forces a finding into a category that doesn't fit: a wrong label hides the pattern.
-3. **Spot.** [`scripts/review_patterns.py`](scripts/review_patterns.py) runs in CI (`make review-patterns` locally) and prints warnings. It **never fails the build**. It warns when:
+3. **Spot.** [`scripts/review_patterns.py`](scripts/review_patterns.py) runs in CI (`make review-patterns` locally). It **fails the build** when a row is malformed, so the data stays clean: wrong column count, a PR not written `#123`, a spec not `NNN` or `-`, an unknown severity, a category not on the list (a bare `other` counts: write `other: <name>`), or a rule not defined below. Patterns only **warn, and never fail the build**. It warns when:
    - a category shows up in 2 or more PRs and some of those findings have no prevention rule;
    - a blocker has no prevention rule;
    - the same `other:` name shows up in 2 or more PRs, so it should be promoted to the list (the next PR proposes it, and Art approves it like a rule);
@@ -98,6 +98,10 @@ Rows in the review log name the rule that now guards against them (`P1`, …), s
 | P2 | `input-validation` | #13, #15, #16, #18 (10 findings) | Spec template item (section 5) | For every input, the spec states the behaviour when it is repeated, empty, malformed, too long or at a boundary, and the order of checks when several fail. |
 | P3 | `null-handling` | #13, #18 | Spec template item (section 6) | For every value that can be NULL or missing, the design says what Go scans it into and what the JSON shows. |
 | P4 | `reproducibility` | #13, #18 | Spec template item (section 5) | Every performance requirement names the exact request, data, request count and warm-up. |
+| P5 | `docs-trail` | #15, #35 | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) | A spec's Status matches BACKLOG.md; an Approved, Implementing or Done spec has no `[BLOCKING]` question; a Done spec lists its Implementation PRs and has a filled-in "11. Outcome". |
+| P6 | `api-contract` | #13, #18, #22, #27 | CI check ([`api/internal/httpapi/contract_test.go`](api/internal/httpapi/contract_test.go)) | Every handler response (status, error shape, nullable fields, no undocumented fields) validates against `api/openapi.yaml`, and every documented status has a case. Guards handler-vs-contract drift only, not the precision of the contract itself. |
+| P7 | `test-robustness` | #25, #42 | CLAUDE.md rule | A workflow step that pipes (`cmd \| tee`) runs with `shell: bash`, so `-o pipefail` makes a failure on the left fail the step. |
+| P8 | `other: timezone-handling` | #27 | CLAUDE.md rule | Only `YYYY-MM-DD` strings cross the server-to-client boundary in Next.js, never `Date` objects; date logic is tested in a timezone west of UTC. |
 
 ## Tracking on GitHub
 
