@@ -7,9 +7,11 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/artaro/roomlock/api/internal/auth"
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/db"
 	"github.com/artaro/roomlock/api/internal/hotel"
@@ -44,6 +46,25 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	hasher, err := auth.NewHasher()
+	if err != nil {
+		return err
+	}
+	accounts := auth.NewRepository(pool)
+
+	// Spec 008 R13: hourly expired-session cleanup. Defers run last-in
+	// first-out: cancel, then wait, then the pool above closes, so the loop
+	// never runs on a closed pool, even when Serve fails before any signal.
+	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancelCleanup()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		auth.RunSessionCleanup(cleanupCtx, accounts, auth.CleanupInterval, time.Now, logger)
+	}()
+
 	ln, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
 		return err
@@ -52,6 +73,9 @@ func run(logger *slog.Logger) error {
 		Logger: logger,
 		DB:     pool,
 		Hotels: hotel.NewRepository(pool),
+
+		Auth:         auth.Service{Repository: accounts, Hasher: hasher},
+		CookieSecure: cfg.CookieSecure,
 	})
 	return server.Serve(ctx, ln, handler, cfg.ShutdownTimeout, logger)
 }
