@@ -254,6 +254,7 @@ func walkResults(t *testing.T, tx pgx.Tx, raw RawQuery, now time.Time) []Result 
 }
 
 // Spec 004 R10: search and detail agree both ways on a mixed fixture.
+// Spec 020 R5: they also agree on the photo and on the from room type's perks.
 func TestDetail_R10_AgreesWithSearch(t *testing.T) {
 	tx := testTx(t)
 	rng := rand.New(rand.NewPCG(4, 10)) // fixed seed: the same fixture every run
@@ -273,6 +274,9 @@ func TestDetail_R10_AgreesWithSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 		hotels[city] = append(hotels[city], id)
+		if rng.IntN(4) > 0 { // spec 020 R5: some hotels have a photo, some don't
+			setHotelPhoto(t, tx, id, key(fmt.Sprintf("hotel-%02d", 1+rng.IntN(24))))
+		}
 		for rt := rng.IntN(4); rt > 0; rt-- { // 0 to 3 room types
 			prices := make([]string, days)
 			free := make([]int, days)
@@ -287,7 +291,10 @@ func TestDetail_R10_AgreesWithSearch(t *testing.T) {
 					free[n] = 1 + rng.IntN(5)
 				}
 			}
-			addRoom(t, tx, id, "R", 1+rng.IntN(4), prices[0], detailStart, prices, free)
+			// Base prices from a short list, so some room types share one and the id breaks the tie.
+			base := []string{"500.00", "800.00", "800.00", "1200.00"}[rng.IntN(4)]
+			rt := addRoom(t, tx, id, "R", 1+rng.IntN(4), base, detailStart, prices, free)
+			setRoomPerks(t, tx, rt, nil, rng.IntN(2) == 0, rng.IntN(2) == 0)
 		}
 	}
 
@@ -307,8 +314,17 @@ func TestDetail_R10_AgreesWithSearch(t *testing.T) {
 				inSearch := map[int64]bool{}
 				for _, res := range results {
 					inSearch[res.ID] = true
+					d := detail(t, tx, res.ID, params)
+					// Spec 020 R5: same photo, and the perks of detail's first room type.
+					if fmt.Sprint(d.Photo) != fmt.Sprint(res.Photo) {
+						t.Fatalf("%s %+v: hotel %d photo %v in search, %v in detail", city, st, res.ID, res.Photo, d.Photo)
+					}
+					if first := d.RoomTypes[0]; first.FreeCancellation != res.FreeCancellation || first.BreakfastIncluded != res.BreakfastIncluded {
+						t.Fatalf("%s %+v: hotel %d perks %v/%v in search, first room type %d has %v/%v", city, st, res.ID,
+							res.FreeCancellation, res.BreakfastIncluded, first.ID, first.FreeCancellation, first.BreakfastIncluded)
+					}
 					cheapest := ""
-					for _, rt := range detail(t, tx, res.ID, params).RoomTypes {
+					for _, rt := range d.RoomTypes {
 						if rt.Availability.Available && (cheapest == "" || lessDecimal(*rt.Availability.TotalPrice, cheapest)) {
 							cheapest = *rt.Availability.TotalPrice
 						}

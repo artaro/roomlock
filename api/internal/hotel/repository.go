@@ -49,8 +49,12 @@ WITH stay AS (
     GROUP BY i.room_type_id
 ),
 matched AS (
-    SELECT h.id, h.name, h.city, h.stars, h.rating,
-           MIN(s.total_price) AS from_price
+    SELECT h.id, h.name, h.city, h.stars, h.rating, h.photo_key,
+           MIN(s.total_price) AS from_price,
+           -- The from room type's perks (spec 020 R4): the same tie-break as
+           -- the hotel page's room order (004 R9), so the two pages agree (R5).
+           (array_agg(rt.free_cancellation  ORDER BY s.total_price, rt.base_price, rt.id))[1] AS free_cancellation,
+           (array_agg(rt.breakfast_included ORDER BY s.total_price, rt.base_price, rt.id))[1] AS breakfast_included
     FROM hotels h
     JOIN room_types rt ON rt.hotel_id = h.id AND rt.capacity >= $4
     JOIN stay s        ON s.room_type_id = rt.id AND s.free_nights = $5
@@ -71,6 +75,7 @@ keyed AS (
     FROM matched m
 )
 SELECT id, name, city, stars, rating::float8, from_price::text,
+       photo_key, free_cancellation, breakfast_included,
        sort_key::text AS cursor_key  -- NOT named sort_key: ORDER BY would then sort the text
 FROM keyed
 WHERE $11::numeric IS NULL OR (sort_key, id) > ($11, $12)
@@ -109,7 +114,10 @@ func (r *Repository) Search(ctx context.Context, p SearchParams) ([]Result, erro
 	}
 	results, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Result, error) {
 		var res Result
-		err := row.Scan(&res.ID, &res.Name, &res.City, &res.Stars, &res.Rating, &res.FromPrice, &res.SortKey)
+		var photoKey *string
+		err := row.Scan(&res.ID, &res.Name, &res.City, &res.Stars, &res.Rating, &res.FromPrice,
+			&photoKey, &res.FreeCancellation, &res.BreakfastIncluded, &res.SortKey)
+		res.Photo = photoFor(photoKey)
 		return res, err
 	})
 	if err != nil {

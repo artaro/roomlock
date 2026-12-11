@@ -9,6 +9,9 @@ const hotels: SearchResponse["data"] = [
     stars: 4,
     rating: 8.6,
     fromPrice: "6336.00",
+    photo: null,
+    freeCancellation: false,
+    breakfastIncluded: false,
   },
   {
     id: 2,
@@ -17,6 +20,9 @@ const hotels: SearchResponse["data"] = [
     stars: 3,
     rating: null,
     fromPrice: "2980.50",
+    photo: null,
+    freeCancellation: false,
+    breakfastIncluded: false,
   },
   // 80 characters: wraps to two lines, then truncates (edge case in 005 section 5).
   {
@@ -26,6 +32,9 @@ const hotels: SearchResponse["data"] = [
     stars: 5,
     rating: 9.2,
     fromPrice: "14820.00",
+    photo: null,
+    freeCancellation: false,
+    breakfastIncluded: false,
   },
   {
     id: 4,
@@ -34,6 +43,9 @@ const hotels: SearchResponse["data"] = [
     stars: 2,
     rating: 7.1,
     fromPrice: "1890.00",
+    photo: null,
+    freeCancellation: false,
+    breakfastIncluded: false,
   },
 ];
 

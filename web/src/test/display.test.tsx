@@ -17,6 +17,9 @@ const room = (availability: RoomType["availability"]): RoomType => ({
   name: "Garden Double",
   capacity: 2,
   basePrice: "3168.00",
+  photo: null,
+  freeCancellation: false,
+  breakfastIncluded: false,
   availability,
 });
 

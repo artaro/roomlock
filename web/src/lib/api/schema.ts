@@ -51,6 +51,11 @@ export interface components {
             rating: number | null;
             /** @description Total for the stay, THB */
             fromPrice: string;
+            photo: components["schemas"]["Photo"] | null;
+            /** @description Of the room type that sets fromPrice (spec 020 R4) */
+            freeCancellation: boolean;
+            /** @description Of the room type that sets fromPrice (spec 020 R4) */
+            breakfastIncluded: boolean;
         };
         HotelDetail: {
             /** Format: int64 */
@@ -62,6 +67,7 @@ export interface components {
             description: string;
             lat: number | null;
             lng: number | null;
+            photo: components["schemas"]["Photo"] | null;
             roomTypes: components["schemas"]["RoomType"][];
         };
         RoomType: {
@@ -71,6 +77,9 @@ export interface components {
             capacity: number;
             /** @description Typical nightly price, THB */
             basePrice: string;
+            photo: components["schemas"]["Photo"] | null;
+            freeCancellation: boolean;
+            breakfastIncluded: boolean;
             /** @description null when the request has no dates */
             availability: {
                 available: boolean;
@@ -78,6 +87,11 @@ export interface components {
                 /** @description Total for the stay, THB; null when not available */
                 totalPrice: string | null;
             } | null;
+        };
+        /** @description Paths on the web app's origin. A 16:9 WebP in two widths (spec 020 R2). */
+        Photo: {
+            url: string;
+            smallUrl: string;
         };
         Error: {
             /** @enum {string} */
