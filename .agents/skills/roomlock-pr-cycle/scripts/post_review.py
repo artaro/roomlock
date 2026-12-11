@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Post comment-only PR reviews as roomlock-reviewer[bot] via a GitHub App.
+
+Reads credentials from environment variables (never stored in the repo):
+  - ROOMLOCK_REVIEWER_APP_ID           Numeric GitHub App ID
+  - ROOMLOCK_REVIEWER_PRIVATE_KEY      PEM text or base64-encoded PEM
+  - ROOMLOCK_REVIEWER_INSTALLATION_ID  Optional; auto-discovered if unset
+
+Usage:
+  # Check whether an idempotency marker is already on PR #52:
+  python3 post_review.py --check-marker 52 "<!-- agy-spec-review: abc123 -->"
+
+  # Post a COMMENT review from a markdown file (with optional inline comments JSON):
+  python3 post_review.py --pr 52 --commit-id <sha> --body-file review.md [--comments-json comments.json]
+"""
+
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+REPO_OWNER = "artaro"
+REPO_NAME = "roomlock"
+API_BASE = "https://api.github.com"
+USER_AGENT = "roomlock-reviewer-bot"
+
+
+def normalize_pem(raw: str) -> str:
+    text = raw.strip().replace("\\n", "\n")
+    if "BEGIN" not in text:
+        try:
+            decoded = base64.b64decode("".join(text.split())).decode("utf-8")
+            if "BEGIN" in decoded:
+                text = decoded
+        except Exception as exc:
+            raise ValueError("ROOMLOCK_REVIEWER_PRIVATE_KEY is neither PEM nor base64 PEM") from exc
+    match = re.search(r"-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END \1-----", text, re.S)
+    if not match:
+        raise ValueError("Could not find PEM header/footer in ROOMLOCK_REVIEWER_PRIVATE_KEY")
+    label = match.group(1)
+    body = re.sub(r"\s+", "", match.group(2))
+    wrapped = "\n".join(body[i : i + 64] for i in range(0, len(body), 64))
+    return f"-----BEGIN {label}-----\n{wrapped}\n-----END {label}-----\n"
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def make_jwt(app_id: str, pem: str) -> str:
+    now = int(time.time())
+    header = b64url(json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    payload = b64url(json.dumps({"iat": now - 60, "exp": now + 300, "iss": app_id}, separators=(",", ":")).encode())
+    signing_input = f"{header}.{payload}".encode("ascii")
+
+    fd, key_path = tempfile.mkstemp(prefix="rl-app-", suffix=".pem")
+    try:
+        os.chmod(key_path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(pem)
+        sig = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key_path], input=signing_input)
+    finally:
+        if os.path.exists(key_path):
+            os.unlink(key_path)
+    return f"{header}.{payload}.{b64url(sig)}"
+
+
+def api_request(path: str, token: str, method: str = "GET", body: dict | None = None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": USER_AGENT,
+    }
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(f"{API_BASE}{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"GitHub API {method} {path} failed with HTTP {exc.code}: {detail}") from exc
+
+
+def mint_installation_token() -> str:
+    app_id = os.environ.get("ROOMLOCK_REVIEWER_APP_ID", "").strip()
+    raw_key = os.environ.get("ROOMLOCK_REVIEWER_PRIVATE_KEY", "").strip()
+    if not app_id or not raw_key:
+        raise RuntimeError("Missing ROOMLOCK_REVIEWER_APP_ID or ROOMLOCK_REVIEWER_PRIVATE_KEY")
+
+    jwt = make_jwt(app_id, normalize_pem(raw_key))
+    inst_id = os.environ.get("ROOMLOCK_REVIEWER_INSTALLATION_ID", "").strip()
+    if not inst_id:
+        installs = api_request("/app/installations", jwt)
+        for inst in installs:
+            if inst.get("account", {}).get("login") == REPO_OWNER:
+                inst_id = str(inst["id"])
+                break
+        if not inst_id:
+            raise RuntimeError(f"No GitHub App installation found for account '{REPO_OWNER}'")
+
+    resp = api_request(
+        f"/app/installations/{inst_id}/access_tokens",
+        jwt,
+        method="POST",
+        body={"repositories": [REPO_NAME]},
+    )
+    return resp["token"]
+
+
+def has_marker(token: str, pr_number: int, marker: str) -> bool:
+    for endpoint in (
+        f"/repos/{REPO_OWNER}/{REPO_NAME}/pulls/{pr_number}/reviews?per_page=100",
+        f"/repos/{REPO_OWNER}/{REPO_NAME}/issues/{pr_number}/comments?per_page=100",
+    ):
+        items = api_request(endpoint, token)
+        if any(marker in (item.get("body") or "") for item in items):
+            return True
+    return False
+
+
+def post_review(token: str, pr_number: int, body: str, commit_id: str | None, comments: list[dict] | None) -> str:
+    payload: dict = {"body": body, "event": "COMMENT"}
+    if commit_id:
+        payload["commit_id"] = commit_id
+    if comments:
+        payload["comments"] = comments
+    resp = api_request(
+        f"/repos/{REPO_OWNER}/{REPO_NAME}/pulls/{pr_number}/reviews",
+        token,
+        method="POST",
+        body=payload,
+    )
+    return resp.get("html_url", "")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Post comment-only PR reviews as roomlock-reviewer[bot].")
+    parser.add_argument("--check-marker", nargs=2, metavar=("PR", "MARKER"), help="Exit 0 if marker exists, 1 otherwise")
+    parser.add_argument("--pr", type=int, help="Pull request number to review")
+    parser.add_argument("--commit-id", help="Head commit SHA being reviewed")
+    parser.add_argument("--body-file", help="Path to Markdown review body file")
+    parser.add_argument("--comments-json", help="Optional JSON file containing inline review comments array")
+    args = parser.parse_args()
+
+    token = mint_installation_token()
+
+    if args.check_marker:
+        pr_num = int(args.check_marker[0])
+        found = has_marker(token, pr_num, args.check_marker[1])
+        print("found" if found else "missing")
+        return 0 if found else 1
+
+    if not args.pr or not args.body_file:
+        parser.error("Provide --pr and --body-file (or use --check-marker)")
+
+    with open(args.body_file, encoding="utf-8") as handle:
+        body = handle.read().strip()
+
+    comments = None
+    if args.comments_json:
+        with open(args.comments_json, encoding="utf-8") as handle:
+            comments = json.load(handle)
+
+    url = post_review(token, args.pr, body, args.commit_id, comments)
+    print(f"Posted review as roomlock-reviewer[bot]: {url}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(2)
