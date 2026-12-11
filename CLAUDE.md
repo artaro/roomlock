@@ -26,6 +26,13 @@ These rules apply to every AI author. [AGENTS.md](AGENTS.md) points other agents
 - **P7:** a GitHub Actions step that pipes (`cmd | tee file`) sets `shell: bash`. The default shell has no `pipefail`, so a failed `cmd` shows green.
 - **P8:** only `YYYY-MM-DD` strings cross the Next.js server-to-client boundary, never `Date` objects: a `Date` serialised on the server shifts the day for users west of UTC. Test date logic with a timezone like `America/Los_Angeles`.
 
+## Working style (ponytail, caveman)
+
+These are style defaults, not prevention rules. Both skills live in [.claude/skills/](.claude/skills/README.md); Antigravity reads the same `SKILL.md` files.
+
+- **ponytail** applies to code: take the smallest change that fully meets the Approved spec. Where it differs from this file, this file wins: every requirement still gets its named test (`make check-specs`), not just "one small test", and the Approved spec fixes the scope, so push back on scope in the spec PR, not in a code PR.
+- **caveman** applies to chat replies only. Everything that stays in the repository or on GitHub is written in full, plain English: specs, code, comments, commits, PR bodies, reviews, review-log rows and docs. Recruiters read them. Questions to Art, security warnings and steps that can't be undone are also full sentences (caveman's own "When to break the rules").
+
 ## Review log
 
 After a review, append one row per finding to docs/review-log.md. The category must be on the list in CONTRIBUTING.md, or `other: <kebab-case-name>`; a bare `other` fails CI.
