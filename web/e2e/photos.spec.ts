@@ -92,7 +92,7 @@ test("020 R12: cards load lazily and the hero eagerly", async ({ page }) => {
   await expect(hero).toHaveAttribute("loading", "eager");
   await expect(hero).toHaveAttribute("fetchpriority", "high");
   const rows = page.locator("[data-slot=room-type-row] img");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   for (const loading of await rows.evaluateAll((is) =>
     is.map((i) => i.getAttribute("loading"))
   ))
@@ -129,20 +129,30 @@ test("020 R13: a missing photo shows the placeholder", async ({ page }) => {
 test("020 R14: room rows show perks and keep the price edge", async ({
   page,
 }) => {
-  await page.goto(hotelUrl(34), { waitUntil: "networkidle" });
   const rows = page.locator(ROW);
   const perks = (i: number) => rows.nth(i).locator(BADGES);
+  // Without dates (004 R5) the rows show the same perks.
+  await page.goto("/hotels/34?guests=2", { waitUntil: "networkidle" });
+  await expect(rows.getByText("Add dates to see prices")).toHaveCount(4);
   await expect(perks(0)).toHaveText([FC, BF]);
   await expect(perks(1)).toHaveText([BF]);
-  await expect(perks(2)).toHaveText([FC]); // sold out, still shown
+  await expect(perks(2)).toHaveCount(0);
+  await expect(perks(3)).toHaveText([FC]);
+
+  await page.goto(hotelUrl(34), { waitUntil: "networkidle" });
+  await expect(perks(0)).toHaveText([FC, BF]);
+  await expect(perks(1)).toHaveText([BF]);
+  await expect(perks(2)).toHaveCount(0); // neither perk: no badge
+  await expect(rows.nth(2).locator(PERKS)).toHaveCount(0);
+  await expect(perks(3)).toHaveText([FC]); // sold out, still shown
   // Greyed with the row, by colour rather than opacity.
-  const soldOut = perks(2).first();
+  const soldOut = perks(3).first();
   expect(await soldOut.evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
   expect(await soldOut.evaluate((e) => e.className)).toContain(
     "text-muted-foreground"
   );
   // On the guests line, under the name: "Only N left" stays by the name.
-  for (const i of [0, 1, 2]) {
+  for (const i of [0, 1, 3]) {
     const guests = rows.nth(i).getByText(/^Up to \d+ guests?$/);
     const badges = rows.nth(i).locator(PERKS);
     const g = (await guests.boundingBox())!;
@@ -156,7 +166,7 @@ test("020 R14: room rows show perks and keep the price edge", async ({
   expect((await onlyLeft.boundingBox())!.y).toBeLessThan(
     (await name.boundingBox())!.y + (await name.boundingBox())!.height
   );
-  // Two badges or one: the price and Reserve end at the same right edge.
+  // Two badges, one or none: the price and Reserve end at the same right edge.
   const right = async (i: number) => {
     const r = (await rows
       .nth(i)
@@ -165,6 +175,7 @@ test("020 R14: room rows show perks and keep the price edge", async ({
     return Math.round(r.x + r.width);
   };
   expect(await right(0)).toBe(await right(1));
+  expect(await right(2)).toBe(await right(0));
 });
 
 test("020 R15: cards show the from room's perks above the price", async ({

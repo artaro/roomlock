@@ -16,7 +16,8 @@ const riverside: HotelDetail = {
     smallUrl: "/photos/hotel-07-640.webp",
   },
   // The API's order (004 R9): available first, then total price, then base price.
-  // Perks: both, breakfast only, and cancellation on the sold-out row (020 R17).
+  // Perks: both, breakfast only, neither, and cancellation on the sold-out row
+  // (020 R17: every combination, and a sold-out room with perks).
   roomTypes: [
     {
       id: 11,
@@ -43,6 +44,19 @@ const riverside: HotelDetail = {
       freeCancellation: false,
       breakfastIncluded: true,
       availability: { available: true, roomsLeft: 2, totalPrice: "9180.00" },
+    },
+    {
+      id: 14,
+      name: "City Twin",
+      capacity: 2,
+      basePrice: "5200.00",
+      photo: {
+        url: "/photos/room-twin-room-1-1280.webp",
+        smallUrl: "/photos/room-twin-room-1-640.webp",
+      },
+      freeCancellation: false,
+      breakfastIncluded: false,
+      availability: { available: true, roomsLeft: 4, totalPrice: "10400.00" },
     },
     {
       id: 13,
