@@ -56,12 +56,14 @@ sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
 **Make someone an admin** (spec 008 R12). There is no admin password in git or in a Secret: the person signs up with their own password, then an operator promotes them. Until spec 011 adds a sign-up page, sign up through a port-forward on the server, because the API is not exposed outside the cluster:
 
 ```bash
+sudo -v # ask for the sudo password now, not in the background
 sudo k3s kubectl -n roomlock-staging port-forward deploy/api 18080:8080 &
+PF_PID=$!; sleep 2 # give the port-forward a moment to listen
 # Type the password at the prompt, so it stays out of the shell history.
 read -rs -p 'Password: ' PW; echo
 curl -s -X POST http://127.0.0.1:18080/auth/signup -H 'Content-Type: application/json' \
   -d "$(printf '{"email":"%s","password":"%s"}' 'you@example.com' "$PW")"; unset PW
-kill %1
+sudo kill "$PF_PID" # the port-forward runs as root
 sudo k3s kubectl -n roomlock-staging exec deploy/api -- /promote -email you@example.com -role admin
 ```
 

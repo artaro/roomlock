@@ -184,4 +184,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #73 | 008 | - | none | Security and concurrency review of spec 008 PR 1 (auth schema, Argon2id hasher, validators, token/session store, COOKIE_SECURE config): no findings | - | - |
 | #74 | 008 | - | none | Light code review of spec 008 PR 2 (auth/admin HTTP endpoints, middleware, cleanup loop, OpenAPI 0.6.0, contract tests): no findings | - | - |
 | #74 | 008 | - | none | Security and concurrency review of spec 008 PR 2 (auth/admin HTTP endpoints, RequireAuth/RequireRole middleware, cookie handling, session cleanup lifecycle): no findings | - | - |
+| #75 | 008 | should-fix | other: runbook-command | Staging runbook backgrounds `sudo k3s kubectl port-forward` then runs unprivileged `kill %1`, which fails with EPERM and leaves port 18080 bound | Runbook runs `sudo -v` first, keeps `PF_PID=$!` and stops the port-forward with `sudo kill "$PF_PID"` | - |
 <!-- review-log:end -->
