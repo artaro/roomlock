@@ -460,3 +460,37 @@ func TestSeed_R9_EveryKeyHasFiles(t *testing.T) {
 	}
 }
 
+
+// Spec 008 R13: seed -reset truncates hotels and everything that hangs off
+// them, but never users or sessions.
+func TestSeed_R13_ResetPreservesUsersAndSessions(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var userID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ('seed-check@example.com', 'x') RETURNING id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+		VALUES (sha256('seed-check'::bytea), $1, now(), now() + interval '7 days')`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil { // smallOptions has Reset: true
+		t.Fatalf("seed -reset: %v", err)
+	}
+	var users, sessions int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM users WHERE id = $1),
+		       (SELECT count(*) FROM sessions WHERE user_id = $1)`, userID).Scan(&users, &sessions); err != nil {
+		t.Fatal(err)
+	}
+	if users != 1 || sessions != 1 {
+		t.Errorf("after seed -reset: %d users and %d sessions, want 1 and 1", users, sessions)
+	}
+}

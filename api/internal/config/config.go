@@ -12,6 +12,9 @@ type Config struct {
 	Port            string
 	DatabaseURL     string
 	ShutdownTimeout time.Duration
+	// CookieSecure adds Secure to the session cookie (spec 008 R9). Only
+	// local plain-HTTP setups turn it off.
+	CookieSecure bool
 }
 
 // Load reads configuration from the environment, applying defaults where sensible.
@@ -23,6 +26,14 @@ func Load() (Config, error) {
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+	switch v := os.Getenv("COOKIE_SECURE"); v {
+	case "", "true":
+		cfg.CookieSecure = true
+	case "false":
+		cfg.CookieSecure = false
+	default:
+		return Config{}, fmt.Errorf("COOKIE_SECURE must be true or false, got %q", v)
 	}
 	return cfg, nil
 }

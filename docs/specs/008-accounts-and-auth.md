@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 001, 002, 006, 007 |
 | Implementation PRs | (filled in later) |
 
@@ -529,3 +529,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-11: Independent full review on PR #68 (1 blocker, 5 should-fix, 8 nits), all fixed. Added `utf8.Valid(bodyBytes)` before JSON decoding so Go's `encoding/json` cannot coerce raw invalid UTF-8 bytes to U+FFFD; qualified R7 and R10 for 500 DB errors; pinned down repeated `Content-Type`, missing/`null`/wrong-type JSON fields, and ASCII-only email trimming (`strings.Trim(raw, " \t\r\n")`); prevented background cleanup deadlock with a child `cleanupCtx` cancelled before `wg.Wait()` and `pool.Close()`; normalized `User.CreatedAt` with `.UTC()`; added shared `noStore` middleware, `base64.RawStdEncoding`, `http.Cookie{MaxAge: -1}`, 5-byte minimum email length, `cmd/promote` P2 validation order and `kubectl exec` command, Redocly logout warning note, updated `Depends on` (`001, 002, 006, 007`), and expanded R14 log assertions.
 - 2026-12-11: Verification review on PR #68 (`835973f`): 0 blockers, 0 should-fix, 1 nit — fixed by having `RequireAuth` and `RequireRole` also set `Cache-Control: no-store` on entry alongside `noStore` on `/auth` and `/admin`.
 - 2026-12-11: Approved: Art merged the spec PR (#68).
+- 2026-12-11: Implementing: PR 1 (migration `000003`, `internal/auth`, `COOKIE_SECURE`, API memory limit) opened by Claude. `golang.org/x/crypto` is pinned to v0.55.0, the newest release that still builds with Go 1.25 (`api/go.mod`, `golang:1.25-alpine`); v0.56.0 and later require Go 1.26.
