@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,7 +52,29 @@ var (
 		{"Family Suite", 4, 2.2},
 		{"Single Room", 1, 0.7},
 	}
+	hotelPhotoKeys = []string{
+		"hotel-01", "hotel-02", "hotel-03", "hotel-04", "hotel-05", "hotel-06",
+		"hotel-07", "hotel-08", "hotel-09", "hotel-10", "hotel-11", "hotel-12",
+		"hotel-13", "hotel-14", "hotel-15", "hotel-16", "hotel-17", "hotel-18",
+		"hotel-19", "hotel-20", "hotel-21", "hotel-22", "hotel-23", "hotel-24",
+	}
+	// photoKeys lists every key the seed can write (24 hotel + 10 room, spec 020 R8, R9).
+	photoKeys = buildPhotoKeys()
 )
+
+func roomPhotoKey(roomName string, variant int) string {
+	kind := strings.ReplaceAll(strings.ToLower(roomName), " ", "-")
+	return fmt.Sprintf("room-%s-%d", kind, variant)
+}
+
+func buildPhotoKeys() []string {
+	keys := make([]string, 0, len(hotelPhotoKeys)+len(rooms)*2)
+	keys = append(keys, hotelPhotoKeys...)
+	for _, r := range rooms {
+		keys = append(keys, roomPhotoKey(r.name, 1), roomPhotoKey(r.name, 2))
+	}
+	return keys
+}
 
 func main() {
 	hotelsPerCity := flag.Int("hotels-per-city", 50, "hotels to create in each city")
@@ -139,6 +162,9 @@ func seedDB(ctx context.Context, pool *pgxpool.Pool, opts options) (counts, erro
 // seedTx writes the seed data inside an existing transaction.
 func seedTx(ctx context.Context, tx pgx.Tx, opts options) (counts, error) {
 	rng := rand.New(rand.NewPCG(opts.Seed, opts.Seed))
+	// Second random stream for spec 020's photo keys and perks so existing
+	// hotels, room types and inventory stay byte-for-byte identical (R8).
+	extra := rand.New(rand.NewPCG(opts.Seed, opts.Seed^0x9E3779B97F4A7C15))
 	today := opts.Today
 	var c counts
 
@@ -171,13 +197,20 @@ func seedTx(ctx context.Context, tx pgx.Tx, opts options) (counts, error) {
 			rating := 6.0 + rng.Float64()*4.0
 			name := fmt.Sprintf("%s %s %s", prefixes[rng.IntN(len(prefixes))], cty.name, suffixes[rng.IntN(len(suffixes))])
 
+			var hotelPhoto *string
+			if extra.IntN(20) != 0 { // ~5% of hotels have NULL photo_key (spec 020 R8)
+				k := hotelPhotoKeys[extra.IntN(len(hotelPhotoKeys))]
+				hotelPhoto = &k
+			}
+
 			var hotelID int64
 			err := tx.QueryRow(ctx, `
-				INSERT INTO hotels (name, city, stars, rating, lat, lng, description)
-				VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+				INSERT INTO hotels (name, city, stars, rating, lat, lng, description, photo_key)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
 				name, cty.name, stars, fmt.Sprintf("%.1f", rating),
 				cty.lat+(rng.Float64()-0.5)*0.1, cty.lng+(rng.Float64()-0.5)*0.1,
 				fmt.Sprintf("A %d-star stay in %s.", stars, cty.name),
+				hotelPhoto,
 			).Scan(&hotelID)
 			if err != nil {
 				return c, fmt.Errorf("insert hotel: %w", err)
@@ -188,11 +221,16 @@ func seedTx(ctx context.Context, tx pgx.Tx, opts options) (counts, error) {
 			for _, ri := range rng.Perm(len(rooms))[:2+rng.IntN(3)] { // 2 to 4 room types
 				rt := rooms[ri]
 				base := cty.basePrice * starFactor * rt.multiplier
+				roomPhoto := roomPhotoKey(rt.name, 1+extra.IntN(2))
+				freeCancellation := extra.Float64() < 0.60
+				breakfastIncluded := extra.Float64() < 0.40
+
 				var roomTypeID int64
 				if err := tx.QueryRow(ctx, `
-					INSERT INTO room_types (hotel_id, name, capacity, base_price)
-					VALUES ($1, $2, $3, $4) RETURNING id`,
+					INSERT INTO room_types (hotel_id, name, capacity, base_price, photo_key, free_cancellation, breakfast_included)
+					VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 					hotelID, rt.name, rt.capacity, fmt.Sprintf("%.2f", base),
+					roomPhoto, freeCancellation, breakfastIncluded,
 				).Scan(&roomTypeID); err != nil {
 					return c, fmt.Errorf("insert room type: %w", err)
 				}
