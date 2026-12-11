@@ -23,15 +23,17 @@ lint: lint-api check-specs
 # Checks that every requirement in the specs names a test that exists.
 check-specs:
 	python3 scripts/check_spec_tests.py
+	python3 scripts/test_check_spec_tests.py
 	python3 scripts/test_ci_changes.py
 
 # CI wall times by kind of PR (spec 007 R1, R2). Needs the gh CLI.
 ci-timings:
 	python3 scripts/ci_timings.py
 
-# Warns about review findings that keep repeating (never fails).
+# Fails on malformed review-log rows; warns about findings that keep repeating.
 review-patterns:
 	python3 scripts/review_patterns.py
+	python3 scripts/test_review_patterns.py
 
 # Lints the OpenAPI contract. Version pinned to match CI.
 lint-api:

@@ -1,6 +1,6 @@
 # Review log
 
-Every finding from the independent AI review, one row each, so patterns across PRs are visible. The reviewer appends its findings here at the end of every review (see [CONTRIBUTING.md](../CONTRIBUTING.md#learning-from-review-findings)). [`scripts/review_patterns.py`](../scripts/review_patterns.py) reads this table in CI and warns when a pattern repeats.
+Every finding from the independent AI review, one row each, so patterns across PRs are visible. The reviewer appends its findings here at the end of every review (see [CONTRIBUTING.md](../CONTRIBUTING.md#learning-from-review-findings)). [`scripts/review_patterns.py`](../scripts/review_patterns.py) reads this table in CI: it fails the build on a malformed row (bare `other`, unknown category, severity or rule) and warns when a pattern repeats.
 
 - **severity:** `blocker`, `should-fix` or `nit`, as the reviewer rated it.
 - **category:** one from the [fixed list](../CONTRIBUTING.md#finding-categories), or `other: <suggested-name>` when none fits. Never force a finding into a category that doesn't fit.
@@ -23,7 +23,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #15 | 003 | nit | input-validation | Unknown sort value would silently sort by rating | Repository errors; SQL lists every order | P2 |
 | #15 | 003 | nit | input-validation | `stars=4, 5` with a space is rejected | Kept strict on purpose, test added | P2 |
 | #15 | 003 | nit | test-robustness | Tests could panic instead of failing | Fixed | - |
-| #15 | 003 | nit | docs-trail | Spec didn't link the implementation PR | Linked | - |
+| #15 | 003 | nit | docs-trail | Spec didn't link the implementation PR | Linked | P5 |
 | #15 | 003 | nit | missing-edge-test | R4 test had no hotel failing only `minPrice` | Case added | - |
 | #15 | 003 | nit | spec-accuracy | "002 tests unchanged" overstated; the test table changed type | Wording corrected in the PR | - |
 | #16 | 003 | nit | missing-edge-test | A searcher that didn't fill the sort key produced an unusable cursor, and a test passed on it | `Page` refuses; test round-trips the cursor | - |
@@ -88,8 +88,8 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #24 | 005 | should-fix | missing-edge-test | Self-test's node_modules fixture sat where the checker never looks, so the skip was untested | Fixtures moved under web/src/node_modules and web/e2e/.next | - |
 | #24 | 005 | should-fix | test-robustness | R15 font check used document.fonts.check(), which passes when no face of the family exists | Asserts a loaded Noto Sans Thai face; mutation-checked by dropping the import | - |
 | #25 | 005 | should-fix | test-robustness | Mockup pickers used the real clock while showing a fixed 15–17 Jan 2027 stay, so the R13a test and the mockup break after that date | Mockups pin earliest check-in to 5 Jan 2027 (no-dates keeps the real clock); R13a also runs with the clock at 1 Mar 2027 | - |
-| #25 | 005 | should-fix | other | CI build step piped into tee without pipefail, so a failed next build showed green | Build step runs with shell: bash (-eo pipefail) | - |
-| #27 | 006 | should-fix | other: timezone-handling | Date objects crossing the RSC boundary shift the URL day west of UTC (R6) | Only YYYY-MM-DD strings cross; e2e in America/Los_Angeles | - |
+| #25 | 005 | should-fix | test-robustness | CI build step piped into tee without pipefail, so a failed next build showed green | Build step runs with shell: bash (-eo pipefail) | P7 |
+| #27 | 006 | should-fix | other: timezone-handling | Date objects crossing the RSC boundary shift the URL day west of UTC (R6) | Only YYYY-MM-DD strings cross; e2e in America/Los_Angeles | P8 |
 | #27 | 006 | should-fix | spec-sql-mismatch | aria-live heading inside keyed Suspense is remounted, so the count is never announced (R8) | Persistent announcer outside the boundary | - |
 | #27 | 006 | should-fix | spec-accuracy | Heading n = hotels shown but rendered on the server, can't follow Load more (R8/R14) | h1 rendered by the client ResultsList | - |
 | #27 | 006 | should-fix | spec-sql-mismatch | router.refresh in a transition never shows the skeleton on Try again (R11) | ErrorState swaps to the skeleton while isPending | - |
@@ -121,7 +121,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #30 | 006 | none | none | Light review of the home and search pages: no high-confidence findings | - | - |
 | #31 | 006 | none | none | Light review of the hotel page: no high-confidence findings | - | - |
 | #32 | 006 | none | none | Light review of the stack CI job and measure_pages.sh: no high-confidence findings | - | - |
-| #33 | - | nit | other | `state in DETAILS` on the hotel mockup would also match inherited keys like `toString` | Not reachable: mockupState() whitelists the states; no change | - |
+| #33 | - | nit | other: js-prototype-keys | `state in DETAILS` on the hotel mockup would also match inherited keys like `toString` | Not reachable: mockupState() whitelists the states; no change | - |
 | #34 | 006 | none | none | Light review of the Done docs and the check_spec_tests.py apostrophe fix: no high-confidence findings | - | - |
 | #35 | 007 | blocker | spec-accuracy | Deployer applied namespace and RBAC it can't create (cluster scope, escalation guard); Role missed Middlewares and pods/log | deploy/cluster/ applied by bootstrap only; Role lists Middlewares and pods/log | - |
 | #35 | 007 | blocker | other: deploy-ordering | Nothing seeded a fresh database, so the first deploy's smoke test would fail and roll back | New R24: seed -if-empty Job after migrations | - |
@@ -148,8 +148,8 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #35 | 007 | nit | spec-accuracy | Memory sentence ignored the rollout peak | Peak of about 1,664 Mi stated; R21 measured at rest | - |
 | #35 | 007 | nit | other: graceful-shutdown | Web preStop and grace period unstated; Node exits on SIGTERM without draining | Stated, with why the 5 s pause covers it | - |
 | #35 | 007 | nit | test-robustness | Search page returns 200 with an error state, so 200 alone proves nothing | Probe also requires a hotel link | - |
-| #35 | 007 | nit | docs-trail | Status mismatch with BACKLOG, dated 90-day certificate claim, no IPv6 in R14 | Status In review, lifetime wording, IPv6 named | - |
-| #42 | 007 | should-fix | test-robustness | Change-filter step piped into tee without pipefail, so a crashing script would skip every job and CI ok would pass | `shell: bash` (pipefail) and a check that outputs were written | - |
+| #35 | 007 | nit | docs-trail | Status mismatch with BACKLOG, dated 90-day certificate claim, no IPv6 in R14 | Status In review, lifetime wording, IPv6 named | P5 |
+| #42 | 007 | should-fix | test-robustness | Change-filter step piped into tee without pipefail, so a crashing script would skip every job and CI ok would pass | `shell: bash` (pipefail) and a check that outputs were written | P7 |
 | #43 | 007 | none | none | Light review of images, manifests, bootstrap and verify scripts: no high-confidence findings | - | - |
 | #45 | 007 | none | none | Light review of the deploy job, deploy.sh, probe, kubectl installer and drill workflow: no high-confidence findings | - | - |
 | #48 | 007 | none | none | Light review of the API waiting for the database at startup: no high-confidence findings | - | - |

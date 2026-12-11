@@ -46,8 +46,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Every spec requirement has its test (rule 6)
         run: python3 scripts/check_spec_tests.py && python3 scripts/test_check_spec_tests.py
-      - name: Review findings patterns (warns only, never fails)
-        run: python3 scripts/review_patterns.py
+      - name: Review log rows are valid (fails); patterns repeat (warns)
+        run: python3 scripts/review_patterns.py && python3 scripts/test_review_patterns.py
       - name: CI change filter self-test (spec 007 R1)
         run: python3 scripts/test_ci_changes.py
       - name: No secrets in the repository (spec 007 R18)
