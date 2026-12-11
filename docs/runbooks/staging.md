@@ -51,6 +51,8 @@ sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
 
 **Staging has no data** (a new server or a lost volume). The next deploy seeds it (R24). To seed without deploying, run `sudo k3s kubectl -n roomlock-staging create job seed-now --from=cronjob/reseed`.
 
+**Reseed staging now** (for example after a migration adds columns the seed fills, instead of waiting for the daily 03:00 Bangkok cron). Run `sudo k3s kubectl -n roomlock-staging create job reseed-now --from=cronjob/reseed`. Delete an earlier `reseed-now` job first if one already exists.
+
 ## 5. Fire drills
 
 Actions → **Staging fire drill** → *Run workflow* on `main`, then pick a drill. Both are expected to end red while staging keeps serving the live commit (spec 007 section 6.6):

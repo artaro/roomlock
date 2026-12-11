@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,3 +196,267 @@ func TestSeed_R24_IfEmptySeedsAnEmptyDatabase(t *testing.T) {
 		t.Errorf("if-empty seed differs from a normal seed: %s vs %s", got, want)
 	}
 }
+
+// Spec 020 R1: photo_key accepts NULL and ^[a-z0-9-]{1,40}$, and rejects bad values
+// on both hotels and room_types.
+func TestMigration_R1_PhotoKeyCheck(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Valid hotel keys: NULL and "hotel-07".
+	var hotelID int64
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO hotels (name, city, stars, rating, photo_key)
+		VALUES ('Check Hotel', 'Bangkok', 4, 8.5, 'hotel-07') RETURNING id`).Scan(&hotelID); err != nil {
+		t.Fatalf("valid hotel photo_key rejected: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO hotels (name, city, stars, rating, photo_key)
+		VALUES ('Null Photo Hotel', 'Bangkok', 4, 8.5, NULL)`); err != nil {
+		t.Fatalf("NULL hotel photo_key rejected: %v", err)
+	}
+
+	// Valid room_types keys: NULL and "room-family-suite-2"; perk defaults are false.
+	var fc, bf bool
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO room_types (hotel_id, name, capacity, base_price, photo_key)
+		VALUES ($1, 'Family Suite', 4, 3000.00, 'room-family-suite-2')
+		RETURNING free_cancellation, breakfast_included`, hotelID).Scan(&fc, &bf); err != nil {
+		t.Fatalf("valid room_type photo_key rejected: %v", err)
+	}
+	if fc || bf {
+		t.Errorf("default perks = (%v, %v), want (false, false)", fc, bf)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO room_types (hotel_id, name, capacity, base_price, photo_key)
+		VALUES ($1, 'Single Room', 1, 1000.00, NULL)`, hotelID); err != nil {
+		t.Fatalf("NULL room_type photo_key rejected: %v", err)
+	}
+
+	badKeys := []string{"../x", "Hotel 1", "", strings.Repeat("a", 41), "hotel_01"}
+	for _, key := range badKeys {
+		if _, err := tx.Exec(ctx, `SAVEPOINT sp`); err != nil {
+			t.Fatal(err)
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO hotels (name, city, stars, rating, photo_key)
+			VALUES ('Bad Hotel', 'Bangkok', 3, 7.0, $1)`, key)
+		if err == nil {
+			t.Errorf("hotels.photo_key accepted invalid key %q", key)
+		}
+		if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp`); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO room_types (hotel_id, name, capacity, base_price, photo_key)
+			VALUES ($1, 'Bad Room', 2, 1000.00, $2)`, hotelID, key)
+		if err == nil {
+			t.Errorf("room_types.photo_key accepted invalid key %q", key)
+		}
+		if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// sha256OldColumnsSQL hashes only the pre-020 columns of hotels, room_types and
+// inventory in id order, matching the baseline recorded from main before spec 020.
+const sha256OldColumnsSQL = `
+SELECT encode(sha256(convert_to(
+  (SELECT string_agg(concat_ws('|', id, name, city, stars, rating, lat, lng, description), ',' ORDER BY id) FROM hotels) ||
+  (SELECT string_agg(concat_ws('|', id, hotel_id, name, capacity, base_price), ',' ORDER BY id) FROM room_types) ||
+  (SELECT string_agg(concat_ws('|', room_type_id, night, total, held, booked, price), ',' ORDER BY room_type_id, night) FROM inventory),
+  'UTF8')), 'hex')`
+
+// Spec 020 R8: adding photo keys and perks via a second RNG stream leaves every
+// pre-020 hotel, room type and inventory row byte-for-byte unchanged.
+func TestSeed_R8_ExistingDataUnchanged(t *testing.T) {
+	// Recorded on unmodified main (commit 63a7b6b) with HotelsPerCity=5, Days=10,
+	// Seed=42, Today=2030-06-01, Cities=cities (50 hotels, 147 room types, 1470 inventory rows).
+	const wantSHA256 = "9457062cf6ccbf0aba068532180a1c3b0417c32e4e1ac5115e90e9a2ef232c43"
+
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	opts := options{
+		HotelsPerCity: 5,
+		Days:          10,
+		Seed:          42,
+		Reset:         true,
+		Today:         time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC),
+		Cities:        cities,
+	}
+	if _, err := seedTx(ctx, tx, opts); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	var got string
+	if err := tx.QueryRow(ctx, sha256OldColumnsSQL).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != wantSHA256 {
+		t.Fatalf("old columns SHA-256 = %s, want %s (pre-020 baseline)", got, wantSHA256)
+	}
+}
+
+// Spec 020 R8: photo keys and perks are deterministic and match the target shares
+// (~5% NULL hotel photos, ~60% free cancellation, ~40% breakfast included).
+func TestSeed_R8_PhotosAndPerksDeterministic(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+
+	const extraChecksumSQL = `
+SELECT md5(
+  (SELECT string_agg(concat_ws('|', id, coalesce(photo_key, '<NULL>')), ',' ORDER BY id) FROM hotels) ||
+  (SELECT string_agg(concat_ws('|', id, coalesce(photo_key, '<NULL>'), free_cancellation, breakfast_included), ',' ORDER BY id) FROM room_types)
+)`
+
+	runExtra := func(opts options) (string, int, int, int, int, int) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		if _, err := seedTx(ctx, tx, opts); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		var sum string
+		if err := tx.QueryRow(ctx, extraChecksumSQL).Scan(&sum); err != nil {
+			t.Fatal(err)
+		}
+
+		// Verify every seeded hotel photo_key is NULL or in hotel-01..hotel-24.
+		var badHotels int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*) FROM hotels
+			WHERE photo_key IS NOT NULL AND NOT (photo_key = ANY($1))`, hotelPhotoKeys).Scan(&badHotels); err != nil {
+			t.Fatal(err)
+		}
+		if badHotels != 0 {
+			t.Fatalf("found %d hotels with unexpected photo_key", badHotels)
+		}
+
+		// Verify every seeded room_type photo_key matches room-<kind>-1 or -2 for its name.
+		var badRooms int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*) FROM room_types
+			WHERE photo_key IS NULL
+			   OR photo_key NOT IN (
+			       'room-' || replace(lower(name), ' ', '-') || '-1',
+			       'room-' || replace(lower(name), ' ', '-') || '-2'
+			   )`).Scan(&badRooms); err != nil {
+			t.Fatal(err)
+		}
+		if badRooms != 0 {
+			t.Fatalf("found %d room_types with photo_key not matching their name", badRooms)
+		}
+
+		var totalHotels, nullHotels, totalRooms, fcRooms, bfRooms int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*), count(*) FILTER (WHERE photo_key IS NULL) FROM hotels`).Scan(&totalHotels, &nullHotels); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*),
+			       count(*) FILTER (WHERE free_cancellation),
+			       count(*) FILTER (WHERE breakfast_included)
+			FROM room_types`).Scan(&totalRooms, &fcRooms, &bfRooms); err != nil {
+			t.Fatal(err)
+		}
+		return sum, totalHotels, nullHotels, totalRooms, fcRooms, bfRooms
+	}
+
+	// Default hotel count (500 hotels across 10 cities) with 1 day of inventory keeps the test fast.
+	opts := options{
+		HotelsPerCity: 50,
+		Days:          1,
+		Seed:          42,
+		Reset:         true,
+		Today:         time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC),
+		Cities:        cities,
+	}
+	first, totalHotels, nullHotels, totalRooms, fcRooms, bfRooms := runExtra(opts)
+	second, _, _, _, _, _ := runExtra(opts)
+	if first != second {
+		t.Fatalf("two runs produced different photo/perk checksums: %s vs %s", first, second)
+	}
+
+	other := opts
+	other.Seed = 43
+	if diff, _, _, _, _, _ := runExtra(other); diff == first {
+		t.Error("a different seed produced identical photo/perk values")
+	}
+
+	nullShare := float64(nullHotels) / float64(totalHotels)
+	fcShare := float64(fcRooms) / float64(totalRooms)
+	bfShare := float64(bfRooms) / float64(totalRooms)
+	if nullShare < 0.02 || nullShare > 0.10 {
+		t.Errorf("null hotel photo share = %.3f (%d/%d), want close to 0.05", nullShare, nullHotels, totalHotels)
+	}
+	if fcShare < 0.54 || fcShare > 0.66 {
+		t.Errorf("free_cancellation share = %.3f (%d/%d), want close to 0.60", fcShare, fcRooms, totalRooms)
+	}
+	if bfShare < 0.34 || bfShare > 0.46 {
+		t.Errorf("breakfast_included share = %.3f (%d/%d), want close to 0.40", bfShare, bfRooms, totalRooms)
+	}
+}
+
+// Spec 020 R9: every key the seed can write has both -1280.webp and -640.webp in
+// web/public/photos/, and no other image file exists there.
+func TestSeed_R9_EveryKeyHasFiles(t *testing.T) {
+	if len(photoKeys) != 34 {
+		t.Fatalf("photoKeys has %d entries, want 34 (24 hotel + 10 room)", len(photoKeys))
+	}
+
+	photosDir := filepath.Join("..", "..", "..", "web", "public", "photos")
+	entries, err := os.ReadDir(photosDir)
+	if err != nil {
+		t.Fatalf("read %s: %v", photosDir, err)
+	}
+
+	wantFiles := make(map[string]bool, len(photoKeys)*2)
+	for _, key := range photoKeys {
+		wantFiles[key+"-1280.webp"] = true
+		wantFiles[key+"-640.webp"] = true
+	}
+
+	seen := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if name == "CREDITS.md" {
+			continue
+		}
+		if e.IsDir() {
+			t.Errorf("unexpected subdirectory in %s: %s", photosDir, name)
+			continue
+		}
+		if !wantFiles[name] {
+			t.Errorf("unexpected file in %s (does not belong to any seed photoKey): %s", photosDir, name)
+		}
+		seen[name] = true
+	}
+
+	var missing []string
+	for name := range wantFiles {
+		if !seen[name] {
+			missing = append(missing, name)
+		}
+	}
+	slices.Sort(missing)
+	if len(missing) > 0 {
+		t.Errorf("missing photo files in %s: %v", photosDir, missing)
+	}
+}
+
