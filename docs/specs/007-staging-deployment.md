@@ -182,7 +182,7 @@ Staging host below means `staging.<domain>`, set once in `deploy/overlays/stagin
   | `web` | `web/**` |
   | `deploy` | `deploy/**`, `**/Dockerfile`, `api/migrations.Dockerfile`, `web/package-lock.json`, `api/go.sum` |
   | `everything` | `.github/**`, `scripts/**`, `Makefile`, `docker-compose.yml`, `.editorconfig`, `.gitignore`: CI or shared tooling changed, so every job runs |
-  | `docs_only` | every changed file matches `docs/**` or `*.md` at the repository root (`README.md`, `CONTRIBUTING.md`, …). A `.md` file under `api/` or `web/` counts as `api` or `web` |
+  | `docs_only` | every changed file matches `docs/**`, `.agents/**` (agent prompts and skills, which no build reads) or `*.md` at the repository root (`README.md`, `CONTRIBUTING.md`, …). A `.md` file under `api/` or `web/` counts as `api` or `web` |
 
   A file that matches none of the rows (a new top-level folder, say) sets `everything`, so the filter fails safe.
 - Jobs: `checks` (spec and review scripts plus `gitleaks`; always runs), `api` (if `api` or `everything`), `web` (lint, format, tsc, Vitest, build, bundle budget), `web-e2e` (matrix of 3 Playwright shards with `--shard i/3`, each building the app itself in parallel with `web`, sharing the `.next/cache`), `stack` (if `api`, `web` or `everything`), `images` (on PRs, if `deploy` or `everything`, build only), and `ci-ok` (`if: always()`, needs all of them; fails when any result is `failure` or `cancelled`, R4).
@@ -408,3 +408,4 @@ Shipped in #41 (GitHub tracking), #42 (faster CI), #43 (images, manifests, boots
 - 2026-12-09: The first VM came up with Ubuntu 20.04 (the console's default image) and was replaced with 24.04 before the bootstrap, since 20.04's standard support has ended. First deploy, both fire drills and the first admin checks recorded in section 11.
 - 2026-12-09: The reboot test showed the API can start before Postgres. It used to exit at once and rely on Kubernetes' restart back-off, which grows to 5 minutes and could break R19, so #48 makes it wait up to 20 s for the database (under the liveness probe's 30 s); startup still fails on a database that never answers (001 R3). #48 and #49 were merged less than a minute apart for R11.
 - 2026-12-09: Done. Deploys 3–5 (#47, #48, #49) measured; #48 and #49 merged 48 s apart for R11; second bootstrap run unchanged (R22). Outcome filled in.
+- 2026-12-11: `.agents/**` (Antigravity's prompts, subagents and skills) joins the `docs_only` filter in 6.2, so a prompt-only change no longer runs every job; it builds nothing, and `CI ok` still runs the checks job. Covered by `scripts/test_ci_changes.py`.
