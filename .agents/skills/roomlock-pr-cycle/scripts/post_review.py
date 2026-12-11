@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Post comment-only PR reviews as roomlock-reviewer[bot] via a GitHub App.
 
-Reads credentials from environment variables (never stored in the repo):
+Reads credentials from environment variables first, falling back to an optional
+local chmod-600 env file (~/.config/roomlock/reviewer.env, or the path in
+ROOMLOCK_REVIEWER_ENV_FILE). Never store credentials in the repository:
   - ROOMLOCK_REVIEWER_APP_ID           Numeric GitHub App ID
   - ROOMLOCK_REVIEWER_PRIVATE_KEY      PEM text or base64-encoded PEM
+  - ROOMLOCK_REVIEWER_PRIVATE_KEY_FILE Optional path to a chmod-600 PEM file
   - ROOMLOCK_REVIEWER_INSTALLATION_ID  Optional; auto-discovered if unset
 
 Usage:
@@ -19,6 +22,7 @@ import base64
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,6 +34,63 @@ REPO_OWNER = "artaro"
 REPO_NAME = "roomlock"
 API_BASE = "https://api.github.com"
 USER_AGENT = "roomlock-reviewer-bot"
+DEFAULT_ENV_FILE = "~/.config/roomlock/reviewer.env"
+
+
+def _assert_private_mode(path: str) -> None:
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    if mode & 0o077:
+        raise RuntimeError(f"{path} has overly broad permissions ({oct(mode)}); run: chmod 600 {path}")
+
+
+def _parse_env_file(path: str) -> dict[str, str]:
+    expanded = os.path.expanduser(path)
+    if not os.path.exists(expanded):
+        return {}
+    _assert_private_mode(expanded)
+    values: dict[str, str] = {}
+    with open(expanded, encoding="utf-8") as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            if "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1]
+            if key:
+                values[key] = val
+    return values
+
+
+def load_credentials(env: dict[str, str] | None = None, env_file: str | None = None) -> tuple[str, str, str]:
+    source_env = os.environ if env is None else env
+    file_path = env_file if env_file is not None else source_env.get("ROOMLOCK_REVIEWER_ENV_FILE", DEFAULT_ENV_FILE)
+    file_values = _parse_env_file(file_path)
+
+    def get_value(name: str) -> str:
+        val = (source_env.get(name) or "").strip()
+        if val:
+            return val
+        return (file_values.get(name) or "").strip()
+
+    app_id = get_value("ROOMLOCK_REVIEWER_APP_ID")
+    raw_key = get_value("ROOMLOCK_REVIEWER_PRIVATE_KEY")
+    key_file = get_value("ROOMLOCK_REVIEWER_PRIVATE_KEY_FILE")
+    if not raw_key and key_file:
+        expanded_key = os.path.expanduser(key_file)
+        if not os.path.exists(expanded_key):
+            raise RuntimeError(f"ROOMLOCK_REVIEWER_PRIVATE_KEY_FILE does not exist: {expanded_key}")
+        _assert_private_mode(expanded_key)
+        with open(expanded_key, encoding="utf-8") as handle:
+            raw_key = handle.read().strip()
+    inst_id = get_value("ROOMLOCK_REVIEWER_INSTALLATION_ID")
+    return app_id, raw_key, inst_id
 
 
 def _is_valid_pem(pem: str) -> bool:
@@ -114,13 +175,14 @@ def api_request(path: str, token: str, method: str = "GET", body: dict | None = 
 
 
 def mint_installation_token() -> str:
-    app_id = os.environ.get("ROOMLOCK_REVIEWER_APP_ID", "").strip()
-    raw_key = os.environ.get("ROOMLOCK_REVIEWER_PRIVATE_KEY", "").strip()
+    app_id, raw_key, inst_id = load_credentials()
     if not app_id or not raw_key:
-        raise RuntimeError("Missing ROOMLOCK_REVIEWER_APP_ID or ROOMLOCK_REVIEWER_PRIVATE_KEY")
+        raise RuntimeError(
+            "Missing ROOMLOCK_REVIEWER_APP_ID or ROOMLOCK_REVIEWER_PRIVATE_KEY "
+            f"(checked environment and {DEFAULT_ENV_FILE})"
+        )
 
     jwt = make_jwt(app_id, normalize_pem(raw_key))
-    inst_id = os.environ.get("ROOMLOCK_REVIEWER_INSTALLATION_ID", "").strip()
     if not inst_id:
         installs = api_request("/app/installations", jwt)
         for inst in installs:
