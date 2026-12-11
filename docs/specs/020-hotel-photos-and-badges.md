@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 004, 005, 006 |
-| Implementation PRs | [#62](https://github.com/artaro/roomlock/pull/62) |
+| Implementation PRs | [#62](https://github.com/artaro/roomlock/pull/62), [#65](https://github.com/artaro/roomlock/pull/65) |
 
 ## 1. Summary
 
@@ -291,7 +291,7 @@ At 1280 px and a pixel ratio of 1, a card needs 224 px and a room row 96 px, so 
 ## 9. Tasks
 
 - [x] PR 1 ([#62](https://github.com/artaro/roomlock/pull/62)): Migration `000002`, the seed's photo keys and perks with the unchanged-data checksum, the photo files and `CREDITS.md`, and the runbook's reseed line (R1, R8, R9).
-- [ ] PR 2: OpenAPI 0.5.0 first, then the search and detail queries, types and handlers, contract and agreement tests (R2–R6). In the same PR, regenerate `web/src/lib/api/schema.ts` and add the new fields to `web/src/fixtures/`, with no UI change, so `main`'s web job stays green (section 6, rollout). Measure and record R7 after it merges.
+- [x] PR 2 ([#65](https://github.com/artaro/roomlock/pull/65)): OpenAPI 0.5.0 first, then the search and detail queries, types and handlers, contract and agreement tests (R2–R6). In the same PR, regenerate `web/src/lib/api/schema.ts` and add the new fields to `web/src/fixtures/`, with no UI change, so `main`'s web job stays green (section 6, rollout). Measure and record R7 after it merges (measured in PR 3's summary; section 11 gets it at Done).
 - [ ] PR 3: Web: HotelPhoto with the image, PerkBadges, fixtures, mockups and `/design`, the e2e tests and the stack test (R10–R19). Screenshots of every changed state for Art.
 
 ## 10. Risks and open questions
