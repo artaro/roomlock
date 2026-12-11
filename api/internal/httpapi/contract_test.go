@@ -105,6 +105,19 @@ func (c *contract) operation(path, method string) map[string]any {
 	return op
 }
 
+// methods lists the HTTP methods the contract documents for a path.
+func (c *contract) methods(path string) []string {
+	paths, _ := c.doc["paths"].(map[string]any)
+	item, _ := paths[path].(map[string]any)
+	var out []string
+	for _, m := range []string{"get", "post", "put", "patch", "delete"} {
+		if _, ok := item[m]; ok {
+			out = append(out, strings.ToUpper(m))
+		}
+	}
+	return out
+}
+
 // statuses lists the response codes the contract documents for an operation.
 func (c *contract) statuses(path, method string) []string {
 	responses, _ := c.operation(path, method)["responses"].(map[string]any)
@@ -128,6 +141,13 @@ func (c *contract) check(path, method string, rec *httptest.ResponseRecorder) er
 	if !ok {
 		return fmt.Errorf("status %s is not documented for %s %s (documented: %v); body %s",
 			code, method, path, c.statuses(path, method), rec.Body)
+	}
+	// A response documented with no content (204) must have no body.
+	if _, hasRef := resp["$ref"]; !hasRef && resp["content"] == nil {
+		if rec.Body.Len() != 0 {
+			return fmt.Errorf("status %s of %s %s documents no body, got %q", code, method, path, rec.Body)
+		}
+		return nil
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		return fmt.Errorf("Content-Type = %q, want application/json", ct)
@@ -173,7 +193,7 @@ func TestContract_ResponsesMatchOpenAPI(t *testing.T) {
 	dbDown := errors.New("pq: connection refused")
 
 	const search = "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12"
-	cases := []struct {
+	hotelCases := []struct {
 		name, path, url string
 		hotels          *fakeSearcher
 		want            int
@@ -196,34 +216,136 @@ func TestContract_ResponsesMatchOpenAPI(t *testing.T) {
 		{"detail: database error", "/hotels/{id}", "/hotels/42", &fakeSearcher{err: dbDown}, 500},
 	}
 
+	cases := authContractCases(t)
+	for _, tc := range hotelCases {
+		cases = append(cases, contractCase{tc.name, tc.path, newTestRouter(tc.hotels), req{method: http.MethodGet, path: tc.url}, tc.want})
+	}
+
 	seen := map[string]bool{}
 	ran := 0
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ran++
-			rec := getPath(newTestRouter(tc.hotels), tc.url)
-			if rec.Code != tc.want {
-				t.Fatalf("status = %d, want %d; body %s", rec.Code, tc.want, rec.Body)
-			}
-			if err := c.check(tc.path, http.MethodGet, rec); err != nil {
-				t.Fatal(err)
-			}
-			seen[tc.path+" "+fmt.Sprint(rec.Code)] = true
+			runContractCase(t, c, tc)
+			seen[tc.q.method+" "+tc.path+" "+fmt.Sprint(tc.want)] = true
 		})
 	}
 
-	// Every documented response of every operation is exercised above.
-	// Skipped when -run picked only some of the cases.
+	// Every documented response of every operation, for every method, is
+	// exercised above. Skipped when -run picked only some of the cases.
 	if ran < len(cases) {
 		return
 	}
 	paths, _ := c.doc["paths"].(map[string]any)
 	for path := range paths {
-		for _, code := range c.statuses(path, http.MethodGet) {
-			if !seen[path+" "+code] {
-				t.Errorf("openapi.yaml documents %s for GET %s, but no case here produces it", code, path)
+		for _, method := range c.methods(path) {
+			for _, code := range c.statuses(path, method) {
+				if !seen[method+" "+path+" "+code] {
+					t.Errorf("openapi.yaml documents %s for %s %s, but no case here produces it", code, method, path)
+				}
 			}
 		}
+	}
+}
+
+// contractCase is one request whose response is checked against the contract.
+type contractCase struct {
+	name, path string // path as written in openapi.yaml
+	h          http.Handler
+	q          req
+	want       int
+}
+
+func runContractCase(t *testing.T, c *contract, tc contractCase) {
+	t.Helper()
+	rec := tc.q.do(tc.h)
+	if rec.Code != tc.want {
+		t.Fatalf("status = %d, want %d; body %s", rec.Code, tc.want, rec.Body)
+	}
+	if err := c.check(tc.path, tc.q.method, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// authContractCases produce every documented status of the spec 008 endpoints.
+func authContractCases(t *testing.T) []contractCase {
+	t.Helper()
+	svc := newFakeAuth()
+	svc.addUser("guest@example.com", "validpassword12", "guest")
+	svc.addUser("admin@example.com", "validpassword12", "admin")
+	guest, admin := svc.addSession(t, "guest@example.com"), svc.addSession(t, "admin@example.com")
+	h := authRouter(svc, nil, true)
+	down := newFakeAuth()
+	down.err = errDBDown
+	hDown := authRouter(down, nil, true)
+	creds := credsBody("new@example.com", "validpassword12")
+
+	return []contractCase{
+		{"signup: created", "/auth/signup", h, req{method: "POST", path: "/auth/signup", body: creds}, 201},
+		{"signup: bad email", "/auth/signup", h, req{method: "POST", path: "/auth/signup", body: credsBody("nope", "validpassword12")}, 400},
+		{"signup: taken", "/auth/signup", h, req{method: "POST", path: "/auth/signup", body: credsBody("guest@example.com", "validpassword12")}, 409},
+		{"signup: database error", "/auth/signup", hDown, req{method: "POST", path: "/auth/signup", body: creds}, 500},
+		{"login: ok", "/auth/login", h, req{method: "POST", path: "/auth/login", body: credsBody("guest@example.com", "validpassword12")}, 200},
+		{"login: unknown field", "/auth/login", h, req{method: "POST", path: "/auth/login", body: `{"email":"a@b.co","password":"x","role":"admin"}`}, 400},
+		{"login: wrong password", "/auth/login", h, req{method: "POST", path: "/auth/login", body: credsBody("guest@example.com", "wrong")}, 401},
+		{"login: database error", "/auth/login", hDown, req{method: "POST", path: "/auth/login", body: creds}, 500},
+		{"logout: no cookie", "/auth/logout", h, req{method: "POST", path: "/auth/logout"}, 204},
+		{"logout: database error", "/auth/logout", hDown, req{method: "POST", path: "/auth/logout", cookies: cookie(guest)}, 500},
+		{"me: ok", "/auth/me", h, req{method: "GET", path: "/auth/me", cookies: cookie(admin)}, 200},
+		{"me: no cookie", "/auth/me", h, req{method: "GET", path: "/auth/me"}, 401},
+		{"me: database error", "/auth/me", hDown, req{method: "GET", path: "/auth/me", cookies: cookie(guest)}, 500},
+		{"admin summary: ok", "/admin/summary", h, req{method: "GET", path: "/admin/summary", cookies: cookie(admin)}, 200},
+		{"admin summary: no cookie", "/admin/summary", h, req{method: "GET", path: "/admin/summary"}, 401},
+		{"admin summary: guest", "/admin/summary", h, req{method: "GET", path: "/admin/summary", cookies: cookie(guest)}, 403},
+		{"admin summary: database error", "/admin/summary", hDown, req{method: "GET", path: "/admin/summary", cookies: cookie(guest)}, 500},
+	}
+}
+
+// Spec 008 R15: the auth and admin endpoints match the contract, and the
+// checker catches drift in them, including a body on a 204.
+func TestContract_R15_AuthAndAdminEndpoints(t *testing.T) {
+	c := loadContract(t)
+	info, _ := c.doc["info"].(map[string]any)
+	if info["version"] != "0.6.0" {
+		t.Errorf("info.version = %v, want 0.6.0", info["version"])
+	}
+	comps, _ := c.doc["components"].(map[string]any)
+	schemes, _ := comps["securitySchemes"].(map[string]any)
+	if sc, _ := schemes["sessionCookie"].(map[string]any); sc["type"] != "apiKey" || sc["in"] != "cookie" || sc["name"] != "roomlock_session" {
+		t.Errorf("securitySchemes.sessionCookie = %v", schemes["sessionCookie"])
+	}
+	for _, tc := range authContractCases(t) {
+		t.Run(tc.name, func(t *testing.T) { runContractCase(t, c, tc) })
+	}
+
+	respond := func(status int, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		if body != "" {
+			rec.Header().Set("Content-Type", "application/json")
+		}
+		rec.WriteHeader(status)
+		_, _ = rec.WriteString(body)
+		return rec
+	}
+	const user = `"id":1,"email":"a@b.co","role":"guest"`
+	for _, tc := range []struct {
+		name, method, path string
+		rec                *httptest.ResponseRecorder
+	}{
+		{"body on a 204", "POST", "/auth/logout", respond(204, `{}`)},
+		{"401 on logout", "POST", "/auth/logout", respond(401, `{"error":"unauthorized"}`)},
+		{"user without createdAt", "GET", "/auth/me", respond(200, `{"data":{`+user+`}}`)},
+		{"unknown role", "GET", "/auth/me", respond(200, `{"data":{"id":1,"email":"a@b.co","role":"owner","createdAt":"2027-01-01T00:00:00Z"}}`)},
+		{"password hash in the user", "POST", "/auth/login", respond(200, `{"data":{`+user+`,"createdAt":"2027-01-01T00:00:00Z","passwordHash":"x"}}`)},
+		{"unknown error code", "POST", "/auth/login", respond(401, `{"error":"wrong_password"}`)},
+		{"negative count", "GET", "/admin/summary", respond(200, `{"data":{"users":-1,"admins":0,"activeSessions":0}}`)},
+		{"404 on admin summary", "GET", "/admin/summary", respond(404, `{"error":"not_found"}`)},
+	} {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			if err := c.check(tc.path, tc.method, tc.rec); err == nil {
+				t.Fatal("the contract accepted it")
+			}
+		})
 	}
 }
 

@@ -182,4 +182,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #68 | 008 | nit | spec-accuracy | Section 6.4 sets Cache-Control: no-store only in the noStore group middleware, omitting RequireAuth and RequireRole themselves despite R10 and standalone R10/R11 tests | Updated section 6.4 so `RequireAuth` and `RequireRole` also set `Cache-Control: no-store` on entry alongside `noStore` on `/auth` and `/admin` | - |
 | #73 | 008 | - | none | Light code review of spec 008 PR 1 (auth schema, Argon2id hasher, validators, token/session store, COOKIE_SECURE): no findings | - | - |
 | #73 | 008 | - | none | Security and concurrency review of spec 008 PR 1 (auth schema, Argon2id hasher, validators, token/session store, COOKIE_SECURE config): no findings | - | - |
+| #74 | 008 | - | none | Light code review of spec 008 PR 2 (auth/admin HTTP endpoints, middleware, cleanup loop, OpenAPI 0.6.0, contract tests): no findings | - | - |
+| #74 | 008 | - | none | Security and concurrency review of spec 008 PR 2 (auth/admin HTTP endpoints, RequireAuth/RequireRole middleware, cookie handling, session cleanup lifecycle): no findings | - | - |
 <!-- review-log:end -->

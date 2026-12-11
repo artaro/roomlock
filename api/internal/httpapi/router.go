@@ -23,6 +23,9 @@ type Deps struct {
 	DB     Pinger
 	Hotels Hotels
 	Now    func() time.Time // injectable clock for tests; defaults to time.Now
+
+	Auth         AuthService // spec 008
+	CookieSecure bool        // spec 008 R9: Secure on the session cookie
 }
 
 // NewRouter builds the HTTP handler for the API.
@@ -54,6 +57,20 @@ func NewRouter(d Deps) http.Handler {
 
 	r.Get("/hotels", searchHotels(logger, d.Hotels, d.Now))
 	r.Get("/hotels/{id}", getHotel(logger, d.Hotels, d.Now))
+
+	// Spec 008: accounts. Every /auth and /admin response is no-store.
+	requireAuth := RequireAuth(d.Auth, d.Now, logger)
+	r.Route("/auth", func(r chi.Router) {
+		r.Use(noStore)
+		r.Post("/signup", signUp(logger, d.Auth, d.Now, d.CookieSecure))
+		r.Post("/login", logIn(logger, d.Auth, d.Now, d.CookieSecure))
+		r.Post("/logout", logOut(logger, d.Auth, d.CookieSecure))
+		r.With(requireAuth).Get("/me", getMe)
+	})
+	r.Route("/admin", func(r chi.Router) {
+		r.Use(noStore, requireAuth, RequireRole("admin"))
+		r.Get("/summary", getAdminSummary(logger, d.Auth, d.Now))
+	})
 
 	return r
 }
