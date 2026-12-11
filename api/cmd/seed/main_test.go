@@ -9,8 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// catalogTestLock: see testPool (same value in internal/hotel and internal/hold).
+const catalogTestLock = 20091
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -18,7 +22,22 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	pool, err := pgxpool.New(context.Background(), url)
+	ctx := context.Background()
+	// These tests TRUNCATE the catalog inside a transaction. TRUNCATE takes
+	// table locks in its own order, so it can deadlock with another
+	// package's test that reads or writes the same tables in a different
+	// order. Holding the catalog test lock exclusively for the whole test
+	// keeps internal/hotel and internal/hold tests (which hold it shared)
+	// out of the way. Session-level: released when lockConn closes.
+	lockConn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockConn.Exec(ctx, `SELECT pg_advisory_lock($1)`, catalogTestLock); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lockConn.Close(ctx) })
+	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +479,6 @@ func TestSeed_R9_EveryKeyHasFiles(t *testing.T) {
 	}
 }
 
-
 // Spec 008 R13: seed -reset truncates hotels and everything that hangs off
 // them, but never users or sessions.
 func TestSeed_R13_ResetPreservesUsersAndSessions(t *testing.T) {
@@ -492,5 +510,50 @@ func TestSeed_R13_ResetPreservesUsersAndSessions(t *testing.T) {
 	}
 	if users != 1 || sessions != 1 {
 		t.Errorf("after seed -reset: %d users and %d sessions, want 1 and 1", users, sessions)
+	}
+}
+
+// Spec 009 R11: seed -reset clears holds with the catalog (TRUNCATE ...
+// CASCADE through room_types) and keeps users and sessions.
+func TestSeed_R11_ResetClearsHoldsAndPreservesUsers(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var userID, roomTypeID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ('seed-holds@example.com', 'x') RETURNING id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+		VALUES (sha256('seed-holds'::bytea), $1, now(), now() + interval '7 days')`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `
+		WITH h AS (INSERT INTO hotels (name, city, stars) VALUES ('Seed hold', 'TestCity-seed', 3) RETURNING id)
+		INSERT INTO room_types (hotel_id, name, capacity, base_price) SELECT id, 'Room', 2, 100 FROM h RETURNING id`).Scan(&roomTypeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, idempotency_key, created_at, expires_at)
+		VALUES ($1, $2, '2031-03-01', '2031-03-03', 2, 200, 'seed-k', now(), now() + interval '10 minutes')`, userID, roomTypeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil { // smallOptions has Reset: true
+		t.Fatalf("seed -reset: %v", err)
+	}
+	var holds, users, sessions int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM holds),
+		       (SELECT count(*) FROM users WHERE id = $1),
+		       (SELECT count(*) FROM sessions WHERE user_id = $1)`, userID).Scan(&holds, &users, &sessions); err != nil {
+		t.Fatal(err)
+	}
+	if holds != 0 || users != 1 || sessions != 1 {
+		t.Errorf("after seed -reset: %d holds, %d users, %d sessions; want 0, 1, 1", holds, users, sessions)
 	}
 }
