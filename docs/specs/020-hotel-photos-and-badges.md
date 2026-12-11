@@ -59,7 +59,7 @@ The item has been in BACKLOG.md's "Not yet scheduled" list since spec 005. Art p
 | R4 | THE API SHALL return `freeCancellation` and `breakfastIncluded` on every `HotelSummary` of `GET /hotels`, equal to those of the hotel's **from room type**: of the room types that count for the search (they fit the guests, are free every night of the stay, and are inside `minPrice` and `maxPrice`), the one with the lowest stay total, then the lowest `base_price`, then the lowest `id`. Its stay total is the hotel's `fromPrice`. |
 | R5 | For any search without `minPrice` or `maxPrice`, and the same dates and guests, every hotel in the `GET /hotels` results SHALL have the same `photo` as `GET /hotels/{id}`, and the same `freeCancellation` and `breakfastIncluded` as the first room type `GET /hotels/{id}` lists (004 R9's order, which puts that room type first). This extends 004 R10 and its test. |
 | R6 | `api/openapi.yaml` SHALL describe the new fields as required, with `photo` as a nullable `Photo` object, and set `info.version` to 0.5.0. The Redocly lint and the P6 contract test SHALL pass, with cases for both a `null` and an object `photo`. |
-| R7 | WHEN the database holds the default seed with photos and perks, the 003 R16 search (both pages) SHALL still complete with p95 under 100 ms, and the 004 R14 detail request with p95 under 50 ms, each measured exactly as those requirements say (same requests, 100 sequential requests, local API and Postgres). |
+| R7 | WHEN the database holds the default seed with photos and perks, the 003 R16 search (both pages) SHALL still complete with p95 under 100 ms, and the 004 R14 detail request with p95 under 50 ms, each measured with the same requests, data and environment as those requirements (100 sequential requests, local API and Postgres), after 5 warm-up requests of the same kind that are not counted. |
 | R8 | THE seed SHALL give each hotel a photo key from `hotel-01` to `hotel-24`, or NULL for about 1 hotel in 20; each room type the key `room-<kind>-1` or `room-<kind>-2`, where `<kind>` is its name in lower case with spaces as hyphens (`room-family-suite-2`); `free_cancellation` true for about 60% of room types and `breakfast_included` for about 40%. These values SHALL come from a second random stream, so the same flags produce exactly the same hotels, room types and inventory as before this spec, and the same photo keys and perks on every run. |
 | R9 | `web/public/photos/` SHALL hold, for every key the seed can write (24 hotel and 10 room keys), a `<key>-1280.webp` of 1280 × 720 px and at most 200 KB and a `<key>-640.webp` of 640 × 360 px and at most 60 KB, and no other image. `web/public/photos/CREDITS.md` SHALL list each key with its source URL, photographer and licence (Unsplash License or Pexels License only). The directory SHALL total at most 5 MB. |
 | R10 | WHEN `photo` is an object, HotelPhoto SHALL render an `<img>` with `src` = `url`, `srcset` = `"<smallUrl> 640w, <url> 1280w"`, a `sizes` value matching its slot (section 6), `alt=""`, `width="1280"`, `height="720"` and `object-fit: cover`, filling the slot that 005 sized. WHEN `photo` is `null`, it SHALL render 005's placeholder unchanged. |
@@ -89,7 +89,7 @@ The item has been in BACKLOG.md's "Not yet scheduled" list since spec 005. Art p
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P2, P4):
 
 - [x] P2: no new inputs (R2–R4 are outputs). The seed's new values are constrained by R1's `CHECK` and tested by R8 and R9.
-- [x] P4: R7 reuses the exact requests of 003 R16 and 004 R14; R12 names the viewport and pixel ratio.
+- [x] P4: R7 reuses the exact requests of 003 R16 and 004 R14 and states the warm-up (5 requests, not counted); R12 names the viewport and pixel ratio.
 
 ### Assumptions
 
@@ -228,7 +228,9 @@ components:
 
 **Photos.** Sourced by the implementer from Unsplash or Pexels (licences that allow free commercial use without permission), cropped to 16:9, and exported as WebP at quality about 75 in both widths. Hotel photos show exteriors, lobbies and pools; room photos show a bed of the right kind (a family suite has more than one bed). `CREDITS.md` has one table row per key. A web unit test (`node:fs`, no new dependency) reads each file's RIFF/VP8 header for its size and checks R9's dimensions, byte limits, total and credits rows.
 
-**HotelPhoto** (`web/src/components/roomlock/hotel-photo.tsx`) becomes a client component with props `photo: Photo | null`, `sizes: string`, `priority?: boolean` and `className`. The slot `div` keeps its classes and `--photo` background; the `<img>` is absolutely positioned inside it (`absolute inset-0 size-full object-cover`), so the slot's size never depends on the image (R11). `onError` sets a `failed` state that renders the placeholder icon instead (R13). It uses a plain `<img>` with one `eslint-disable-next-line @next/next/no-img-element` and a comment saying why (section 7).
+**HotelPhoto** (`web/src/components/roomlock/hotel-photo.tsx`) becomes a client component with props `photo: Photo | null`, `sizes: string`, `priority?: boolean` and `className`. The slot `div` keeps its classes and `--photo` background and gains `relative overflow-hidden`: `relative` makes it the box the `<img>` is positioned in, and `overflow-hidden` lets the callers' `rounded-lg` and `rounded-xl` clip the image's corners. The `<img>` is absolutely positioned inside it (`absolute inset-0 size-full object-cover`), so the slot's size never depends on the image (R11).
+
+A failed load (R13) is recorded as `failedUrl`, the URL that failed, and the placeholder shows while `failedUrl === photo.url`. Keying it to the URL means a component that later receives another photo tries again instead of staying on the placeholder. Two paths set it. `onError` catches a failure after hydration. Because `/search` and `/hotels/[id]` render the `<img>` on the server, the browser can finish a 404 before React attaches `onError`, so a `useEffect` also checks the element on mount (`img.complete && img.naturalWidth === 0` means it already failed). R13's e2e test serves a 404 for one photo on a server-rendered page, which covers the second path. It uses a plain `<img>` with one `eslint-disable-next-line @next/next/no-img-element` and a comment saying why (section 7).
 
 | Slot | `sizes` | Loading |
 | --- | --- | --- |
@@ -238,9 +240,9 @@ components:
 
 At 1280 px and a pixel ratio of 1, a card needs 224 px and a room row 96 px, so the browser picks the 640 file (R12). A phone at 375 px and a ratio of 2 needs 686 px for a card and picks the 1280 file, which is right for a full-width image; the hero at 1280 px needs 864 px and picks the 1280 file too.
 
-**PerkBadges** (`web/src/components/roomlock/perk-badges.tsx`): takes `freeCancellation`, `breakfastIncluded` and `align: "start" | "end"`, and renders nothing when both are false. RoomTypeRow puts it in the "Up to N guests" line (a `flex-wrap` row, R14); HotelCard puts it inside the right-aligned price block, above "from" (R15). Neither changes the price's column, which is what keeps its right edge fixed.
+**PerkBadges** (`web/src/components/roomlock/perk-badges.tsx`): takes `freeCancellation`, `breakfastIncluded` and `align: "start" | "end"`, and renders nothing when both are false. RoomTypeRow puts it in the "Up to N guests" line (a `flex-wrap` row, R14). A sold-out row is greyed with `text-muted-foreground`, which a Badge's own `text-secondary-foreground` would override, so PerkBadges takes `muted?: boolean` and then uses `text-muted-foreground` on the same `bg-secondary`. That pair already meets 005 R2, because `secondary` equals `muted`. No `opacity-*` is used, since it would fail R16's contrast check; HotelCard puts it inside the right-aligned price block, above "from" (R15). Neither changes the price's column, which is what keeps its right edge fixed.
 
-**Rollout.** Migration and API land first (PR 2) and are safe for the old web app, which ignores unknown fields. Until the web app ships, `next build` uses the regenerated schema, so the web PR must land right after. On staging, the columns are NULL and false until the reseed. To fill them at once: `sudo k3s kubectl -n roomlock-staging create job reseed-now --from=cronjob/reseed`, added to the runbook in PR 1.
+**Rollout.** The migration (PR 1) only adds columns, so the running API ignores them. The API change (PR 2) is safe for the running web app, which ignores unknown fields. But every merge to `main` runs every CI job (`ci_changes.py --all`), including the web job's check that `web/src/lib/api/schema.ts` matches `api/openapi.yaml` and 005 R10's check of the fixtures against the contract. So PR 2 also regenerates `schema.ts` and adds the new required fields to `web/src/fixtures/` (with no change to what the pages show), and `main` stays green and deployable between PR 2 and PR 3. On staging, the columns are NULL and false until the reseed. To fill them at once: `sudo k3s kubectl -n roomlock-staging create job reseed-now --from=cronjob/reseed`, added to the runbook in PR 1.
 
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P1, P3):
 
@@ -289,8 +291,8 @@ At 1280 px and a pixel ratio of 1, a card needs 224 px and a room row 96 px, so 
 ## 9. Tasks
 
 - [ ] PR 1: Migration `000002`, the seed's photo keys and perks with the unchanged-data checksum, the photo files and `CREDITS.md`, and the runbook's reseed line (R1, R8, R9).
-- [ ] PR 2: OpenAPI 0.5.0 first, then the search and detail queries, types and handlers, contract and agreement tests (R2–R6). Measure and record R7 after it merges.
-- [ ] PR 3: Web: regenerate the schema, HotelPhoto with the image, PerkBadges, fixtures, mockups and `/design`, the e2e tests and the stack test (R10–R19). Screenshots of every changed state for Art.
+- [ ] PR 2: OpenAPI 0.5.0 first, then the search and detail queries, types and handlers, contract and agreement tests (R2–R6). In the same PR, regenerate `web/src/lib/api/schema.ts` and add the new fields to `web/src/fixtures/`, with no UI change, so `main`'s web job stays green (section 6, rollout). Measure and record R7 after it merges.
+- [ ] PR 3: Web: HotelPhoto with the image, PerkBadges, fixtures, mockups and `/design`, the e2e tests and the stack test (R10–R19). Screenshots of every changed state for Art.
 
 ## 10. Risks and open questions
 
@@ -321,3 +323,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 ## Changelog
 
 - 2026-12-11: Draft created from the "Not yet scheduled" backlog item. The search-to-detail agreement on perks (R5) and the search timing were prototyped against the seed before the requirements were written.
+- 2026-12-11: Independent full review (1 blocker, 2 should-fix, 2 nits), all fixed. PR 2 now regenerates the web schema and fixtures, because every merge to `main` runs the web job. HotelPhoto's slot gets `relative overflow-hidden`, and a failed load is caught on mount too (a server-rendered 404 can finish before hydration) and keyed to the URL. R7 states its warm-up. Sold-out rows grey their badges with `muted` rather than opacity.

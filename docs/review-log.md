@@ -158,4 +158,9 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #53 | - | should-fix | other: workflow-idempotency | SKILL.md Step 3.3 gates security review on code-review marker instead of checking agy-security-review independently | Step 3.3 now checks `agy-code-review` and `agy-security-review` markers independently | - |
 | #53 | - | should-fix | input-validation | post_review.py forwards short commit SHAs verbatim to GitHub reviews API causing HTTP 422 | Added `resolve_commit_id()` to validate 40-char SHAs and resolve abbreviated SHAs against PR head | - |
 | #54 | 007 | - | none | Light review of staging environment main-only policy check: no findings | - | - |
+| #57 | 020 | blocker | spec-accuracy | PR 2 updates api/openapi.yaml without syncing web schema/fixtures, breaking main CI and blocking staging deploy | PR 2 now regenerates `schema.ts` and the fixtures with no UI change; rollout section rewritten | - |
+| #57 | 020 | should-fix | spec-accuracy | HotelPhoto design uses absolute inset-0 img without adding relative overflow-hidden to the slot div | Slot div gains `relative overflow-hidden` | - |
+| #57 | 020 | should-fix | spec-accuracy | HotelPhoto onError-only fallback misses pre-hydration SSR 404s and stale failed state on photo.url change (R13) | Failure keyed to the URL (`failedUrl`) and also checked on mount (`complete && naturalWidth === 0`) | - |
+| #57 | 020 | nit | reproducibility | R7 omits the warm-up request count required by P4 | R7 states 5 uncounted warm-up requests | P4 |
+| #57 | 020 | nit | spec-accuracy | PerkBadges design omits how sold-out room rows grey badges (R14) while preserving R16 contrast | PerkBadges takes `muted` and uses `text-muted-foreground` on `bg-secondary`, no opacity | - |
 <!-- review-log:end -->
