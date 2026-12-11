@@ -15,32 +15,32 @@ A PR's kind comes from the files it changes (`gh pr diff --name-only`), never fr
 
 ## Who does what
 
-Two AI agents from different vendors work on Roomlock, so the one that reviews a piece of work never wrote it. Art is the only person who approves and merges.
+Two AI agents from different vendors work on Roomlock, so the one that reviews a piece of work never wrote it. Art is the only person who approves and merges. Since 2026-12-11 (Art's decision), Antigravity plans and reviews, and Claude writes the code.
 
 | Area | Owner | Branches | What it covers |
 | --- | --- | --- | --- |
-| Specs, process and close-out | **Claude** | `spec/*`, `docs/*`, `claude/*` | Drafts specs from the template (with the P1 seed queries), fixes spec review findings, commits their review-log rows on the spec branch. Owns this file, `CLAUDE.md`, `docs/adr/`, `docs/specs/BACKLOG.md`, and the final `docs(NNN): mark spec NNN Done …` PR, then closes the spec's milestone. |
-| Implementation | **Antigravity** (dev agent) | `feat/*`, `fix/*` | Implements one planned PR at a time from a merged spec: code, OpenAPI first (P6), tests named by requirement ID, review-log rows on its own branch, and the plain-language summary. Records measured numbers in the PR summary for the spec's Outcome. Creates the milestone and the `NNN PR n: …` issues once a spec merges. |
+| Specs, process and close-out | **Antigravity** (planner) | `spec/*`, `docs/*` | Drafts specs from the template (with the P1 seed queries), fixes spec review findings, commits their review-log rows on the spec branch. Owns this file, `CLAUDE.md`, `docs/adr/`, `docs/specs/BACKLOG.md`, the spec's milestone and `NNN PR n: …` issues, and the final `docs(NNN): mark spec NNN Done …` PR, then closes the milestone. |
+| Implementation | **Claude** (coder) | `claude/*` (its sessions can push nowhere else) | Implements one planned PR at a time from a merged spec: code, OpenAPI first (P6), tests named by requirement ID, review-log rows on its own branch, and the plain-language summary. Moves the spec to `Implementing` in its first PR and records measured numbers in the PR summary for the spec's Outcome. Also fixes CI and staging deploys. |
 | Antigravity's harness | **Antigravity** | `chore/antigravity-harness` | Its prompts, subagents and skills under `.agents/`. Rules for both agents stay in [CLAUDE.md](CLAUDE.md), which [AGENTS.md](AGENTS.md) points to. |
-| Independent review | **Antigravity reviewer subagents**, posting as `roomlock-reviewer[bot]` | none (comments only) | A fresh subagent with no shared conversation history, seeing only the PR diff, the repository and the spec. It comments; it never approves, merges or pushes to another agent's branch. |
+| Independent review | **Antigravity reviewer subagents**, posting as `roomlock-reviewer[bot]` | none (comments only) | A fresh subagent with no shared conversation history, seeing only the PR diff, the repository and the spec. It reviews Claude's code PRs and Antigravity's own spec PRs. It comments; it never approves, merges or pushes to another agent's branch. |
 | Approval and merge | **Art** | `main` (squash merge) | Approves specs, prevention rules and categories by merging, and merges every PR. |
 
 ### Work queue
 
-Antigravity starts `NNN PR k` only when all of these hold:
+Claude starts `NNN PR k` when Art asks, and only when all of these hold:
 
 - spec `NNN` is on `main` with Status `Approved` or `Implementing`;
 - issue `NNN PR k: …` is open, and every `NNN PR j` issue with `j < k` is closed;
-- no other `feat/*` or `fix/*` PR is open, so only one implementation PR is in flight at a time.
+- no other implementation PR is open, so only one is in flight at a time.
 
 ### Handoff signals
 
-- **Spec review.** When a spec PR's `CI ok` is green, Antigravity checks the PR's reviews for `<!-- agy-spec-review: <head_sha> -->` with the PR's current head commit. If there is none, it runs a fresh reviewer subagent (full review, below) and posts one review with `gh pr review --comment`, starting with `**[Independent AI Reviewer Subagent]**`. The review groups findings by `blocker`, `should-fix` and `nit`, gives ready-to-paste `docs/review-log.md` rows (fix column `TODO`, or one `none` row when clean), and ends with the marker. Claude fixes the findings and commits the rows with their fixes; the new head commit gets a new review, until one is clean.
-- **Spec merged.** Antigravity sees the merge, creates the `NNN Title` milestone and the `NNN PR k: …` issues from section 9 (see [Tracking on GitHub](#tracking-on-github)), and starts PR 1.
-- **Implementation review.** On its own `feat/*` or `fix/*` PR, once `CI ok` is green, Antigravity runs a fresh reviewer subagent (light review, plus a security reviewer for risky specs), fixes or answers the findings (at most 2 rounds), logs them, updates the summary and stops for Art.
-- **Review-log conflicts.** `docs/review-log.md` is append-only, so a spec PR and a `feat/*` PR merged near each other can conflict on its last lines. The author of the PR that is still open rebases its own branch onto `origin/main` (or merges `main` into it) and keeps both sets of rows; nobody rewrites another agent's branch.
-- **Spec done.** Claude does not poll GitHub: it works when Art asks, or when a PR it opened gets activity, so a `roomlock-reviewer[bot]` review on Claude's spec PR wakes it. After the last planned PR merges, Art asks Claude for the Done PR.
-- **GitHub identities.** Antigravity acts through its own GitHub Apps, so its work never appears as Art's: `roomlock-reviewer[bot]` (Contents read-only, Pull requests read and write) for reviews, and optionally `roomlock-dev[bot]` for implementation PRs and issues. Reviews still use `--comment` (never `--approve` or `--request-changes`) and carry the reviewer prefix.
+- **Spec review.** When a spec PR's `CI ok` is green, Antigravity checks the PR's reviews for `<!-- agy-spec-review: <head_sha> -->` with the PR's current head commit. If there is none, it runs a fresh reviewer subagent (full review, below) and posts one review with `gh pr review --comment`, starting with `**[Independent AI Reviewer Subagent]**`. The review groups findings by `blocker`, `should-fix` and `nit`, gives ready-to-paste `docs/review-log.md` rows (fix column `TODO`, or one `none` row when clean), and ends with the marker. Antigravity's planner fixes the findings and commits the rows with their fixes; the new head commit gets a new review, until one is clean.
+- **Spec merged.** Antigravity sees the merge, sets the spec's Status to `Approved` (the merged file still says `In review`), and creates the `NNN Title` milestone and the `NNN PR k: …` issues from section 9 (see [Tracking on GitHub](#tracking-on-github)). Then Art asks Claude for PR 1.
+- **Implementation review.** On Claude's PR, once `CI ok` is green, Antigravity runs a fresh reviewer subagent (light review, plus a security reviewer for risky specs) and posts its findings as one review with ready-to-paste review-log rows. Claude fixes or answers them (at most 2 rounds), commits the rows, updates the summary and stops for Art.
+- **Review-log conflicts.** `docs/review-log.md` is append-only, so a spec PR and an implementation PR merged near each other can conflict on its last lines. The author of the PR that is still open merges `main` into its own branch and keeps both sets of rows; nobody rewrites another agent's branch.
+- **Polling.** Claude does not poll GitHub: it works when Art asks, or when a PR it opened gets activity, so a `roomlock-reviewer[bot]` review on Claude's PR wakes it. After the last planned PR merges, Antigravity opens the Done PR from the numbers in Claude's PR summaries.
+- **GitHub identities.** Antigravity acts through its own GitHub Apps, so its work never appears as Art's: `roomlock-reviewer[bot]` (Contents read-only, Pull requests read and write) for reviews, and optionally `roomlock-dev[bot]` for spec PRs, milestones and issues. Reviews still use `--comment` (never `--approve` or `--request-changes`) and carry the reviewer prefix.
 - **Schedule.** Antigravity polls on a low-frequency schedule during active hours (paused, or run by hand, during sprints), exits after one turn when there is nothing to do, and never runs past its plan's quota (AI Credit Overages: Never).
 
 ## Branches
@@ -52,7 +52,7 @@ Antigravity starts `NNN PR k` only when all of these hold:
 | `chore/` | Tooling, CI, dependencies |
 | `docs/` | Documentation only |
 | `spec/` | A new or changed spec, with no code |
-| `claude/` | A Claude session's branch. What kind of PR it is follows from its files, as above |
+| `claude/` | A Claude session's branch, used for Claude's implementation and fix PRs. What kind of PR it is follows from its files, as above |
 
 Keep branches small and short-lived (ideally merged within a day or two).
 
@@ -70,7 +70,7 @@ Keep branches small and short-lived (ideally merged within a day or two).
 
 ## Independent AI review
 
-Specs are written by Claude, code by Antigravity, and both are approved by Art, who reviews intent and decisions rather than every line of Go. To make up for that, PRs get a second, independent review before they are handed over, by a fresh Antigravity reviewer subagent that did not write the work and only sees the PR, the repository and the spec. Its review is posted as a PR comment (see [Handoff signals](#handoff-signals)).
+Specs are written by Antigravity, code by Claude, and both are approved by Art, who reviews intent and decisions rather than every line of Go. To make up for that, PRs get a second, independent review before they are handed over, by a fresh Antigravity reviewer subagent that did not write the work and only sees the PR, the repository and the spec. Its review is posted as a PR comment (see [Handoff signals](#handoff-signals)).
 
 The review effort goes where it pays off most: the spec. A spec is short, cheap to review, and a problem caught there never becomes code. (Spec 003's review caught a cursor bug that would have caused 500 errors before any code was written.)
 
@@ -85,7 +85,7 @@ The review effort goes where it pays off most: the spec. A spec is short, cheap 
 
 The author fixes every real finding in the same PR, and replies on the PR to explain any finding it disagrees with. Findings and their outcomes are listed in the PR summary. The AI review never approves or merges: only Art does.
 
-This lighter scheme applies from spec 004 on (decided 2026-12-05, to cut review cost); 002 and 003 had full reviews on every PR. Up to spec 007, Claude wrote the code too, and reviews were done by a fresh Claude subagent (`/code-review` at low effort for code PRs, plus `/security-review`); the two-agent split applies from 2026-12-11.
+This lighter scheme applies from spec 004 on (decided 2026-12-05, to cut review cost); 002 and 003 had full reviews on every PR. Up to spec 007, Claude wrote the code too, and reviews were done by a fresh Claude subagent (`/code-review` at low effort for code PRs, plus `/security-review`); the two-agent split applies from 2026-12-11. On 2026-12-11 Art swapped the roles: Antigravity plans and reviews, Claude codes. Spec 020's spec was written by Claude before the swap; its PR 1 by Antigravity, and PRs 2 and 3 by Claude.
 
 ## Learning from review findings
 
@@ -146,9 +146,9 @@ Rows in the review log name the rule that now guards against them (`P1`, …), s
 The markdown files are the source of truth: the spec says what to build, [BACKLOG.md](docs/specs/BACKLOG.md) says in what order. GitHub mirrors them so progress is visible at a glance, from spec 007 on:
 
 - **One milestone per spec**, named `NNN Title` and linking the spec. Every issue and PR for that spec goes in it. Milestones 001–006 were backfilled with their merged PRs and closed.
-- **One issue per planned PR**, created from the spec's section 9 tasks when the spec is approved, titled `NNN PR n: …`. The PR body says `Closes #<issue>`, so merging closes it. Antigravity creates the milestone and these issues when it sees the spec PR merge, since it watches the repository anyway.
+- **One issue per planned PR**, created from the spec's section 9 tasks when the spec is approved, titled `NNN PR n: …`. The PR body says `Closes #<issue>`, so merging closes it. Antigravity, the planner, creates the milestone and these issues when it sees the spec PR merge.
 - **A project board** (Roomlock, owned by `artaro`) with the columns Todo, In progress and Done. Its built-in workflows add every new issue and PR of this repository, and move an item to Done when its issue closes or its PR merges. No Action or token is needed for that.
-- A milestone is closed when its spec is marked Done, by Claude after the Done PR merges.
+- A milestone is closed when its spec is marked Done, by Antigravity after the Done PR merges.
 
 ## Environments
 
