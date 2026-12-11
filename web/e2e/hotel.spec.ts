@@ -25,7 +25,12 @@ test("006 R15: hotel page renders the API's hotel with one API call", async ({
     page
       .getByRole("region", { name: "Rooms" })
       .getByRole("heading", { level: 3 })
-  ).toHaveText(["Garden Double", "River View Deluxe", "Family Suite"]);
+  ).toHaveText([
+    "Garden Double",
+    "River View Deluxe",
+    "City Twin",
+    "Family Suite",
+  ]);
   await expect(page.getByText("Only 2 left")).toBeVisible();
   await expect(page.getByText("Sold out for these dates")).toBeVisible();
   // The page and its <title> share one call.

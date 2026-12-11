@@ -6,6 +6,7 @@ import type { HotelSummary } from "@/fixtures/types";
 import { plural } from "@/lib/dates";
 
 import { HotelPhoto } from "./hotel-photo";
+import { PerkBadges } from "./perk-badges";
 import { Price } from "./price";
 import { Rating, Stars } from "./rating";
 
@@ -25,7 +26,11 @@ export function HotelCard({
 }) {
   return (
     <Card className="flex flex-col overflow-hidden sm:flex-row">
-      <HotelPhoto className="aspect-[16/9] sm:aspect-auto sm:w-56 sm:shrink-0" />
+      <HotelPhoto
+        photo={hotel.photo}
+        sizes="(min-width: 640px) 224px, calc(100vw - 32px)"
+        className="aspect-[16/9] sm:aspect-auto sm:w-56 sm:shrink-0"
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           {/* Long names wrap to two lines, then end with an ellipsis; the full name is in title. */}
@@ -47,6 +52,13 @@ export function HotelCard({
         <Rating value={hotel.rating} />
         <div className="mt-auto flex items-end justify-end gap-4 pt-2">
           <div className="text-right">
+            {/* The perks of the room behind "from", so they sit right above it (020 R15). */}
+            <PerkBadges
+              freeCancellation={hotel.freeCancellation}
+              breakfastIncluded={hotel.breakfastIncluded}
+              align="end"
+              className="mb-1.5"
+            />
             <div className="text-muted-foreground text-xs">from</div>
             <Price
               amount={hotel.fromPrice}

@@ -164,4 +164,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #57 | 020 | nit | reproducibility | R7 omits the warm-up request count required by P4 | R7 states 5 uncounted warm-up requests | P4 |
 | #57 | 020 | nit | spec-accuracy | PerkBadges design omits how sold-out room rows grey badges (R14) while preserving R16 contrast | PerkBadges takes `muted` and uses `text-muted-foreground` on `bg-secondary`, no opacity | - |
 | #65 | 020 | - | none | Light code review of spec 020 PR 2 (API photos, from-room perks, OpenAPI 0.5.0, schema/fixtures): no findings | - | - |
+| #66 | 020 | should-fix | missing-edge-test | Hotel fixture had no room type without perks (R17), and the R14 test never checked a row with no badges or the page without dates | Added the City Twin room with neither perk; R14 now checks it has no badges and the same right edge, and checks perks without dates (gating badges on dates fails the test) | - |
 <!-- review-log:end -->

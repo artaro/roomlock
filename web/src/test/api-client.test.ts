@@ -55,6 +55,7 @@ describe("the API client", () => {
       "DetailResponse",
       "HotelDetail",
       "HotelSummary",
+      "Photo",
       "RoomType",
       "SearchResponse",
     ]);

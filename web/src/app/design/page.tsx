@@ -15,6 +15,7 @@ import {
 import { GuestsStepper } from "@/components/roomlock/guests-stepper";
 import { HotelCard } from "@/components/roomlock/hotel-card";
 import { HotelPhoto } from "@/components/roomlock/hotel-photo";
+import { PerkBadges } from "@/components/roomlock/perk-badges";
 import { Price } from "@/components/roomlock/price";
 import { PriceRangeInput } from "@/components/roomlock/price-range-input";
 import { Rating } from "@/components/roomlock/rating";
@@ -46,7 +47,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleChip } from "@/components/ui/toggle";
 import { hotelAvailable, hotelNoDates } from "@/fixtures/hotel";
-import { SEARCH_VALUES, searchResults } from "@/fixtures/search";
+import { BROKEN_PHOTO, SEARCH_VALUES, searchResults } from "@/fixtures/search";
 
 import {
   CalendarDemo,
@@ -441,7 +442,30 @@ export default function DesignPage() {
       </Section>
 
       <Section id="hotel-photo">
-        <HotelPhoto className="aspect-[16/9] w-72 rounded-xl" />
+        <div className="flex flex-wrap gap-4">
+          {(
+            [
+              ["With a photo", searchResults.data[0].photo],
+              ["Without a photo", null],
+              ["After a failed load", BROKEN_PHOTO],
+            ] as const
+          ).map(([label, photo]) => (
+            <figure key={label} className="space-y-1.5">
+              <HotelPhoto
+                photo={photo}
+                sizes="288px"
+                className="aspect-[16/9] w-72 rounded-xl"
+              />
+              <figcaption className="text-muted-foreground text-xs">
+                {label}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-6">
+          <PerkBadges freeCancellation breakfastIncluded />
+          <PerkBadges freeCancellation breakfastIncluded muted />
+        </div>
       </Section>
 
       <Section id="room-type-row">

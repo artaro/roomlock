@@ -7,6 +7,7 @@ import { plural } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 import { HotelPhoto } from "./hotel-photo";
+import { PerkBadges } from "./perk-badges";
 import { Price } from "./price";
 import { ReserveButton } from "./reserve-button";
 
@@ -26,14 +27,19 @@ export function RoomTypeRow({
     a !== null && a.available && a.roomsLeft >= 1 && a.roomsLeft <= 3;
   return (
     <div
+      data-slot="room-type-row"
       className={cn(
         "flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between",
         soldOut && "text-muted-foreground"
       )}
     >
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
-        {/* Photo slot: full width on phones, a thumbnail from sm up. A placeholder until the API has room images (backlog). */}
-        <HotelPhoto className="aspect-[16/9] w-full shrink-0 rounded-lg sm:aspect-[4/3] sm:w-24 sm:[&_svg]:size-5" />
+        {/* Photo slot: full width on phones, a thumbnail from sm up (020 R10). */}
+        <HotelPhoto
+          photo={room.photo}
+          sizes="(min-width: 640px) 96px, calc(100vw - 64px)"
+          className="aspect-[16/9] w-full shrink-0 rounded-lg sm:aspect-[4/3] sm:w-24 sm:[&_svg]:size-5"
+        />
         <div className="min-w-0 space-y-1">
           {/* "Only N left" sits by the name: it is this room type that is running out. */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -42,9 +48,17 @@ export function RoomTypeRow({
               <Badge variant="urgency">Only {a.roomsLeft} left</Badge>
             )}
           </div>
-          <div className="text-muted-foreground inline-flex items-center gap-1 text-sm">
-            <Users className="size-3.5" aria-hidden />
-            Up to {plural(room.capacity, "guest", "guests")}
+          {/* The room's perks sit on its guests line (020 R14), away from the price. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="text-muted-foreground inline-flex items-center gap-1 text-sm">
+              <Users className="size-3.5" aria-hidden />
+              Up to {plural(room.capacity, "guest", "guests")}
+            </div>
+            <PerkBadges
+              freeCancellation={room.freeCancellation}
+              breakfastIncluded={room.breakfastIncluded}
+              muted={soldOut}
+            />
           </div>
         </div>
       </div>

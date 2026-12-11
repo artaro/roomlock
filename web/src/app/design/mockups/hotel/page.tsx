@@ -90,7 +90,12 @@ export default async function HotelMockup({
           state === "no-dates" ||
           state === "no-fit") && (
           <>
-            <HotelPhoto className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />
+            <HotelPhoto
+              photo={detail.data.photo}
+              sizes="(min-width: 896px) 864px, calc(100vw - 32px)"
+              priority
+              className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]"
+            />
             <HotelOverview hotel={detail.data} />
             <div className="bg-background sticky top-0 z-10 -mx-4 border-y px-4 py-3 sm:mx-0 sm:rounded-xl sm:border">
               <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr] sm:items-end">

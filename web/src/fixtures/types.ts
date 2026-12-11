@@ -10,6 +10,7 @@ type Json<R> = R extends { content: { "application/json": infer B } }
 export type HotelSummary = components["schemas"]["HotelSummary"];
 export type HotelDetail = components["schemas"]["HotelDetail"];
 export type RoomType = components["schemas"]["RoomType"];
+export type Photo = components["schemas"]["Photo"];
 export type Availability = NonNullable<RoomType["availability"]>;
 export type ApiError = components["schemas"]["Error"];
 export type SearchResponse = Json<operations["searchHotels"]["responses"][200]>;

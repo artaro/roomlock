@@ -129,7 +129,12 @@ async function Hotel(props: Props) {
           <ArrowLeft className="size-4" aria-hidden />
           Back to results
         </Link>
-        <HotelPhoto className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]" />
+        <HotelPhoto
+          photo={hotel.photo}
+          sizes="(min-width: 896px) 864px, calc(100vw - 32px)"
+          priority
+          className="aspect-[16/9] w-full rounded-xl sm:aspect-[21/9]"
+        />
         <HotelOverview hotel={hotel} mapHref={osm} />
         {staleLink && (
           <Alert>
