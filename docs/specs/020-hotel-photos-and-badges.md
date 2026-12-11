@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 004, 005, 006 |
 | Implementation PRs | (filled in later) |
 
@@ -324,3 +324,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 
 - 2026-12-11: Draft created from the "Not yet scheduled" backlog item. The search-to-detail agreement on perks (R5) and the search timing were prototyped against the seed before the requirements were written.
 - 2026-12-11: Independent full review (1 blocker, 2 should-fix, 2 nits), all fixed. PR 2 now regenerates the web schema and fixtures, because every merge to `main` runs the web job. HotelPhoto's slot gets `relative overflow-hidden`, and a failed load is caught on mount too (a server-rendered 404 can finish before hydration) and keyed to the URL. R7 states its warm-up. Sold-out rows grey their badges with `muted` rather than opacity.
+- 2026-12-11: Approved: Art merged the spec PR (#57).
