@@ -32,15 +32,37 @@ API_BASE = "https://api.github.com"
 USER_AGENT = "roomlock-reviewer-bot"
 
 
+def _is_valid_pem(pem: str) -> bool:
+    fd, path = tempfile.mkstemp(prefix="rl-chk-", suffix=".pem")
+    try:
+        os.chmod(path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(pem)
+        res = subprocess.run(["openssl", "pkey", "-in", path, "-noout"], capture_output=True)
+        return res.returncode == 0
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
+
+
 def normalize_pem(raw: str) -> str:
     text = raw.strip().replace("\\n", "\n")
     if "BEGIN" not in text:
+        compact = re.sub(r"\s+", "", text)
         try:
-            decoded = base64.b64decode("".join(text.split())).decode("utf-8")
-            if "BEGIN" in decoded:
-                text = decoded
+            decoded_bytes = base64.b64decode(compact, validate=True)
         except Exception as exc:
-            raise ValueError("ROOMLOCK_REVIEWER_PRIVATE_KEY is neither PEM nor base64 PEM") from exc
+            raise ValueError("ROOMLOCK_REVIEWER_PRIVATE_KEY is neither PEM nor base64") from exc
+        decoded_text = decoded_bytes.decode("utf-8", errors="ignore")
+        if "BEGIN" in decoded_text:
+            text = decoded_text
+        else:
+            wrapped = "\n".join(compact[i : i + 64] for i in range(0, len(compact), 64))
+            for label in ("RSA PRIVATE KEY", "PRIVATE KEY"):
+                candidate = f"-----BEGIN {label}-----\n{wrapped}\n-----END {label}-----\n"
+                if _is_valid_pem(candidate):
+                    return candidate
+            raise ValueError("ROOMLOCK_REVIEWER_PRIVATE_KEY is not a valid PEM or DER private key")
     match = re.search(r"-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END \1-----", text, re.S)
     if not match:
         raise ValueError("Could not find PEM header/footer in ROOMLOCK_REVIEWER_PRIVATE_KEY")
