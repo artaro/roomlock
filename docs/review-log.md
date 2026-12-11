@@ -180,4 +180,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #68 | 008 | nit | docs-trail | `Depends on` lists `001` only, though spec 008 modifies artifacts from 002, 006 and 007 | Updated `Depends on` to `001, 002, 006, 007` in spec 008 and `BACKLOG.md` | - |
 | #68 | 008 | nit | missing-edge-test | Section 8 test plan for `TestAuthLogs_R14_NoSecretsLoggedOrReturned` omits asserting `Cookie`/`Set-Cookie` do not appear in `slog` logs | Updated section 8 R14 test plan to assert `Cookie`, `Set-Cookie`, and `roomlock_session` never appear in `slog` output including malformed-cookie error paths | - |
 | #68 | 008 | nit | spec-accuracy | Section 6.4 sets Cache-Control: no-store only in the noStore group middleware, omitting RequireAuth and RequireRole themselves despite R10 and standalone R10/R11 tests | Updated section 6.4 so `RequireAuth` and `RequireRole` also set `Cache-Control: no-store` on entry alongside `noStore` on `/auth` and `/admin` | - |
+| #73 | 008 | - | none | Light code review of spec 008 PR 1 (auth schema, Argon2id hasher, validators, token/session store, COOKIE_SECURE): no findings | - | - |
 <!-- review-log:end -->
