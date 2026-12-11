@@ -101,3 +101,34 @@ test("006 R27: the real API's 400 is shown as a dates message", async ({
     page.getByText("Pick dates from today onwards, for 1 to 30 nights.")
   ).toBeVisible();
 });
+
+// Spec 020 R19: a card's perks are those of the first room on its hotel page.
+test("020 R19: card perks match the hotel page's first room", async ({
+  page,
+}) => {
+  const perks = async (scope: Locator) => {
+    const badges = scope.locator("[data-slot=perk-badges] [data-slot=badge]");
+    return (await badges.allTextContents()).map((t) => t.trim());
+  };
+  await go(
+    page,
+    `/search?city=Bangkok&checkIn=${utcDay(14)}&checkOut=${utcDay(16)}&guests=2`
+  );
+  const cards = results(page);
+  expect(await cards.count()).toBeGreaterThanOrEqual(5);
+  const first5 = [];
+  for (let i = 0; i < 5; i++) {
+    const card = cards.nth(i);
+    first5.push({
+      href: (await card
+        .getByRole("link", { name: /^See rooms at / })
+        .getAttribute("href"))!,
+      perks: await perks(card),
+    });
+  }
+  for (const { href, perks: onCard } of first5) {
+    await go(page, href);
+    const firstRoom = page.locator("[data-slot=room-type-row]").first();
+    expect(await perks(firstRoom), href).toEqual(onCard);
+  }
+});

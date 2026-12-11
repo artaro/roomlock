@@ -11,17 +11,24 @@ const riverside: HotelDetail = {
     "A restored 1920s teak house on the Chao Phraya, five minutes by boat from the Grand Palace. Breakfast is served on the river terrace, and every room has a rain shower.",
   lat: 13.7389,
   lng: 100.4931,
-  photo: null,
+  photo: {
+    url: "/photos/hotel-07-1280.webp",
+    smallUrl: "/photos/hotel-07-640.webp",
+  },
   // The API's order (004 R9): available first, then total price, then base price.
+  // Perks: both, breakfast only, and cancellation on the sold-out row (020 R17).
   roomTypes: [
     {
       id: 11,
       name: "Garden Double",
       capacity: 2,
       basePrice: "3168.00",
-      photo: null,
-      freeCancellation: false,
-      breakfastIncluded: false,
+      photo: {
+        url: "/photos/room-standard-double-1-1280.webp",
+        smallUrl: "/photos/room-standard-double-1-640.webp",
+      },
+      freeCancellation: true,
+      breakfastIncluded: true,
       availability: { available: true, roomsLeft: 6, totalPrice: "6336.00" },
     },
     {
@@ -29,9 +36,12 @@ const riverside: HotelDetail = {
       name: "River View Deluxe",
       capacity: 2,
       basePrice: "4590.00",
-      photo: null,
+      photo: {
+        url: "/photos/room-deluxe-king-2-1280.webp",
+        smallUrl: "/photos/room-deluxe-king-2-640.webp",
+      },
       freeCancellation: false,
-      breakfastIncluded: false,
+      breakfastIncluded: true,
       availability: { available: true, roomsLeft: 2, totalPrice: "9180.00" },
     },
     {
@@ -39,8 +49,11 @@ const riverside: HotelDetail = {
       name: "Family Suite",
       capacity: 4,
       basePrice: "7250.50",
-      photo: null,
-      freeCancellation: false,
+      photo: {
+        url: "/photos/room-family-suite-1-1280.webp",
+        smallUrl: "/photos/room-family-suite-1-640.webp",
+      },
+      freeCancellation: true,
       breakfastIncluded: false,
       availability: { available: false, roomsLeft: 0, totalPrice: null },
     },

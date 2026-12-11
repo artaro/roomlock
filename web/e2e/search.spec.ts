@@ -502,10 +502,15 @@ test("006 R24: no request leaves the origin", async ({ page, baseURL }) => {
   for (const url of [
     "/",
     searchUrl("Bangkok"),
+    `/hotels/1?checkIn=${utcDay(14)}&checkOut=${utcDay(16)}&guests=2`,
     searchUrl("Nowhere"),
     searchUrl("Errorville"),
-  ])
+  ]) {
     await page.goto(url, { waitUntil: "networkidle" });
+    // Bring the lazy photos in too: they must come from this origin (020 R18).
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForLoadState("networkidle");
+  }
   await page
     .getByRole("button", { name: /^Dates/ })
     .first()

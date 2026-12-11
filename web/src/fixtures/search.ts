@@ -1,4 +1,4 @@
-import type { ApiError, SearchResponse } from "./types";
+import type { ApiError, Photo, SearchResponse } from "./types";
 
 // GET /hotels?city=Bangkok&checkIn=2027-01-15&checkOut=2027-01-17&guests=2
 const hotels: SearchResponse["data"] = [
@@ -9,9 +9,12 @@ const hotels: SearchResponse["data"] = [
     stars: 4,
     rating: 8.6,
     fromPrice: "6336.00",
-    photo: null,
-    freeCancellation: false,
-    breakfastIncluded: false,
+    photo: {
+      url: "/photos/hotel-07-1280.webp",
+      smallUrl: "/photos/hotel-07-640.webp",
+    },
+    freeCancellation: true,
+    breakfastIncluded: true,
   },
   {
     id: 2,
@@ -22,7 +25,7 @@ const hotels: SearchResponse["data"] = [
     fromPrice: "2980.50",
     photo: null,
     freeCancellation: false,
-    breakfastIncluded: false,
+    breakfastIncluded: true,
   },
   // 80 characters: wraps to two lines, then truncates (edge case in 005 section 5).
   {
@@ -32,8 +35,11 @@ const hotels: SearchResponse["data"] = [
     stars: 5,
     rating: 9.2,
     fromPrice: "14820.00",
-    photo: null,
-    freeCancellation: false,
+    photo: {
+      url: "/photos/hotel-12-1280.webp",
+      smallUrl: "/photos/hotel-12-640.webp",
+    },
+    freeCancellation: true,
     breakfastIncluded: false,
   },
   {
@@ -43,7 +49,10 @@ const hotels: SearchResponse["data"] = [
     stars: 2,
     rating: 7.1,
     fromPrice: "1890.00",
-    photo: null,
+    photo: {
+      url: "/photos/hotel-21-1280.webp",
+      smallUrl: "/photos/hotel-21-640.webp",
+    },
     freeCancellation: false,
     breakfastIncluded: false,
   },
@@ -80,3 +89,9 @@ export const SEARCH_VALUES = {
 // The mockups' "today": their fixed stay must stay pickable after its dates pass,
 // so the pickers that show SEARCH's dates use this instead of the real clock.
 export const MOCKUP_EARLIEST = new Date(2027, 0, 5);
+
+// A photo whose files don't exist: the /design page's failed-load state (020 R13).
+export const BROKEN_PHOTO: Photo = {
+  url: "/photos/missing-1280.webp",
+  smallUrl: "/photos/missing-640.webp",
+};
