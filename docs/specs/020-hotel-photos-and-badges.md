@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 004, 005, 006 |
-| Implementation PRs | [#62](https://github.com/artaro/roomlock/pull/62), [#65](https://github.com/artaro/roomlock/pull/65) |
+| Implementation PRs | [#62](https://github.com/artaro/roomlock/pull/62), [#65](https://github.com/artaro/roomlock/pull/65), [#66](https://github.com/artaro/roomlock/pull/66) |
 
 ## 1. Summary
 
@@ -292,7 +292,7 @@ At 1280 px and a pixel ratio of 1, a card needs 224 px and a room row 96 px, so 
 
 - [x] PR 1 ([#62](https://github.com/artaro/roomlock/pull/62)): Migration `000002`, the seed's photo keys and perks with the unchanged-data checksum, the photo files and `CREDITS.md`, and the runbook's reseed line (R1, R8, R9).
 - [x] PR 2 ([#65](https://github.com/artaro/roomlock/pull/65)): OpenAPI 0.5.0 first, then the search and detail queries, types and handlers, contract and agreement tests (R2–R6). In the same PR, regenerate `web/src/lib/api/schema.ts` and add the new fields to `web/src/fixtures/`, with no UI change, so `main`'s web job stays green (section 6, rollout). Measure and record R7 after it merges (measured in PR 3's summary; section 11 gets it at Done).
-- [ ] PR 3: Web: HotelPhoto with the image, PerkBadges, fixtures, mockups and `/design`, the e2e tests and the stack test (R10–R19). Screenshots of every changed state for Art.
+- [x] PR 3 ([#66](https://github.com/artaro/roomlock/pull/66)): Web: HotelPhoto with the image, PerkBadges, fixtures, mockups and `/design`, the e2e tests and the stack test (R10–R19). Screenshots of every changed state for Art.
 
 ## 10. Risks and open questions
 
@@ -306,7 +306,26 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in three implementation PRs: [#62](https://github.com/artaro/roomlock/pull/62) (migration `000002`, deterministic second-RNG seed for photos and perks, 34 two-width WebP photo pairs with `CREDITS.md`, and the staging reseed runbook line), [#65](https://github.com/artaro/roomlock/pull/65) (OpenAPI 0.5.0, `photoFor`, search from-room `array_agg` perks, detail photos and perks, contract and agreement tests, plus regenerated `schema.ts` and neutral fixtures), and [#66](https://github.com/artaro/roomlock/pull/66) (`HotelPhoto` with `srcset`/`sizes` and mount/error fallback, `PerkBadges`, updated search cards, hotel page, `/design`, and unit/Playwright/stack e2e tests). All 19 requirements (R1–R19) have passing named tests or recorded measurements, verified by `make check-specs`.
+
+**Measurements:**
+
+- **R7 (API latency after PR 2):** Measured on 2026-12-11 in a dev container with Postgres 16 and the default seed (500 hotels, 135,810 inventory rows, 480 hotels with a photo), local API built from `main` at `1f100b2`. Exact 003 R16 search (`checkIn` 2026-12-18, `checkOut` 2026-12-21; 37 matches, 20 on page 1 and 17 on page 2, `nextCursor: null` on page 2) and 004 R14 detail request (hotel ids 1 to 20, 5 each). Each run: 5 uncounted warm-up requests followed by 100 sequential requests.
+
+| Request | p50 | p95 | max | Target p95 |
+| --- | --- | --- | --- | --- |
+| Search page 1 | 16.5 ms | 21.6 ms | 26.4 ms | < 100 ms |
+| Search page 2 (via `nextCursor`) | 13.7 ms | 18.9 ms | 22.2 ms | < 100 ms |
+| Hotel detail | 0.9 ms | 1.2 ms | 2.0 ms | < 50 ms |
+
+  All three met their targets. Search is a few milliseconds slower than 003's 2026-12-05 baseline (p95 15.1 and 17.2 ms) in a different container; hotel detail is unchanged.
+- **R9 (self-hosted photo assets):** 34 licensed Pexels photographs (24 hotel exteriors/lobbies/pools, 10 room interiors covering all five seeded room types), 68 WebP files total: 1280 × 720 max 177.4 KB (limit 200 KB), 640 × 360 max 54.2 KB (limit 60 KB), total directory size 3.94 MB (4,131,227 bytes, limit 5 MB).
+
+**What surprised us and lessons:**
+
+- **Rollout coupling caught before code.** Every merge to `main` runs the web job, which checks `web/src/lib/api/schema.ts` and fixtures against `api/openapi.yaml`. Catching that in the full spec review (#57) led PR 2 to regenerate the schema and add neutral fixture fields, keeping `main` green and deployable between PR 2 and PR 3.
+- **Image pull latency versus rollout deadlines.** While #62 deployed, GHCR took 4 m 1 s to deliver the 92 MB web image, using up the 4-minute rollout timeout and triggering a rollback. #63 added a `prepull` Job before migrations so rollout deadlines measure container startup rather than registry download speed.
+- **Role swap mid-spec.** PR 1 (#62) was implemented by Antigravity before Art swapped roles on 2026-12-11 (#64); PR 2 (#65) and PR 3 (#66) were implemented by Claude and reviewed by `roomlock-reviewer[bot]`. The light review on PR 3 caught a missing no-perk room type in the hotel fixture and untested no-badge and no-dates paths in R14.
 
 ## 12. Interview notes
 
@@ -326,3 +345,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-11: Independent full review (1 blocker, 2 should-fix, 2 nits), all fixed. PR 2 now regenerates the web schema and fixtures, because every merge to `main` runs the web job. HotelPhoto's slot gets `relative overflow-hidden`, and a failed load is caught on mount too (a server-rendered 404 can finish before hydration) and keyed to the URL. R7 states its warm-up. Sold-out rows grey their badges with `muted` rather than opacity.
 - 2026-12-11: Approved: Art merged the spec PR (#57).
 - 2026-12-11: Implementing. PR 1 (#62) merged. From PR 2 on, Claude writes the code and Antigravity reviews, after Art swapped the roles.
+- 2026-12-11: Done. Built in #62, #65 and #66. R7 measured after PR 2 and recorded in section 11.
