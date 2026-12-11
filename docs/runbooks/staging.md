@@ -61,8 +61,10 @@ sudo k3s kubectl -n roomlock-staging port-forward deploy/api 18080:8080 &
 PF_PID=$!; sleep 2 # give the port-forward a moment to listen
 # Type the password at the prompt, so it stays out of the shell history.
 read -rs -p 'Password: ' PW; echo
-curl -s -X POST http://127.0.0.1:18080/auth/signup -H 'Content-Type: application/json' \
-  -d "$(printf '{"email":"%s","password":"%s"}' 'you@example.com' "$PW")"; unset PW
+# printf is a shell builtin, so the password never shows up in a process's arguments (ps).
+printf '{"email":"%s","password":"%s"}' 'you@example.com' "$PW" |
+  curl -s -X POST http://127.0.0.1:18080/auth/signup -H 'Content-Type: application/json' --data-binary @-
+unset PW
 sudo kill "$PF_PID" # the port-forward runs as root
 sudo k3s kubectl -n roomlock-staging exec deploy/api -- /promote -email you@example.com -role admin
 ```
