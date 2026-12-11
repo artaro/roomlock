@@ -142,6 +142,14 @@ run_job() {
   return 1
 }
 
+# --- 3b. Pull the web image onto the node before anything changes ---------------
+# A slow registry once took 4 minutes for this pull, which used up the rollout's
+# whole readiness limit (R9). The real image, even in the missing-image drill, so
+# the drill still fails in the rollout. Nothing is migrated or rolled out if it fails.
+run_job prepull-web.yaml "prepull-$short-$RUN" "$REG/roomlock-web:$sha" 600 ||
+  fail "the web image could not be pulled within 10 minutes; nothing changed"
+say "- web image pulled"
+
 # --- 4. Migrate (R7) and 5. seed an empty database (R24) ---------------------------
 run_job migrate.yaml "migrate-$short-$RUN" "$REG/roomlock-migrate:$sha" 200 ||
   fail "the migration failed; nothing was rolled out and the old pods still serve (R7)"
@@ -186,7 +194,7 @@ merged=$(git show -s --format=%ct "$sha")
 say "- **live**: \`$short\`, $(( $(date +%s) - merged )) s after the commit landed (R12)"
 output result=deployed
 
-# Keep the last 5 migrate and seed Jobs; the rest are history.
-for app in migrate seed; do
+# Keep the last 5 prepull, migrate and seed Jobs; the rest are history.
+for app in prepull migrate seed; do
   k get jobs -l "app=$app" --sort-by=.metadata.creationTimestamp -o name | head -n -5 | xargs -r kubectl -n "$NS" delete
 done

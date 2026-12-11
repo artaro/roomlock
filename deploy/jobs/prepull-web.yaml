@@ -1,0 +1,37 @@
+# Created by the deploy job before migrating, as prepull-<sha7>-<run id>.
+# Pulling the web image onto the node can take minutes when GHCR is slow
+# (4 m 1 s for 92 MB on 2026-12-11). Doing it here keeps the pull out of the
+# rollout's 4-minute readiness limit (R9), which should only measure startup.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: NAME
+  namespace: roomlock-staging
+  labels:
+    app: prepull
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prepull
+          image: IMAGE
+          imagePullPolicy: IfNotPresent # the rollout's default for a tag, so it reuses this pull
+          command: ["node", "-e", ""]
+          resources:
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
