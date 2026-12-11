@@ -2,8 +2,8 @@
 """Zero-token deterministic triage gate for Roomlock's Orca Antigravity automation.
 
 Checks GitHub PRs, milestones, issues, and origin/main specs against the role
-boundaries in CONTRIBUTING.md (Antigravity plans, closes out, maintains its
-harness, and runs independent AI reviews; Claude codes; Art approves and merges).
+boundaries in CONTRIBUTING.md (Antigravity runs independent AI reviews and
+maintains its harness; Claude plans, codes and closes out; Art approves and merges).
 
 Exit codes:
   0  Actionable work exists for Antigravity (prints chosen action summary)
@@ -363,111 +363,8 @@ def evaluate_state(
                 blocked,
             )
 
-    # Pre-index milestones, issues, and open PRs by spec number
-    milestones_by_spec: dict[str, dict[str, Any]] = {}
-    for ms in milestones:
-        m = re.match(r"^(\d{3})\s+", ms.get("title") or "")
-        if m:
-            milestones_by_spec[m.group(1)] = ms
-
-    issues_by_spec: dict[str, list[dict[str, Any]]] = {}
-    for issue in issues:
-        m = re.match(r"^(\d{3})\s+PR\s+\d+:", issue.get("title") or "", re.I)
-        if m:
-            issues_by_spec.setdefault(m.group(1), []).append(issue)
-
-    open_prs_by_spec: dict[str, list[dict[str, Any]]] = {}
-    for pr in open_prs:
-        files = [f.get("path", "") if isinstance(f, dict) else str(f) for f in (pr.get("files") or [])]
-        snum = extract_spec_num(files, pr.get("title") or "", pr.get("body") or "", pr.get("headRefName") or "")
-        if snum:
-            open_prs_by_spec.setdefault(snum, []).append(pr)
-
-    # Priority 3: Post-merge Spec Approved setup (milestone, section-9 issues, Approved PR)
-    for spec in specs:
-        num = spec["num"]
-        status = (spec.get("spec_status") or spec.get("backlog_status") or "").strip()
-        ms = milestones_by_spec.get(num)
-        spec_issues = issues_by_spec.get(num) or []
-        spec_open_prs = open_prs_by_spec.get(num) or []
-
-        if status.lower() == "in review":
-            has_approved_pr = any(
-                re.match(rf"^docs\({num}\):\s*mark spec {num}\s+Approved\b", p.get("title") or "", re.I)
-                for p in spec_open_prs
-            )
-            needs: list[str] = []
-            if not ms:
-                needs.append("milestone")
-            if not spec_issues:
-                needs.append("issues")
-            if not has_approved_pr:
-                needs.append("approved_pr")
-            if needs:
-                return (
-                    {
-                        "action": "setup_approved_spec",
-                        "spec": num,
-                        "title": spec["title"],
-                        "file": spec["file"],
-                        "needs": needs,
-                    },
-                    blocked,
-                )
-
-        if status.lower() in ("approved", "implementing"):
-            needs = []
-            if not ms:
-                needs.append("milestone")
-            if not spec_issues:
-                needs.append("issues")
-            if needs:
-                return (
-                    {
-                        "action": "setup_approved_spec",
-                        "spec": num,
-                        "title": spec["title"],
-                        "file": spec["file"],
-                        "needs": needs,
-                    },
-                    blocked,
-                )
-
-    # Priority 4: Post-merge Spec Close-out (Done PR) & Milestone closure
-    for spec in specs:
-        num = spec["num"]
-        status = (spec.get("spec_status") or spec.get("backlog_status") or "").strip()
-        ms = milestones_by_spec.get(num)
-        spec_issues = issues_by_spec.get(num) or []
-        spec_open_prs = open_prs_by_spec.get(num) or []
-
-        if status.lower() in ("approved", "implementing"):
-            if spec_issues and all((i.get("state") or "").upper() == "CLOSED" for i in spec_issues):
-                if not spec_open_prs:
-                    return (
-                        {
-                            "action": "close_out_spec",
-                            "spec": num,
-                            "title": spec["title"],
-                            "file": spec["file"],
-                            "closed_issues": [i["number"] for i in spec_issues],
-                        },
-                        blocked,
-                    )
-
-        if status.lower() == "done":
-            if ms and (ms.get("state") or "").lower() == "open":
-                return (
-                    {
-                        "action": "close_milestone",
-                        "spec": num,
-                        "title": spec["title"],
-                        "milestone_number": ms.get("number"),
-                        "milestone_title": ms.get("title"),
-                    },
-                    blocked,
-                )
-
+    # Post-merge setup, close-out and milestone closure are Claude's work since
+    # 2026-12-11 (CONTRIBUTING.md, Who does what), so nothing else is actionable.
     return None, blocked
 
 

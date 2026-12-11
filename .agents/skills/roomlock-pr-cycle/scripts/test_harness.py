@@ -255,49 +255,35 @@ class TestPrecheckClassificationAndLogic(unittest.TestCase):
         self.assertEqual(action["action"], "fix_own_pr")
         self.assertEqual(action["reason"], "spec_review_findings")
 
-    def test_post_merge_setup_close_out_and_milestone_closure(self) -> None:
-        # 1. Merged spec still In review -> setup_approved_spec
-        action, _ = precheck.evaluate_state(
-            open_prs=[],
-            specs=[{"num": "009", "title": "Room holds", "file": "docs/specs/009-room-holds.md", "spec_status": "In review"}],
-            milestones=[],
-            issues=[],
-            compare_files_fn=lambda _n, _a, _b: None,
-            creds_ok=True,
-            creds_reason=None,
-        )
-        self.assertEqual(action["action"], "setup_approved_spec")
-        self.assertEqual(action["needs"], ["milestone", "issues", "approved_pr"])
-
-        # 2. All PR issues closed + no open PRs -> close_out_spec
-        action, _ = precheck.evaluate_state(
-            open_prs=[],
-            specs=[{"num": "008", "title": "Accounts and auth", "file": "docs/specs/008-accounts-and-auth.md", "spec_status": "Implementing"}],
-            milestones=[{"number": 9, "title": "008 Accounts and auth", "state": "open"}],
-            issues=[
-                {"number": 69, "title": "008 PR 1: schema", "state": "CLOSED"},
-                {"number": 70, "title": "008 PR 2: handlers", "state": "CLOSED"},
-                {"number": 71, "title": "008 PR 3: promote", "state": "CLOSED"},
-            ],
-            compare_files_fn=lambda _n, _a, _b: None,
-            creds_ok=True,
-            creds_reason=None,
-        )
-        self.assertEqual(action["action"], "close_out_spec")
-
-        # 3. Spec Done + milestone still open -> close_milestone
-        action, _ = precheck.evaluate_state(
-            open_prs=[],
-            specs=[{"num": "008", "title": "Accounts and auth", "file": "docs/specs/008-accounts-and-auth.md", "spec_status": "Done"}],
-            milestones=[{"number": 9, "title": "008 Accounts and auth", "state": "open"}],
-            issues=[],
-            compare_files_fn=lambda _n, _a, _b: None,
-            creds_ok=True,
-            creds_reason=None,
-        )
-        self.assertEqual(action["action"], "close_milestone")
-        self.assertEqual(action["milestone_number"], 9)
-
+    def test_post_merge_setup_close_out_and_milestone_closure_are_left_to_claude(self) -> None:
+        # Since 2026-12-11 Claude owns the Approved PR, milestones, issues, the
+        # Done PR and milestone closure, so none of these states is actionable
+        # for Antigravity.
+        cases = [
+            ([{"num": "009", "title": "Room holds", "file": "docs/specs/009-room-holds.md", "spec_status": "In review"}], [], []),
+            (
+                [{"num": "008", "title": "Accounts and auth", "file": "docs/specs/008-accounts-and-auth.md", "spec_status": "Implementing"}],
+                [{"number": 9, "title": "008 Accounts and auth", "state": "open"}],
+                [{"number": 69, "title": "008 PR 1: schema", "state": "CLOSED"}],
+            ),
+            (
+                [{"num": "008", "title": "Accounts and auth", "file": "docs/specs/008-accounts-and-auth.md", "spec_status": "Done"}],
+                [{"number": 9, "title": "008 Accounts and auth", "state": "open"}],
+                [],
+            ),
+        ]
+        for specs, milestones, issues in cases:
+            action, blocked = precheck.evaluate_state(
+                open_prs=[],
+                specs=specs,
+                milestones=milestones,
+                issues=issues,
+                compare_files_fn=lambda _n, _a, _b: None,
+                creds_ok=True,
+                creds_reason=None,
+            )
+            self.assertIsNone(action)
+            self.assertEqual(blocked, [])
 
 if __name__ == "__main__":
     unittest.main()
