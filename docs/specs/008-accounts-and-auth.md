@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 001, 002, 006, 007 |
-| Implementation PRs | [#73](https://github.com/artaro/roomlock/pull/73), [#74](https://github.com/artaro/roomlock/pull/74) |
+| Implementation PRs | [#73](https://github.com/artaro/roomlock/pull/73), [#74](https://github.com/artaro/roomlock/pull/74), [#75](https://github.com/artaro/roomlock/pull/75) |
 
 ## 1. Summary
 
@@ -495,7 +495,7 @@ Note on Redocly lint: `POST /auth/logout` intentionally defines no `4xx` respons
 
 - [x] PR 1 ([#73](https://github.com/artaro/roomlock/pull/73)): Migration `000003_auth_sessions` (up/down), `internal/auth` package (Argon2id + 4-slot semaphore, email/password validators, token generation/hashing, Postgres repository, expired-session cleanup), `COOKIE_SECURE` config, `deploy/base/api.yaml` (`256Mi` memory limit, `COOKIE_SECURE: "true"`), `docker-compose.yml` (`COOKIE_SECURE: "false"`), and `seed -reset` user-preservation test (R1, R2, R3 semaphore/manifest, R4 validators, R8, R9 config, R13).
 - [x] PR 2 ([#74](https://github.com/artaro/roomlock/pull/74)): OpenAPI `0.6.0` first + regenerated `web/src/lib/api/schema.ts`, extended `contract_test.go` (all methods + `204`), HTTP handlers and middleware (`POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `GET /admin/summary`, `RequireAuth`, `RequireRole`), router and `cmd/api` cleanup loop wiring, concurrency test, and no-secret-leak test (R3 concurrency, R4–R11, R14, R15).
-- [ ] PR 3: Operator CLI `api/cmd/promote`, `/promote` copied into `api/Dockerfile`, staging runbook update (`docs/runbooks/staging.md`), and R16 latency measurements recorded in the PR summary (R12, R16).
+- [x] PR 3 ([#75](https://github.com/artaro/roomlock/pull/75)): Operator CLI `api/cmd/promote`, `/promote` copied into `api/Dockerfile`, staging runbook update (`docs/runbooks/staging.md`), and R16 latency measurements recorded in the PR summary (R12, R16).
 
 ## 10. Risks and open questions
 
@@ -508,7 +508,28 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in three implementation PRs: [#73](https://github.com/artaro/roomlock/pull/73) (migration `000003_auth_sessions`, `internal/auth` Argon2id hasher with 4-slot concurrency semaphore, email/password validators, SHA-256 session token store, expired-session cleanup loop, `COOKIE_SECURE` config, `deploy/base/api.yaml` bumped to `256Mi`, and `seed -reset` user-preservation test), [#74](https://github.com/artaro/roomlock/pull/74) (OpenAPI `0.6.0` and regenerated `web/src/lib/api/schema.ts`, multi-method and `204` contract tests, `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `GET /admin/summary`, `RequireAuth` and `RequireRole` middleware, `cmd/api` cleanup loop wiring, concurrency test, and no-secret-leak test), and [#75](https://github.com/artaro/roomlock/pull/75) (`api/cmd/promote` operator CLI shipped as `/promote` in `api/Dockerfile`, staging admin-promotion runbook in `docs/runbooks/staging.md`, and R16 latency measurements). All 16 requirements (R1–R16) have passing named tests or recorded measurements, verified by `make check-specs` (0 errors, 0 warnings).
+
+**Measurements:**
+
+- **R16 (auth latency after PR 3):** Measured on 2026-12-11 against a local API built from PR #75 (`main` at `d68e821` plus PR 3), `COOKIE_SECURE=false`, Postgres 16 in the dev container (the spec names Postgres 17; 16 is what the dev container provides), 4 CPUs. Dataset: 1,000 `users` rows and 1,000 active `sessions` rows (`ANALYZE` run). Sequential `curl` requests timed with `%{time_total}`, linear-interpolated percentiles; each login sent the previous session cookie so it rotated and kept active sessions at 1,000. Two runs:
+
+| Request | Warm-up | Counted | p50 | p95 | max | Target |
+| --- | --- | --- | --- | --- | --- | --- |
+| `GET /auth/me`, run 1 | 5 | 100 | 0.7 ms | 1.0 ms | 2.2 ms | p95 < 15 ms |
+| `GET /auth/me`, run 2 | 5 | 100 | 0.6 ms | 1.1 ms | 7.0 ms | p95 < 15 ms |
+| `POST /auth/login`, run 1 | 5 | 20 | 29.7 ms | 41.1 ms | 42.2 ms | p50 15–250 ms, p95 < 300 ms |
+| `POST /auth/login`, run 2 | 5 | 20 | 26.1 ms | 31.1 ms | 31.3 ms | p50 15–250 ms, p95 < 300 ms |
+
+  All requests returned `200` with zero API errors. Both targets met; keeping `POST /auth/login` above the 15 ms lower bound confirms Argon2id runs at its full cost rather than being bypassed or cheapened.
+- **R3 (concurrency bound):** `TestHasher_R3_SemaphoreRespectsLimitAndContext` confirmed 20 concurrent hashes peak at exactly 4 in flight and cancelled waiters return immediately; `TestLogin_R3_ConcurrentSemaphoreBounded` ran 20 simultaneous `POST /auth/login` requests against Postgres with 10 × `200`, 10 × `401`, and zero `500` errors.
+
+**What surprised us and lessons:**
+
+- **Front-loaded spec review paid off on code PRs.** The full spec review on #68 caught 1 blocker and 5 should-fix issues before any code was written—including Go's `encoding/json` silently replacing raw invalid UTF-8 bytes with `U+FFFD`, a shutdown deadlock in the cleanup goroutine, and missing `.UTC()` normalization on `TIMESTAMPTZ` scans. As a result, PR 1 (#73) and PR 2 (#74) passed both light code review and security/concurrency review with zero findings.
+- **Go toolchain coupling in `x/crypto`.** `golang.org/x/crypto` v0.56.0+ requires Go 1.26, which would have silently bumped `api/go.mod` and broken the `golang:1.25-alpine` Docker build; pinning to `v0.55.0` kept the toolchain intact.
+- **Security review catches operational runbooks too.** On PR 3 (#75), `cmd/promote` and the Dockerfile had zero findings, while the light and security reviews caught two real issues in `docs/runbooks/staging.md`: passing the plaintext admin password in `curl -d` command-line arguments (visible in `ps`, fixed by piping from the `printf` builtin into `curl --data-binary @-`) and stopping a `sudo` port-forward with unprivileged `kill %1` (`EPERM`, fixed via `sudo -v`, `PF_PID=$!`, and `sudo kill "$PF_PID"`).
+- **Startup cleanup run.** Running expired-session cleanup once at server start before the hourly ticker keeps frequent staging redeploys from indefinitely postponing cleanup.
 
 ## 12. Interview notes
 
@@ -532,3 +553,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-11: Implementing: PR 1 (migration `000003`, `internal/auth`, `COOKIE_SECURE`, API memory limit) opened by Claude. `golang.org/x/crypto` is pinned to v0.55.0, the newest release that still builds with Go 1.25 (`api/go.mod`, `golang:1.25-alpine`); v0.56.0 and later require Go 1.26.
 - 2026-12-11: PR 2 (HTTP endpoints, middleware, OpenAPI 0.6.0) opened by Claude. `cmd/api` runs the session cleanup at start and then hourly (R13 says hourly; the extra run at start keeps frequent redeploys from postponing cleanup). Validation unit tests for R4's email and password rules live in `internal/auth` as `TestValidate_R4_*`, next to the HTTP-level `TestAuthValidation_R4_CheckOrderAndBoundaries`.
 - 2026-12-11: PR 3 (`cmd/promote`, runbook, R16 measurements) opened by Claude. R16 met: `GET /auth/me` p95 1.0 to 1.1 ms (target < 15 ms), `POST /auth/login` p50 26 to 30 ms and p95 31 to 41 ms (targets p50 15 to 250 ms, p95 < 300 ms), measured on Postgres 16 in the dev container rather than 17; numbers in the PR 3 summary. The runbook documents signing up through a port-forward until spec 011 adds a sign-up page.
+- 2026-12-11: Done. Built in #73, #74 and #75. R16 latency measurements and lessons recorded in section 11.
