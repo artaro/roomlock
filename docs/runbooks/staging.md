@@ -53,6 +53,20 @@ sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
 
 **Reseed staging now** (for example after a migration adds columns the seed fills, instead of waiting for the daily 03:00 Bangkok cron). Run `sudo k3s kubectl -n roomlock-staging create job reseed-now --from=cronjob/reseed`. Delete an earlier `reseed-now` job first if one already exists.
 
+**Make someone an admin** (spec 008 R12). There is no admin password in git or in a Secret: the person signs up with their own password, then an operator promotes them. Until spec 011 adds a sign-up page, sign up through a port-forward on the server, because the API is not exposed outside the cluster:
+
+```bash
+sudo k3s kubectl -n roomlock-staging port-forward deploy/api 18080:8080 &
+# Type the password at the prompt, so it stays out of the shell history.
+read -rs -p 'Password: ' PW; echo
+curl -s -X POST http://127.0.0.1:18080/auth/signup -H 'Content-Type: application/json' \
+  -d "$(printf '{"email":"%s","password":"%s"}' 'you@example.com' "$PW")"; unset PW
+kill %1
+sudo k3s kubectl -n roomlock-staging exec deploy/api -- /promote -email you@example.com -role admin
+```
+
+A password containing `"` or `\` needs escaping for JSON. `/promote` runs inside the API pod, so it uses the pod's `DATABASE_URL` and no credential is typed. Running it again is harmless; `-role guest` demotes, and the change applies on the user's next request. It exits non-zero, changing nothing, on an unknown email, a role other than `guest` or `admin`, or extra arguments.
+
 ## 5. Fire drills
 
 Actions → **Staging fire drill** → *Run workflow* on `main`, then pick a drill. Both are expected to end red while staging keeps serving the live commit (spec 007 section 6.6):
