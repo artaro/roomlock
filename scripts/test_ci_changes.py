@@ -26,6 +26,7 @@ expect(["README.md", "CONTRIBUTING.md", "docs/review-log.md"], docs_only=True, e
 # Agent prompts, subagents and skills build nothing (2026-12-11)
 expect([".agents/agents/roomlock-reviewer.md", ".agents/skills/roomlock-pr-cycle/SKILL.md", "AGENTS.md"], docs_only=True, everything=False, api=False, web=False, deploy=False)
 expect([".agents/agents/roomlock-reviewer.md", "web/src/a.ts"], docs_only=False, web=True)
+expect([".claude/skills/caveman/SKILL.md", ".claude/skills/caveman/NOTICE", "CLAUDE.md"], docs_only=True, everything=False, api=False, web=False, deploy=False)
 # Only the root .agents/ folder counts, not one nested in an app
 expect(["web/.agents/x.md"], docs_only=False, web=True)
 # A .md inside api/ or web/ is that app's change, not docs-only

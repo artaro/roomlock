@@ -10,8 +10,8 @@ outputs, one `name=true|false` per line:
   everything  CI or shared tooling changed (.github/**, scripts/**, Makefile,
               docker-compose.yml, .editorconfig, .gitignore), or a file
               matched no rule at all, so the filter fails safe
-  docs_only   every file is under docs/ or .agents/ (agent prompts, which no
-              build reads), or is a root-level *.md
+  docs_only   every file is under docs/, .agents/ or .claude/ (agent prompts
+              and skills, which no build reads), or is a root-level *.md
 
 `--all` (used on pushes to main and manual runs) sets everything to true.
 An empty change list also runs everything: CI can't tell what changed.
@@ -25,7 +25,7 @@ TOOLING_FILES = {"Makefile", "docker-compose.yml", ".editorconfig", ".gitignore"
 LOCKFILES = {"web/package-lock.json", "api/go.sum"}
 
 
-DOCS = ("docs/", ".agents/")
+DOCS = ("docs/", ".agents/", ".claude/")
 
 
 def is_docs(path):
