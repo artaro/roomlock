@@ -18,7 +18,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 020 | [Hotel photos and amenity badges](020-hotel-photos-and-badges.md) | Self-hosted hotel and room photos, "Free cancellation" and "Breakfast included" badges on room rows and search cards | Responsive images (`srcset`, `sizes`), layout shift, lazy loading, argmin in SQL, expand-only migrations | 004, 005, 006 | Done |
 | **M3** | **Booking core** | | | | |
 | 008 | [Accounts and auth](008-accounts-and-auth.md) | Sign up, log in, sessions, guest and admin roles | Password hashing (argon2id), JWT vs sessions, middleware, authorization | 001, 002, 006, 007 | Done |
-| 009 | Room holds: no double booking | Hold a room for 10 minutes with zero oversells under a concurrency test whose load the spec fixes; idempotent requests; hold expiry | Transactions, row locks (`SELECT … FOR UPDATE`), isolation levels, idempotency keys, background jobs | 004, 008 | Not started |
+| 009 | [Room holds: no double booking](009-room-holds.md) | Hold a room for 10 minutes with zero oversells under a concurrency test whose load the spec fixes; idempotent requests; hold expiry | Transactions, row locks (`SELECT … FOR UPDATE`), isolation levels, idempotency keys, background jobs | 002, 004, 006, 008 | In review |
 | 010 | Payment, confirmation and cancellation | Fake payment provider, confirm or release holds, cancel bookings, "My trips" | State machines, failure handling and timeouts, compensating actions | 009 | Not started |
 | 011 | Checkout and account pages | Sign-in, checkout with hold timer, confirmation, My trips UI | Form state, optimistic UI vs server truth, auth in Next.js | 006, 010 | Not started |
 | **M4** | **Reliability and scale** | | | | |
