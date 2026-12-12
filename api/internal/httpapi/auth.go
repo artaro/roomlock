@@ -32,7 +32,7 @@ type AuthService interface {
 
 const (
 	sessionCookie = "roomlock_session"
-	maxAuthBody   = 4096
+	maxJSONBody   = 4096
 )
 
 type userJSON struct {
@@ -57,9 +57,12 @@ type credentials struct {
 
 func bodyError(msg string) *FieldError { return &FieldError{Field: "body", Message: msg} }
 
-// decodeCredentials reads a signup or login body: R4 steps 1 and 2. Missing
-// fields and JSON null decode as "" and fail on their own field later.
-func decodeCredentials(w http.ResponseWriter, r *http.Request, dst *credentials) *FieldError {
+// decodeJSONObject reads a strict JSON object body into dst: exactly one
+// Content-Type: application/json, at most 4096 bytes, valid UTF-8, a single
+// object with no unknown fields and nothing after it. shape is the message
+// for a body that does not decode into dst. Shared by auth (spec 008 R4
+// steps 1 and 2) and holds (spec 009 R2 steps 2 and 3).
+func decodeJSONObject(w http.ResponseWriter, r *http.Request, dst any, shape string) *FieldError {
 	cts := r.Header.Values("Content-Type")
 	if len(cts) != 1 {
 		return bodyError("send exactly one Content-Type: application/json header")
@@ -67,7 +70,7 @@ func decodeCredentials(w http.ResponseWriter, r *http.Request, dst *credentials)
 	if mt, _, err := mime.ParseMediaType(cts[0]); err != nil || mt != "application/json" {
 		return bodyError("Content-Type must be application/json")
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAuthBody))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBody))
 	if err != nil {
 		return bodyError("must be at most 4096 bytes")
 	}
@@ -81,12 +84,18 @@ func decodeCredentials(w http.ResponseWriter, r *http.Request, dst *credentials)
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return bodyError("must be a JSON object with only string fields email and password")
+		return bodyError(shape)
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return bodyError("must contain a single JSON object")
 	}
 	return nil
+}
+
+// decodeCredentials reads a signup or login body: R4 steps 1 and 2. Missing
+// fields and JSON null decode as "" and fail on their own field later.
+func decodeCredentials(w http.ResponseWriter, r *http.Request, dst *credentials) *FieldError {
+	return decodeJSONObject(w, r, dst, "must be a JSON object with only string fields email and password")
 }
 
 // cookieState says what extractSessionCookie found.

@@ -216,7 +216,7 @@ func TestContract_ResponsesMatchOpenAPI(t *testing.T) {
 		{"detail: database error", "/hotels/{id}", "/hotels/42", &fakeSearcher{err: dbDown}, 500},
 	}
 
-	cases := authContractCases(t)
+	cases := append(authContractCases(t), holdContractCases(t)...)
 	for _, tc := range hotelCases {
 		cases = append(cases, contractCase{tc.name, tc.path, newTestRouter(tc.hotels), req{method: http.MethodGet, path: tc.url}, tc.want})
 	}
@@ -305,10 +305,8 @@ func authContractCases(t *testing.T) []contractCase {
 // checker catches drift in them, including a body on a 204.
 func TestContract_R15_AuthAndAdminEndpoints(t *testing.T) {
 	c := loadContract(t)
-	info, _ := c.doc["info"].(map[string]any)
-	if info["version"] != "0.6.0" {
-		t.Errorf("info.version = %v, want 0.6.0", info["version"])
-	}
+	// Spec 009 R13: the version is checked by the newest spec's contract
+	// test only, so a version bump doesn't break this one.
 	comps, _ := c.doc["components"].(map[string]any)
 	schemes, _ := comps["securitySchemes"].(map[string]any)
 	if sc, _ := schemes["sessionCookie"].(map[string]any); sc["type"] != "apiKey" || sc["in"] != "cookie" || sc["name"] != "roomlock_session" {

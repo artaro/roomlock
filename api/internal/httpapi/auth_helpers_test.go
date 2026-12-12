@@ -176,8 +176,9 @@ func authRouter(svc AuthService, logger *slog.Logger, secure bool) http.Handler 
 // req describes one request in a test.
 type req struct {
 	method, path, body string
-	contentTypes       []string // nil means application/json when there is a body
-	cookies            []string // raw "name=value" pairs, sent in one Cookie header
+	contentTypes       []string    // nil means application/json when there is a body
+	cookies            []string    // raw "name=value" pairs, sent in one Cookie header
+	header             http.Header // extra headers, e.g. Idempotency-Key (spec 009)
 }
 
 func (q req) do(h http.Handler) *httptest.ResponseRecorder {
@@ -190,6 +191,11 @@ func (q req) do(h http.Handler) *httptest.ResponseRecorder {
 	}
 	if len(q.cookies) > 0 {
 		r.Header.Set("Cookie", strings.Join(q.cookies, "; "))
+	}
+	for name, values := range q.header {
+		for _, v := range values {
+			r.Header.Add(name, v)
+		}
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)

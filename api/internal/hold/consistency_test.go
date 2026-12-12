@@ -11,6 +11,7 @@ import (
 // Spec 009 R11: a hold takes a room out of hotel detail and search at once,
 // with the same price; expiring it gives the room back.
 func TestRepoHolds_R11_HotelAvailabilityConsistency(t *testing.T) {
+	lockExpiry(t)
 	f := newFixture(t)
 	ctx := context.Background()
 	rt := f.roomType(2, 2, day(0), day(3), price("1234.50"))
