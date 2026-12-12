@@ -169,6 +169,12 @@ func checkStayRange(in, out, today time.Time) (Stay, error) {
 	return stay, nil
 }
 
+// ParseStay validates a required check-in and check-out pair. Room holds
+// (spec 009 R2) use it so search, hotel detail and holds share one rule.
+func ParseStay(checkIn, checkOut string, today time.Time) (Stay, error) {
+	return parseStay(checkIn, checkOut, today)
+}
+
 // parseStay validates a required check-in and check-out pair.
 func parseStay(checkIn, checkOut string, today time.Time) (Stay, error) {
 	in, err := parseDate("checkIn", checkIn)

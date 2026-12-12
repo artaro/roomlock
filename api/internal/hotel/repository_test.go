@@ -14,6 +14,12 @@ import (
 // locally unless TEST_DATABASE_URL is set, e.g.
 //
 //	TEST_DATABASE_URL=postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable go test ./...
+//
+// catalogTestLock is the advisory lock key that keeps test packages that
+// write the catalog apart from cmd/seed's TRUNCATE tests (same value in
+// cmd/seed and internal/hold).
+const catalogTestLock = 20091
+
 func testTx(t *testing.T) pgx.Tx {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -24,6 +30,12 @@ func testTx(t *testing.T) pgx.Tx {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
+	}
+	// Shared side of the catalog test lock: cmd/seed's TRUNCATE tests take it
+	// exclusively, so they never interleave (and deadlock) with these tests.
+	// Held until the connection closes.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock_shared($1)`, catalogTestLock); err != nil {
+		t.Fatalf("catalog test lock: %v", err)
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
