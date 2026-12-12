@@ -287,15 +287,17 @@ func TestHoldLogs_R12_NoSecretsLoggedOrReturned(t *testing.T) {
 		}
 	}
 
-	// The expiry loop logs its errors too.
+	// The expiry loop logs its errors too: the first sweep fails while the
+	// loop is running (logged), the next tick stops it.
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		hold.RunExpiry(ctx, expirerFunc(func() (int, error) { cancel(); return 0, errors.New("sweep failed") }), time.Hour, 0, time.Now, logger)
-		close(done)
-	}()
-	<-done
-	hold.RunExpiry(canceledCtx(), expirerFunc(func() (int, error) { return 0, dbErr }), time.Hour, 0, time.Now, logger)
+	var sweeps int
+	hold.RunExpiry(ctx, expirerFunc(func() (int, error) {
+		sweeps++
+		if sweeps > 1 {
+			cancel()
+		}
+		return 0, dbErr
+	}), time.Millisecond, 0, time.Now, logger)
 
 	for _, secret := range []string{token, failToken, "bogus-cookie-value", "Cookie", "Set-Cookie", sessionCookie} {
 		if strings.Contains(logs.String(), secret) {
@@ -312,7 +314,7 @@ func TestHoldLogs_R12_NoSecretsLoggedOrReturned(t *testing.T) {
 			t.Errorf("raw database error in a body: %s", b)
 		}
 	}
-	if !strings.Contains(logs.String(), "create hold") || !strings.Contains(logs.String(), "get hold") {
+	if !strings.Contains(logs.String(), "create hold") || !strings.Contains(logs.String(), "get hold") || !strings.Contains(logs.String(), "expire holds") {
 		t.Errorf("handler errors were not logged:\n%s", logs.String())
 	}
 }
@@ -320,12 +322,6 @@ func TestHoldLogs_R12_NoSecretsLoggedOrReturned(t *testing.T) {
 type expirerFunc func() (int, error)
 
 func (f expirerFunc) ExpireHolds(context.Context, time.Time, int) (int, error) { return f() }
-
-func canceledCtx() context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	return ctx
-}
 
 // holdContractCases produce every documented status of the spec 009 endpoints.
 func holdContractCases(t *testing.T) []contractCase {

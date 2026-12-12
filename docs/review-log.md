@@ -203,4 +203,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #78 | 009 | nit | spec-accuracy | Concepts overstate the lock hierarchy (CreateHold never locks existing holds rows) and claim strict serializability | Tightened Section 3 Concepts, Section 7, and Section 12 to state acyclic lock acquisition (`CreateHold` never waits on `holds` row locks; `ExpireHolds` goes `holds` → `inventory`) and writer serialization on contested `inventory` rows | - |
 | #83 | 009 | - | none | Light code review of spec 009 PR 1 (holds schema, repository, validators, expiry): no findings | - | - |
 | #83 | 009 | - | none | Security and concurrency review of spec 009 PR 1 (holds migration, validators, CreateHold locking, idempotency, hold cap, GetHold ownership, expiry sweeper): no findings | - | - |
+| #84 | 009 | should-fix | test-robustness | `TestHoldLogs_R12` cancelled the context before `RunExpiry` could log, so the expiry loop's log output was never checked | The first sweep now fails while the loop runs and the test asserts "expire holds" is logged; the next tick cancels | - |
 <!-- review-log:end -->
