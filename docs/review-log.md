@@ -204,4 +204,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #83 | 009 | - | none | Light code review of spec 009 PR 1 (holds schema, repository, validators, expiry): no findings | - | - |
 | #83 | 009 | - | none | Security and concurrency review of spec 009 PR 1 (holds migration, validators, CreateHold locking, idempotency, hold cap, GetHold ownership, expiry sweeper): no findings | - | - |
 | #84 | 009 | should-fix | test-robustness | `TestHoldLogs_R12` cancelled the context before `RunExpiry` could log, so the expiry loop's log output was never checked | The first sweep now fails while the loop runs and the test asserts "expire holds" is logged; the next tick cancels | - |
+| #84 | 009 | - | none | Security and concurrency review of spec 009 PR 2 (POST /holds, GET /holds/{id}, shared decodeJSONObject, expiry loop wiring, HTTP concurrency and no-secret-leak tests): no findings | - | - |
 <!-- review-log:end -->
