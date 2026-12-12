@@ -447,6 +447,7 @@ func (f *fixture) insertExpired(user, roomType int64, from, to time.Time, key st
 // against CreateHold; RunExpiry runs at start and stops on cancel.
 func TestExpireHolds_R10_MultiWorkerAndConcurrentCreateHold(t *testing.T) {
 	ctx := context.Background()
+	lockExpiry(t)
 
 	t.Run("boundary", func(t *testing.T) {
 		f := newFixture(t)

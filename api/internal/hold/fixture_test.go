@@ -27,10 +27,35 @@ import (
 //   - each test holds the catalog test lock shared, so cmd/seed's TRUNCATE
 //     tests (which hold it exclusively) never run alongside it;
 //   - ExpireHolds runs only with a pinned 2020 clock, so it can never sweep
-//     another test's real-clock holds.
+//     another test's real-clock holds, and only while the test holds the
+//     expiry test lock exclusively, so two sweeping tests (here and in
+//     internal/httpapi) never expire each other's pinned holds.
 
 // catalogTestLock: see testPool (same value in cmd/seed and internal/hotel).
 const catalogTestLock = 20091
+
+// expiryTestLock is held exclusively by every test that calls ExpireHolds
+// (same value in internal/httpapi).
+const expiryTestLock = 20092
+
+// lockExpiry takes the expiry test lock until the test ends. Call it before
+// newFixture so the lock is released after the fixture's cleanup.
+func lockExpiry(t *testing.T) {
+	t.Helper()
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, expiryTestLock); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // pinned is the clock for tests that call ExpireHolds.
 var pinned = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
