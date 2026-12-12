@@ -202,3 +202,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #78 | 009 | nit | other: scope-creep | holds_user_id_idx has no reader in 009; UNIQUE (user_id, idempotency_key) already covers the FK check | Dropped `holds_user_id_idx` from R1, Section 4, 6.1, and 10, relying on `holds_user_idempotency_key_uniq` and deferring user-history indexing to spec 010 | - |
 | #78 | 009 | nit | spec-accuracy | Concepts overstate the lock hierarchy (CreateHold never locks existing holds rows) and claim strict serializability | Tightened Section 3 Concepts, Section 7, and Section 12 to state acyclic lock acquisition (`CreateHold` never waits on `holds` row locks; `ExpireHolds` goes `holds` → `inventory`) and writer serialization on contested `inventory` rows | - |
 <!-- review-log:end -->
+| #83 | 009 | - | none | Light code review of spec 009 PR 1 (holds schema, repository, validators, expiry): no findings | - | - |
+| #83 | 009 | - | none | Security and concurrency review of spec 009 PR 1 (holds migration, validators, CreateHold locking, idempotency, hold cap, GetHold ownership, expiry sweeper): no findings | - | - |
