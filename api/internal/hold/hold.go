@@ -23,6 +23,11 @@ type Status string
 const (
 	StatusActive  Status = "active"
 	StatusExpired Status = "expired"
+	// StatusBooked: a booking took the hold (spec 010 R3). It stays booked
+	// once the booking is confirmed or cancelled.
+	StatusBooked Status = "booked"
+	// StatusReleased: the owner gave the hold up (spec 010 R11).
+	StatusReleased Status = "released"
 )
 
 var (
@@ -36,6 +41,10 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different parameters")
 	// ErrTooManyHolds: the user already has MaxActiveHoldsPerUser active holds (R15).
 	ErrTooManyHolds = errors.New("too many active holds")
+	// ErrBooked: the hold was taken by a booking (spec 010 R4, R11).
+	ErrBooked = errors.New("hold already booked")
+	// ErrNotActive: the hold expired or was released (spec 010 R4, R11).
+	ErrNotActive = errors.New("hold expired or released")
 )
 
 // Hold is a hold as the API shows it. It never carries the user ID or the

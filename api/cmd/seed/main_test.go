@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/artaro/roomlock/api/internal/payment"
 )
 
 // catalogTestLock: see testPool (same value in internal/hotel and internal/hold).
@@ -555,5 +557,77 @@ func TestSeed_R11_ResetClearsHoldsAndPreservesUsers(t *testing.T) {
 	}
 	if holds != 0 || users != 1 || sessions != 1 {
 		t.Errorf("after seed -reset: %d holds, %d users, %d sessions; want 0, 1, 1", holds, users, sessions)
+	}
+}
+
+// Spec 010 R1: seed -reset clears bookings with holds and restarts their
+// ids, but keeps users and the fake provider's ledger. Provider keys come
+// from payment_key, so the first booking after a reset (id 1 again) is
+// charged fresh instead of being handed the old id 1's charge.
+func TestSeed_R1_ResetClearsBookingsKeepsUsersAndLedger(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	fake := payment.NewFake(tx)
+
+	var userID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ('seed-bookings@example.com', 'x') RETURNING id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	// book adds a hold and a pending booking on the first seeded room type,
+	// charges it through the fake, and returns the booking's id, its
+	// payment_key and the charge's ref.
+	book := func(key string) (id int64, paymentKey, ref string) {
+		t.Helper()
+		if err := tx.QueryRow(ctx, `
+			WITH h AS (
+				INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, status, idempotency_key, created_at, expires_at)
+				SELECT $1, min(id), '2031-03-01', '2031-03-03', 2, 200, 'booked', $2, now(), now() + interval '10 minutes'
+				FROM room_types
+				RETURNING id)
+			INSERT INTO bookings (user_id, hold_id, status, payment_method, total_price, free_cancellation, idempotency_key, next_attempt_at, created_at)
+			SELECT $1, id, 'pending', 'pm_card_ok', 200, true, $2, now(), now() FROM h
+			RETURNING id, payment_key::text AS payment_key_text`, userID, key).Scan(&id, &paymentKey); err != nil {
+			t.Fatal(err)
+		}
+		c, err := fake.Charge(ctx, payment.ChargeRequest{
+			IdempotencyKey: "booking-" + paymentKey, PaymentMethod: payment.TokenOK, Amount: "200.00", Currency: "THB",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, paymentKey, c.Ref
+	}
+
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil { // smallOptions has Reset: true
+		t.Fatalf("seed -reset: %v", err)
+	}
+	firstID, firstKey, firstRef := book("before")
+	if firstID != 1 {
+		t.Fatalf("first booking after a reset has id %d, want 1", firstID)
+	}
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil {
+		t.Fatalf("second seed -reset: %v", err)
+	}
+	var bookings, users, ledger int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM bookings),
+		       (SELECT count(*) FROM users WHERE id = $1),
+		       (SELECT count(*) FROM fake_provider_charges WHERE idempotency_key = 'booking-' || $2)`,
+		userID, firstKey).Scan(&bookings, &users, &ledger); err != nil {
+		t.Fatal(err)
+	}
+	if bookings != 0 || users != 1 || ledger != 1 {
+		t.Errorf("after seed -reset: %d bookings, %d users, %d ledger rows; want 0, 1, 1", bookings, users, ledger)
+	}
+
+	secondID, secondKey, secondRef := book("after")
+	if secondID != 1 || secondKey == firstKey || secondRef == firstRef {
+		t.Errorf("booking after the reset: id %d, key %s, ref %s; before: key %s, ref %s",
+			secondID, secondKey, secondRef, firstKey, firstRef)
 	}
 }
