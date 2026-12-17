@@ -217,6 +217,7 @@ func TestContract_ResponsesMatchOpenAPI(t *testing.T) {
 	}
 
 	cases := append(authContractCases(t), holdContractCases(t)...)
+	cases = append(cases, bookingContractCases(t)...)
 	for _, tc := range hotelCases {
 		cases = append(cases, contractCase{tc.name, tc.path, newTestRouter(tc.hotels), req{method: http.MethodGet, path: tc.url}, tc.want})
 	}

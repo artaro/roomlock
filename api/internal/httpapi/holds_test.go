@@ -22,12 +22,13 @@ var holdNow = time.Date(2027, 1, 10, 15, 30, 0, 0, time.UTC)
 
 // fakeHolds is a HoldService that returns canned answers and counts calls.
 type fakeHolds struct {
-	mu      sync.Mutex
-	res     hold.CreateResult
-	got     hold.Hold
-	err     error
-	creates []hold.CreateInput
-	gets    int
+	mu       sync.Mutex
+	res      hold.CreateResult
+	got      hold.Hold
+	err      error
+	creates  []hold.CreateInput
+	gets     int
+	releases int
 }
 
 func (f *fakeHolds) CreateHold(_ context.Context, in hold.CreateInput, _ time.Time) (hold.CreateResult, error) {
@@ -41,6 +42,13 @@ func (f *fakeHolds) GetHold(_ context.Context, _, _ int64, _ time.Time) (hold.Ho
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gets++
+	return f.got, f.err
+}
+
+func (f *fakeHolds) ReleaseHold(_ context.Context, _, _ int64, _ time.Time) (hold.Hold, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releases++
 	return f.got, f.err
 }
 
@@ -366,14 +374,11 @@ func holdContractCases(t *testing.T) []contractCase {
 	}
 }
 
-// Spec 009 R13: the hold endpoints match the contract (0.7.0), including all
-// three 409 codes, and the contract rejects drift in them.
+// Spec 009 R13: the hold endpoints match the contract, including all three
+// 409 codes, and the contract rejects drift in them. The version is checked
+// by the newest spec's contract test only (spec 010 R17).
 func TestContract_R13_HoldEndpoints(t *testing.T) {
 	c := loadContract(t)
-	info, _ := c.doc["info"].(map[string]any)
-	if info["version"] != "0.7.0" {
-		t.Errorf("info.version = %v, want 0.7.0", info["version"])
-	}
 	for _, tc := range holdContractCases(t) {
 		t.Run(tc.name, func(t *testing.T) {
 			runContractCase(t, c, tc)

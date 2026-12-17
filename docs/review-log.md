@@ -214,4 +214,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #86 | 010 | nit | spec-accuracy | Section 12 interview notes (and lines 888, 862) still refer to booking-ID-based provider keys after switching to `payment_key` | Fixed in the Approved PR: interview notes, section 10 and the R1 test row now describe `payment_key`-based keys | - |
 | #90 | 010 | - | none | Light code review of spec 010 PR 1 (bookings schema, fake payment provider, booking service, hold release): no findings | - | - |
 | #90 | 010 | - | none | Security and concurrency review of spec 010 PR 1 (bookings migration, fake payment provider, Book/Cancel/Get/List/Reconcile, ReleaseHold): no findings | - | - |
+| #91 | 010 | - | none | Light code review of spec 010 PR 2 (booking and hold-release HTTP endpoints, OpenAPI 0.8.0): no findings | - | - |
+| #91 | 010 | - | none | Security and concurrency review of spec 010 PR 2 (booking and hold-release HTTP handlers, auth and IDOR, input validation, error and log hygiene, reconciler wiring, OpenAPI 0.8.0): no findings | - | - |
 <!-- review-log:end -->

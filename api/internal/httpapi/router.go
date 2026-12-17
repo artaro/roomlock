@@ -27,7 +27,8 @@ type Deps struct {
 	Auth         AuthService // spec 008
 	CookieSecure bool        // spec 008 R9: Secure on the session cookie
 
-	Holds HoldService // spec 009
+	Holds    HoldService    // spec 009
+	Bookings BookingService // spec 010
 }
 
 // NewRouter builds the HTTP handler for the API.
@@ -79,6 +80,16 @@ func NewRouter(d Deps) http.Handler {
 		r.Use(noStore, requireAuth)
 		r.Post("/", createHold(logger, d.Holds, d.Now))
 		r.Get("/{id}", getHold(logger, d.Holds, d.Now))
+		r.Post("/{id}/release", releaseHold(logger, d.Holds, d.Now)) // spec 010
+	})
+
+	// Spec 010: bookings, for signed-in users only.
+	r.Route("/bookings", func(r chi.Router) {
+		r.Use(noStore, requireAuth)
+		r.Post("/", createBooking(logger, d.Bookings, d.Now))
+		r.Get("/", listBookings(logger, d.Bookings))
+		r.Get("/{id}", getBooking(logger, d.Bookings))
+		r.Post("/{id}/cancel", cancelBooking(logger, d.Bookings, d.Now))
 	})
 
 	return r

@@ -19,6 +19,7 @@ import (
 type HoldService interface {
 	CreateHold(ctx context.Context, in hold.CreateInput, now time.Time) (hold.CreateResult, error)
 	GetHold(ctx context.Context, id, userID int64, now time.Time) (hold.Hold, error)
+	ReleaseHold(ctx context.Context, id, userID int64, now time.Time) (hold.Hold, error) // spec 010
 }
 
 type holdJSON struct {
