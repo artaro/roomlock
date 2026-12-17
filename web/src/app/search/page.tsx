@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { AccountArea } from "@/components/roomlock/account-area";
 import { LoadingCards } from "@/components/roomlock/loading-cards";
 import { PopularCities } from "@/components/roomlock/popular-cities";
 import { SiteHeader } from "@/components/roomlock/site-header";
+import { pathWithQuery } from "@/lib/safe-next";
 import {
   isComplete,
   type RawParams,
@@ -34,7 +36,8 @@ export async function generateMetadata({
  * filters render at once, and the results stream in behind a skeleton.
  */
 export default async function SearchPage({ searchParams }: Props) {
-  const search = readSearch(await searchParams);
+  const raw = await searchParams;
+  const search = readSearch(raw);
   const values = searchValues(search);
   // The canonical URL keys everything that holds state, so a new search,
   // Back or Forward remounts it with the URL's values (R12, R13, R14).
@@ -43,7 +46,10 @@ export default async function SearchPage({ searchParams }: Props) {
   const controls = <RowControls key={key} values={values} />;
   return (
     <Announcer>
-      <SiteHeader homeHref="/" />
+      <SiteHeader
+        homeHref="/"
+        account={<AccountArea here={pathWithQuery("/search", raw)} />}
+      />
       <main
         className="mx-auto max-w-6xl space-y-6 px-4 py-6"
         data-state={complete ? undefined : "start"}

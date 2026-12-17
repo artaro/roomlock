@@ -100,6 +100,7 @@ describe("the API client", () => {
     ) => fake(respond, env).api.searchHotels(SEARCH);
     expect(await outcome(() => json(200, searchResults))).toEqual({
       kind: "ok",
+      status: 200,
       data: searchResults,
     });
     expect(

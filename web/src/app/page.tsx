@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { AccountArea } from "@/components/roomlock/account-area";
 import { PopularCities } from "@/components/roomlock/popular-cities";
 import { SiteHeader } from "@/components/roomlock/site-header";
 
@@ -15,7 +16,7 @@ export default async function Home() {
   await connection();
   return (
     <>
-      <SiteHeader homeHref="/" />
+      <SiteHeader homeHref="/" account={<AccountArea here="/" />} />
       <main className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:py-16">
         <div className="space-y-2 text-center">
           <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">

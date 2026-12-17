@@ -1,6 +1,7 @@
 import { SearchX } from "lucide-react";
 import Link from "next/link";
 
+import { AccountArea } from "@/components/roomlock/account-area";
 import { SiteHeader } from "@/components/roomlock/site-header";
 import { EmptyState } from "@/components/roomlock/states";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,8 @@ import { Button } from "@/components/ui/button";
 export default function HotelNotFound() {
   return (
     <>
-      <SiteHeader homeHref="/" />
+      {/* A not-found page can't read its own URL, so Sign in goes to plain /login (011 R6). */}
+      <SiteHeader homeHref="/" account={<AccountArea here="/" />} />
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
         <EmptyState
           icon={SearchX}

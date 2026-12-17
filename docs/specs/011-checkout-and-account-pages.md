@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 006, 008, 009, 010 |
 | Implementation PRs | (filled in later) |
 
@@ -405,3 +405,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-17: Draft created and opened for review (Claude).
 - 2026-12-17: Review round 1 (5 should-fix, 4 nits) fixed: the taken-room notice is a URL notice that survives the refresh (R8); `next` never blocks an action (R17); not-found pages link to plain `/login` (R6); id checks run before the session check and cover the `int64` bound (R7, R9, R14); the booked-hold lookup lives only on the checkout page and has a failure path (R9, R11, R13); positive `Max-Age` and `Secure` on sign-out (R2); the expired form is replaced, not disabled (R10); 010's four failure messages (R14); PR 3's requirement list.
 - 2026-12-17: Review round 2 on `6e5eed1`: no findings. Status set to Approved in the spec PR's last commit (CONTRIBUTING.md, Handoff signals).
+- 2026-12-17: PR 1 (session plumbing and accounts) opened; Status Implementing.
