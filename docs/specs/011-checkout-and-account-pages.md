@@ -381,7 +381,8 @@ Each web PR attaches screenshots of its new states, both themes, 375 and 1280 px
 - **A guest at the 5-hold cap can't see their holds.** The API has no list of holds. If this matters in practice, a later spec adds `GET /holds`; R8's message explains that holds end by themselves.
 - **Polling cost.** A pending booking re-renders its page about 20 times in its first minute, then 4 times a minute. That is tiny for a demo; a real site might use server-sent events instead.
 - **UTC cancel deadline.** "23:59 UTC" is 06:59 the next morning in Bangkok. It is honest but awkward; hotel-local time zones are out of scope for every spec so far.
-- No [BLOCKING] questions.
+
+No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
