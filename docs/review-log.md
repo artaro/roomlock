@@ -226,4 +226,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #93 | 011 | nit | spec-accuracy | R14 says 010 section 6.8 has three `failureReason` messages when it lists four including `provider_unavailable` | R14 uses 010's four messages | - |
 | #93 | 011 | nit | docs-trail | Section 9 PR 3 omits R17 (cancel action validation) and R18 (`/trips` no-store) from its requirement list | PR 3 lists R17 and R18 | - |
 | #93 | 011 | - | none | Full spec review (011 checkout and account pages, verification pass on 6e5eed1): no findings | - | - |
+| #97 | 011 | - | none | Light code review (PR 1: session relay and account pages): no findings | - | - |
+| #97 | 011 | - | none | Security and concurrency review of spec 011 PR 1 (Next.js session cookie relay, sign-up/sign-in/sign-out Server Actions, CSRF/origin checks, safeNext redirect validation, input bounds, log/SSR secret hygiene, concurrent auth state): no findings | - | - |
 <!-- review-log:end -->
