@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 002, 004, 006, 008 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#83](https://github.com/artaro/roomlock/pull/83), [#84](https://github.com/artaro/roomlock/pull/84) |
 
 ## 1. Summary
 
@@ -777,8 +777,8 @@ components:
 
 ## 9. Tasks
 
-- [ ] PR 1: Migration `000004_room_holds` (up/down), export `hotel.ParseStay`, `internal/hold` package (validators, transactional `CreateHold` with per-user advisory lock + idempotency + 5-active-hold cap + ordered `SELECT ... FOR UPDATE`, owner-scoped `GetHold`, multi-pod-safe `ExpireHolds`, `RunExpiry` loop), committed-fixture isolation helpers, repository/concurrency/expiry/hotel-consistency tests (`TestMigration_R1_*`, `TestHoldValidation_R2_Validators`, `TestRepo*`, `TestExpireHolds_R10_*`), and `TestSeed_R11_ResetClearsHoldsAndPreservesUsers` (R1, R2 validators, R3–R11 & R15 repository equivalents).
-- [ ] PR 2: OpenAPI `0.7.0` first + regenerated `web/src/lib/api/schema.ts`, `contract_test.go` hold cases covering all three `409` codes (and relaxing `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` check), `httpapi` handlers (`POST /holds`, `GET /holds/{id}` behind `noStore` + `RequireAuth`) reusing strict `decodeJSONObject`, `cmd/api` expiry loop wiring, HTTP validation/concurrency/IDOR/active-hold-cap/consistency/no-secret tests (`TestHTTP*`, `TestHoldLogs_R12_*`, `TestContract_R13_*`), and R14 latency measurements in the PR summary (R2–R15 HTTP layer & R14).
+- [x] PR 1: Migration `000004_room_holds` (up/down), export `hotel.ParseStay`, `internal/hold` package (validators, transactional `CreateHold` with per-user advisory lock + idempotency + 5-active-hold cap + ordered `SELECT ... FOR UPDATE`, owner-scoped `GetHold`, multi-pod-safe `ExpireHolds`, `RunExpiry` loop), committed-fixture isolation helpers, repository/concurrency/expiry/hotel-consistency tests (`TestMigration_R1_*`, `TestHoldValidation_R2_Validators`, `TestRepo*`, `TestExpireHolds_R10_*`), and `TestSeed_R11_ResetClearsHoldsAndPreservesUsers` (R1, R2 validators, R3–R11 & R15 repository equivalents).
+- [x] PR 2: OpenAPI `0.7.0` first + regenerated `web/src/lib/api/schema.ts`, `contract_test.go` hold cases covering all three `409` codes (and relaxing `TestContract_R15_AuthAndAdminEndpoints`'s hardcoded `"0.6.0"` check), `httpapi` handlers (`POST /holds`, `GET /holds/{id}` behind `noStore` + `RequireAuth`) reusing strict `decodeJSONObject`, `cmd/api` expiry loop wiring, HTTP validation/concurrency/IDOR/active-hold-cap/consistency/no-secret tests (`TestHTTP*`, `TestHoldLogs_R12_*`, `TestContract_R13_*`), and R14 latency measurements in the PR summary (R2–R15 HTTP layer & R14).
 
 ## 10. Risks and open questions
 
@@ -790,7 +790,26 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in two implementation PRs: [#83](https://github.com/artaro/roomlock/pull/83) (migration `000004_room_holds`, exported `hotel.ParseStay`, the `internal/hold` package with validators, `CreateHold`, `GetHold`, `ExpireHolds` and `RunExpiry`, and repository-level concurrency, expiry, consistency and `seed -reset` tests) and [#84](https://github.com/artaro/roomlock/pull/84) (OpenAPI `0.7.0` and regenerated `web/src/lib/api/schema.ts`, `POST /holds` and `GET /holds/{id}`, the strict JSON decoder shared with auth as `decodeJSONObject`, the expiry loop in `cmd/api`, contract tests for every documented status, HTTP concurrency, IDOR and no-secret-leak tests, and R14 measurements). All 15 requirements (R1–R15) have passing named tests or recorded measurements, verified by `make check-specs` (0 errors, 0 warnings).
+
+**Measurements:**
+
+- **R14 (hold latency):** Measured on 2026-12-12 against a local API binary built from PR #84, `COOKIE_SECURE=false`, PostgreSQL 16.15 in the dev container (the spec names Postgres 17; 16 is what the dev container provides), 4 CPUs. Dataset: the default seed (500 hotels, 135,810 `inventory` rows) plus 1,000 `users`, 1,000 active `sessions` and 1,000 historical `expired` holds, with room type 1 set to `total = 100, held = 0, booked = 0` for `[today+7, today+10)` and `ANALYZE` run. Sequential requests from a Go HTTP client on the same machine, nearest-rank percentiles:
+
+| Request | Warm-up | Counted | p50 | p95 | max | Target |
+| --- | --- | --- | --- | --- | --- | --- |
+| `POST /holds` (3 nights, 2 guests, fresh key each, 55 rotating sessions) | 5 | 50, all `201` | 1.06 ms | 1.22 ms | 1.52 ms | p95 < 25 ms |
+| `GET /holds/{id}` (last hold, owner's session) | 5 | 100, all `200` | 0.51 ms | 0.60 ms | 0.67 ms | p95 < 15 ms |
+
+  Afterwards `inventory.held` was 55 on each of the 3 nights, matching the 55 active holds. Both targets met with a wide margin.
+- **R6–R8, R15 (concurrency):** Over HTTP against real Postgres, 100 users racing for 1 free room gave exactly 1 × `201` and 99 × `409 no_availability` (3 free rooms: 3 and 97); 40 overlapping multi-night stays all returned `201` with no deadlock; 50 same-key retries on the last room gave 1 × `201` and 49 × `200` with the same hold; 20 parallel requests from one user gave 5 × `201` and 15 × `409 too_many_holds`. The same cases pass at the repository level, and 5 concurrent `ExpireHolds` workers expired 25 holds exactly once.
+
+**What surprised us and lessons:**
+
+- **The production code was not where the deadlocks were.** Running the suites 20 times in parallel (`go test -race -count=20 -p 8`) showed `cmd/seed`'s tests, which `TRUNCATE hotels ... CASCADE` inside a transaction, deadlocking (`40P01`) with committed hold fixtures in other packages, and occasionally with the existing `internal/hotel` search tests too. `TRUNCATE` takes its table locks in its own order, so no query ordering in our code could prevent it. Fixed in tests with a shared/exclusive advisory lock (key `20091`), and in PR 2 a second exclusive lock (key `20092`) for tests that sweep pinned-clock holds, recorded in section 8.
+- **Writing session rows directly made HTTP concurrency tests cheap.** The HTTP integration tests insert sessions with known tokens instead of signing up through Argon2id, so 100 users take milliseconds and every injected clock (past `checkIn` after UTC midnight, read-time expiry, the pinned 2020 sweep clock) sees a valid session.
+- **Tests can pass for the wrong reason.** The light review on #84 found that the no-secret-leak test cancelled the context before the expiry loop could log, so the log check it claimed to make never ran. The fix asserts that the expected log line is present before asserting what is absent.
+- **The spec's split paid off.** PR 1 proved the locking and idempotency at the repository level with no routes, and both reviews of it had no findings; PR 2 then only had to map errors and prove the same cases over HTTP.
 
 ## 12. Interview notes
 
@@ -813,3 +832,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-11: Approved: Art merged the spec PR (#78). All three should-fix items from the cross-vendor review (PR 1 vs HTTP-phrased requirements, committed-fixture cleanup order, per-user hold cap) were fixed in #78 before merge. Milestone `009 Room holds: no double booking` and issues #80 (PR 1) and #81 (PR 2) created.
 - 2026-12-11: Implementing (PR 1). Section 8's fixture rule gains step 3, the catalog test lock: a 20x repeated run (`go test -race -count=20 -p 8`) showed `cmd/seed`'s `TRUNCATE ... CASCADE` deadlocking with committed `CreateHold` fixtures and with `internal/hotel` search tests.
 - 2026-12-12: PR 2. Section 8's fixture rule gains the expiry test lock (key `20092`) in step 4, because `internal/httpapi`'s R11 test now sweeps pinned-clock holds too. HTTP integration tests write session rows directly (valid 2019 to 2040) instead of signing up with Argon2id, so 100 users cost milliseconds and every injected clock sees a valid session.
+- 2026-12-12: Done. Implementation PRs #83 and #84 merged; Outcome recorded with R14 measurements.
