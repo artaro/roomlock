@@ -113,3 +113,66 @@ export const HOTEL_STATES: PageState[] = [
     ready: text("We couldn't load this hotel"),
   },
 ];
+
+// ---- Spec 011: account states (R20, R21) ----
+
+const fillAndSubmit = async (
+  page: Page,
+  address: string,
+  password: string,
+  button: string
+) => {
+  await page.getByLabel("Email").fill(address);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: button }).click();
+};
+const tail = () => Math.random().toString(36).slice(2, 10);
+
+/** Spec 011 PR 1's states; PRs 2 and 3 add checkout and trips. */
+export const ACCOUNT_STATES: PageState[] = [
+  {
+    name: "login empty",
+    url: () => "/login",
+    ready: text("New to Roomlock?"),
+  },
+  {
+    name: "login wrong-password",
+    url: () => "/login",
+    ready: text("New to Roomlock?"),
+    act: async (page) => {
+      await fillAndSubmit(
+        page,
+        `user-${tail()}@example.com`,
+        "nope",
+        "Sign in"
+      );
+      await expect(page.getByText("Email or password is wrong.")).toBeVisible();
+    },
+  },
+  {
+    name: "signup field-errors",
+    url: () => "/signup",
+    ready: text("Already have an account?"),
+    act: async (page) => {
+      await fillAndSubmit(page, "nope", "short", "Create account");
+      await expect(
+        page.getByText("Email must be a valid email address")
+      ).toBeVisible();
+    },
+  },
+  {
+    name: "header signed-in",
+    url: () => "/login",
+    ready: text("New to Roomlock?"),
+    act: async (page) => {
+      await fillAndSubmit(
+        page,
+        `user-${tail()}@example.com`,
+        "correct horse battery",
+        "Sign in"
+      );
+      await expect(page.getByRole("link", { name: "My trips" })).toBeVisible();
+      await expect(page.getByText("Popular cities")).toBeVisible();
+    },
+  },
+];

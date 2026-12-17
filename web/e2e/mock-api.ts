@@ -2,7 +2,12 @@
 // serves only fixtures that 005 R10's test validates against the contract,
 // and picks its answer from the request, so every page state can be reached
 // by a URL. Run by Playwright: node e2e/mock-api.ts (Node strips the types).
-import { createServer, type ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 
 import { searchPage2, searchPage3 } from "../src/fixtures/e2e.ts";
 import {
@@ -17,7 +22,15 @@ import {
 } from "../src/fixtures/search.ts";
 
 const PORT = Number(process.env.MOCK_API_PORT ?? 3124);
-type Call = { path: string; query: Record<string, string>; search: string };
+type Call = {
+  path: string;
+  query: Record<string, string>;
+  search: string;
+  method: string;
+  cookie: string;
+  /** The email of a sign-up or sign-in, so a test finds its own call. */
+  email?: string;
+};
 const calls: Call[] = [];
 const flakyFailed = new Set<string>(); // Flaky cities whose first Load more already failed
 const onceFailed = new Set<string>(); // Onceerror cities whose first search already failed
@@ -109,6 +122,112 @@ function hotel(res: ServerResponse, id: string, q: Record<string, string>) {
   send(res, 200, { ...base, data: { ...base.data, id: n } }, slow ? 1500 : 0);
 }
 
+// ---- Spec 011: accounts. The email's first word (before "-" or "@") picks
+// the behaviour, the rest makes it unique to a test:
+//   signup: taken → 409, error → 500, nocookie → 201 without Set-Cookie
+//   login:  error → 500; any password but PASSWORD → 401
+//   me:     meerror → 500;   logout: stuck → 500
+const PASSWORD = "correct horse battery";
+const sessions = new Map<string, string>(); // token → email
+const kindOf = (email: string) => email.split(/[-@]/)[0].toLowerCase();
+const SESSION_ATTRS = "Path=/; HttpOnly; SameSite=Lax";
+
+function readJSON(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(body || "{}"));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function sessionOf(req: IncomingMessage): string | undefined {
+  const m = /(?:^|;\s*)roomlock_session=([^;]*)/.exec(req.headers.cookie ?? "");
+  return m ? sessions.get(m[1]) : undefined;
+}
+
+const user = (email: string) => ({
+  data: { id: 7, email, role: "guest", createdAt: "2026-12-01T09:00:00Z" },
+});
+
+function signIn(
+  res: ServerResponse,
+  status: number,
+  email: string,
+  cookie = true
+) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (cookie) {
+    const token = randomBytes(32).toString("base64url"); // 43 characters
+    sessions.set(token, email);
+    headers["Set-Cookie"] =
+      `roomlock_session=${token}; ${SESSION_ATTRS}; Max-Age=604800`;
+  }
+  res.writeHead(status, headers);
+  res.end(JSON.stringify(user(email)));
+}
+
+async function auth(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  call: Call
+) {
+  if (path === "/auth/me") {
+    const email = sessionOf(req);
+    if (email === undefined) return send(res, 401, { error: "unauthorized" });
+    if (kindOf(email) === "meerror")
+      return send(res, 500, { error: "internal_error" });
+    return send(res, 200, user(email));
+  }
+  if (path === "/auth/logout") {
+    const email = sessionOf(req);
+    if (email !== undefined && kindOf(email) === "stuck")
+      return send(res, 500, { error: "internal_error" });
+    const token = /roomlock_session=([^;]*)/.exec(req.headers.cookie ?? "");
+    if (token) sessions.delete(token[1]);
+    res.writeHead(204, {
+      "Set-Cookie": `roomlock_session=; ${SESSION_ATTRS}; Max-Age=0`,
+    });
+    return res.end();
+  }
+  const body = await readJSON(req);
+  const email = typeof body.email === "string" ? body.email : "";
+  call.email = email;
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!email.includes("@"))
+    return send(res, 400, invalid("email", "must be a valid email address"));
+  const kind = kindOf(email);
+  if (kind === "error") return send(res, 500, { error: "internal_error" });
+  if (path === "/auth/login") {
+    if (password !== PASSWORD)
+      return send(res, 401, { error: "invalid_credentials" });
+    return signIn(res, 200, email);
+  }
+  if ([...password].length < 12)
+    return send(
+      res,
+      400,
+      invalid("password", "must be at least 12 characters")
+    );
+  if (kind === "taken")
+    return send(res, 409, {
+      error: "conflict",
+      details: {
+        field: "email",
+        message: "an account with this email already exists",
+      },
+    });
+  return signIn(res, 201, email, kind !== "nocookie");
+}
+
 createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://mock");
   const query = Object.fromEntries(url.searchParams);
@@ -126,7 +245,16 @@ createServer((req, res) => {
       })
     );
   }
-  calls.push({ path: url.pathname, query, search: url.search });
+  const call: Call = {
+    path: url.pathname,
+    query,
+    search: url.search,
+    method: req.method ?? "GET",
+    cookie: req.headers.cookie ?? "",
+  };
+  calls.push(call);
+  if (url.pathname.startsWith("/auth/"))
+    return void auth(req, res, url.pathname, call);
   if (url.pathname === "/hotels") return search(res, query);
   const m = /^\/hotels\/([^/]+)$/.exec(url.pathname);
   if (m) return hotel(res, decodeURIComponent(m[1]), query);
