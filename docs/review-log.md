@@ -210,4 +210,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #86 | 010 | should-fix | spec-sql-mismatch | Tx 1 SQL selects `h.total_price` without `::text AS total_price_text` for Go string scanning | Transaction 1 now selects `h.total_price::text AS total_price_text` | P1 |
 | #86 | 010 | nit | spec-sql-mismatch | `refund_attempts` is `SMALLINT` even though R8 retries refunds indefinitely (~22.7d overflow) | `payment_attempts` and `refund_attempts` are now `INTEGER` | - |
 | #86 | 010 | nit | spec-accuracy | Section 8 R16 test description lumps raw errors with secrets across both `slog` and response bodies | Section 8 now says cookies and session tokens are absent from logs and bodies, and raw errors and provider refs from bodies only | - |
+| #86 | 010 | nit | spec-accuracy | Section 6.2 specifies `payment_key::text` without an alias while Section 6.3 returns bare `payment_key` | Fixed in the Approved PR: `payment_key::text AS payment_key_text` in 6.2, both 6.3 queries and the 6.9 checklist | P1 |
+| #86 | 010 | nit | spec-accuracy | Section 12 interview notes (and lines 888, 862) still refer to booking-ID-based provider keys after switching to `payment_key` | Fixed in the Approved PR: interview notes, section 10 and the R1 test row now describe `payment_key`-based keys | - |
 <!-- review-log:end -->

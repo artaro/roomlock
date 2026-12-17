@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 008, 009, 020 |
 | Implementation PRs | (filled in later) |
 
@@ -269,7 +269,7 @@ Null handling:
 | `confirmed_at`, `cancelled_at` | Yes (by state) | `*time.Time` | `confirmedAt`, `cancelledAt`: RFC 3339 UTC string, or `null` (always present) |
 | `failure_reason` | Yes (set only when `failed`) | `*string` | `failureReason`: one of four codes, or `null` (always present) |
 | `refund_amount`, `refund_status` | Yes (both NULL when no refund is owed) | `*string` (`refund_amount::text AS refund_amount_text`), `*string` | `refund`: `{"amount": "6732.00", "status": "pending"}`, or `null` when both are NULL (always present) |
-| `next_attempt_at`, `refund_next_attempt_at`, `payment_attempts`, `refund_attempts`, `charge_ref`, `refund_ref`, `idempotency_key`, `payment_key` | Some yes (`payment_key` no) | `*time.Time`, `*time.Time`, `int`, `int`, `*string`, `*string`, `string`, `string` (`payment_key::text`) (internal only) | Never serialised (R16) |
+| `next_attempt_at`, `refund_next_attempt_at`, `payment_attempts`, `refund_attempts`, `charge_ref`, `refund_ref`, `idempotency_key`, `payment_key` | Some yes (`payment_key` no) | `*time.Time`, `*time.Time`, `int`, `int`, `*string`, `*string`, `string`, `string` (`payment_key::text AS payment_key_text`) (internal only) | Never serialised (R16) |
 | `POST /bookings` body fields (`holdId`, `paymentMethod`) | Missing or `null` in input | `*int64`, `*string` in the decode struct | Nil fails R2 steps (4), (5) |
 | `GET /bookings` with no rows | Empty result | `[]Booking{}` (made non-nil before encoding) | `{"data": []}` |
 | Missing hold or booking, or another user's (`pgx.ErrNoRows`) | Missing at runtime | `hold.ErrNotFound`, `booking.ErrNotFound` | `404 {"error": "not_found"}` |
@@ -353,7 +353,7 @@ WHERE b.user_id = $1 AND b.status IN ('pending', 'confirmed') AND h.check_out > 
 INSERT INTO bookings (user_id, hold_id, status, payment_method, total_price, free_cancellation,
                       idempotency_key, next_attempt_at, created_at)
 VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7 + INTERVAL '30 seconds', $7)
-RETURNING id, payment_key;
+RETURNING id, payment_key::text AS payment_key_text;
 UPDATE holds SET status = 'booked' WHERE id = $2 AND status = 'active';
 ```
 
@@ -389,7 +389,7 @@ FROM (SELECT id FROM bookings
       LIMIT $2
       FOR UPDATE SKIP LOCKED) due
 WHERE b.id = due.id
-RETURNING b.id, b.hold_id, b.payment_key, b.total_price::text AS total_price_text, b.payment_method, b.payment_attempts;
+RETURNING b.id, b.hold_id, b.payment_key::text AS payment_key_text, b.total_price::text AS total_price_text, b.payment_method, b.payment_attempts;
 ```
 
 The refund claim is the same over `refund_status = 'pending' AND refund_next_attempt_at <= $1`, adding 1 to `refund_attempts`. The lease means a booking claimed by a pod that then dies is picked up again 60 seconds later. Attempts are counted at claim time, so a crash can't make a booking retry forever: the request path is attempt 1 and claims are attempts 2 to 5, so after the fifth unknown answer the booking fails.
@@ -830,7 +830,7 @@ Example `201`:
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P1, P3):
 
 - [x] Every requirement about ordering, equality, or consistency between two endpoints was run against seed data, and the query and its result are pasted here (section 6.7: booking total vs hold vs detail, `rooms_left` through hold, confirm, cancel; the failure path with the 009 sweeper; the invariant; the list order and both plans).
-- [x] Every column cast to text for output has a new name: `total_price_text`, `refund_amount_text`.
+- [x] Every column cast to text for output has a new name: `total_price_text`, `refund_amount_text`, `payment_key_text`.
 - [x] P3: section 6.2 covers every nullable column, the joins, optional request fields, the empty list, `ErrNoRows`, counts and `Error.details`.
 
 ## 7. Alternatives and trade-offs
@@ -859,7 +859,7 @@ Example `201`:
 
 | Requirement | How it is proven | Test name or measurement |
 | --- | --- | --- |
-| R1 | CI step + integration | Migration up, down, up in CI; `TestMigration_R1_BookingsSchemaAndConstraints` (PR 1: every state `CHECK` refuses its illegal row; `bookings_one_live_per_hold` refuses a second live booking and allows one after `failed`; `holds_status_check` accepts `booked` and `released`; `ON DELETE RESTRICT` on users; `DELETE FROM hotels` cascades to bookings; down migration fails while a hold is `booked`); `TestSeed_R1_ResetClearsBookingsKeepsUsersAndLedger` (PR 1, `cmd/seed`: after a reset the next booking gets `id = 1` and is charged fresh, not handed the pre-reset `booking-1` charge) |
+| R1 | CI step + integration | Migration up, down, up in CI; `TestMigration_R1_BookingsSchemaAndConstraints` (PR 1: every state `CHECK` refuses its illegal row; `bookings_one_live_per_hold` refuses a second live booking and allows one after `failed`; `holds_status_check` accepts `booked` and `released`; `ON DELETE RESTRICT` on users; `DELETE FROM hotels` cascades to bookings; down migration fails while a hold is `booked`); `TestSeed_R1_ResetClearsBookingsKeepsUsersAndLedger` (PR 1, `cmd/seed`: after a reset the next booking gets `id = 1` and is charged fresh, not handed the charge of the pre-reset booking that had the same `id`) |
 | R2 | Unit | `TestBookingValidation_R2_Validators` (PR 1: `holdId` and `paymentMethod` boundaries and order); `TestHTTPBooking_R2_CheckOrderAndBoundaries` (PR 2: `401` first, every case in the edge-case list, priority order, `no-store`) |
 | R3 | Integration | `TestBook_R3_ConfirmsMovesInventoryAndCharges` (PR 1: one charge with key `booking-<payment_key>`, amount = hold total, `THB`; `held - 1`, `booked + 1` per night; `confirmed_at`, `charge_ref` set; the charge runs after transaction 1 commits, proven by a provider stub that reads the booking as `pending` from another connection); `TestHTTPBooking_R3_Returns201` (PR 2: `201`, `no-store`, exact JSON shape, nullable fields `null`) |
 | R4 | Integration | `TestBook_R4_HoldAndCapErrorsInOrder` (PR 1: other user's and unknown hold → `ErrNotFound`; `booked` → `ErrHoldBooked`; `expired`, `released`, `expires_at == now` → `ErrHoldNotActive`; 11th upcoming → `ErrTooManyBookings`, past stays and `cancelled` not counted; no charge, no key, no inventory change in each case); `TestHTTPBooking_R4_MapsErrors` (PR 2: `404`, the three `409` codes, `500` on a DB error) |
@@ -885,7 +885,7 @@ Example `201`:
 
 ## 10. Risks and open questions
 
-- **Giving up on a real provider would need a lookup first.** R8 fails a booking after 5 unknown answers. That is safe with the fake, which never charges when it reports `ErrUnavailable` and returns the stored answer for any charge it did make. A real provider can charge and then fail to answer five times; before giving up, the reconciler would have to ask the provider "did charge `booking-42` happen?" and refund it if so. Recorded so whoever plugs in a real provider adds that step.
+- **Giving up on a real provider would need a lookup first.** R8 fails a booking after 5 unknown answers. That is safe with the fake, which never charges when it reports `ErrUnavailable` and returns the stored answer for any charge it did make. A real provider can charge and then fail to answer five times; before giving up, the reconciler would have to ask the provider "did charge `booking-<payment_key>` happen?" and refund it if so. Recorded so whoever plugs in a real provider adds that step.
 - **Anyone can book on staging with fake cards.** That is the point of a demo. The 10-upcoming-bookings cap stops one account from booking all of staging; many accounts still can, the same accepted risk as 009's hold cap, until spec 017 adds rate limiting and bot protection. `seed -reset` puts inventory back if it happens.
 - **The "don't know" window holds a room.** A guest whose payment timed out sees a pending booking; the room stays held for up to 30 seconds before the reconciler's first look (normally it then confirms at once). Spec 011 must show "We're confirming your payment" and poll `GET /bookings/{id}`, not offer a retry that would need a new key.
 - **Cancellation uses UTC dates.** A guest in Bangkok (UTC+7) can cancel until 07:00 local time on check-in day. Acceptable for a demo; hotel-local time is out of scope, as in all earlier specs.
@@ -896,7 +896,7 @@ No [BLOCKING] questions.
 
 ## 12. Interview notes
 
-"Spec 009 made sure two guests can't hold the same room. Spec 010 is where money enters, and the hard part isn't the happy path, it's that a payment call can end in 'yes', 'no' or 'I don't know'. I never keep a database transaction open across the call: the API first writes a pending booking and marks the hold as booked, so the expiry job can't give the room away mid-payment, then calls the provider with an idempotency key made from the booking ID, then records the answer in a second short transaction. A decline is a compensating step: the booking fails and the hold goes back to active so the guest can try another card. A timeout changes nothing, because the card might have been charged; a background reconciler retries with the same key, the provider answers with the original result, and the booking finishes, even if the pod that started it was killed. Cancelling gives the room back first and then refunds, retrying the refund until it succeeds. Every transaction takes its locks in one order, user lock, hold, booking, inventory, which is why a test with 200 mixed operations from 20 goroutines finds no deadlock, and a ledger invariant checks that every held and booked room is explained by exactly one hold or booking."
+"Spec 009 made sure two guests can't hold the same room. Spec 010 is where money enters, and the hard part isn't the happy path, it's that a payment call can end in 'yes', 'no' or 'I don't know'. I never keep a database transaction open across the call: the API first writes a pending booking and marks the hold as booked, so the expiry job can't give the room away mid-payment, then calls the provider with an idempotency key made from the booking's random payment key, then records the answer in a second short transaction. A decline is a compensating step: the booking fails and the hold goes back to active so the guest can try another card. A timeout changes nothing, because the card might have been charged; a background reconciler retries with the same key, the provider answers with the original result, and the booking finishes, even if the pod that started it was killed. Cancelling gives the room back first and then refunds, retrying the refund until it succeeds. Every transaction takes its locks in one order, user lock, hold, booking, inventory, which is why a test with 200 mixed operations from 20 goroutines finds no deadlock, and a ledger invariant checks that every held and booked room is explained by exactly one hold or booking."
 
 ## 13. Further reading
 
@@ -910,3 +910,4 @@ No [BLOCKING] questions.
 
 - 2026-12-17: Draft created and opened for review.
 - 2026-12-17: Review round 1 (#86): provider keys built from a random `payment_key` instead of `bookings.id` (blocker: `seed -reset` restarts `id`); `bookings_charged_fields` checks `charge_ref` and `confirmed_at` separately; transaction 1 reads `total_price::text AS total_price_text`; attempt counters are `INTEGER`; R16's test wording separates logs from bodies.
+- 2026-12-17: Approved (#86 merged). Review round 2 nits fixed: `payment_key` read as `payment_key_text` everywhere, and the last booking-ID wording about provider keys removed.
