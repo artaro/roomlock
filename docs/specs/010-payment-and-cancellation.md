@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 008, 009, 020 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#90](https://github.com/artaro/roomlock/pull/90), [#91](https://github.com/artaro/roomlock/pull/91) |
 
 ## 1. Summary
 
@@ -855,7 +855,7 @@ Example `201`:
 
 **PR 1 vs PR 2.** As in 009, PR 1's tests (`TestMigration_*`, `TestFakeProvider_*`, `TestBook_*`, `TestCancel_*`, `TestRelease_*`, `TestBookingList_*`, `TestReconcile_*`, `TestBookingValidation_*`) prove the behaviour at the service level against real Postgres, and PR 2's (`TestHTTP*`, `TestBookingLogs_*`, `TestContract_*`) prove the HTTP statuses, headers and JSON. Distinct names make `make check-specs` require both layers before the spec can be Done.
 
-**Fixtures.** All tests that need committed rows follow 009's section 8 rules: their own hotel in a unique test city and their own users; the shared advisory lock `20091`; tests that call `ExpireHolds` or `Reconcile` with a pinned clock also take `20092` exclusively; `t.Cleanup` deletes in foreign-key order: `bookings`, then `holds`, then `users`, then `hotels`, then the test's `fake_provider_refunds` and `fake_provider_charges` rows (matched by idempotency key `booking-<payment_key>` / `refund-<payment_key>` of the test's bookings). Fixture nights start at `held = 0, booked = 0` so the section 6.6 invariant applies. Timeout tests pass `paymentTimeout` of about 50 ms.
+**Fixtures.** All tests that need committed rows follow 009's section 8 rules: their own hotel in a unique test city and their own users; the shared advisory lock `20091`; tests that call `ExpireHolds` or `Reconcile` with a pinned clock also take `20092` exclusively; a test that runs the down migration takes `20091` exclusively instead, as `cmd/seed`'s tests do, because `DROP TABLE` deadlocks with other packages' fixtures; `t.Cleanup` deletes in foreign-key order: `bookings`, then `holds`, then `users`, then `hotels`, then the test's `fake_provider_refunds` and `fake_provider_charges` rows (matched by idempotency key `booking-<payment_key>` / `refund-<payment_key>` of the test's bookings). Fixture nights start at `held = 0, booked = 0` so the section 6.6 invariant applies. Timeout tests pass `paymentTimeout` of about 50 ms.
 
 | Requirement | How it is proven | Test name or measurement |
 | --- | --- | --- |
@@ -880,8 +880,8 @@ Example `201`:
 
 ## 9. Tasks
 
-- [ ] PR 1: Migration `000005_bookings`; `internal/payment` (`Provider`, `Fake`); `internal/booking` (`Book`, `Cancel`, `Get`, `List`, `Reconcile`, `RunReconciler`, `ValidateBookInput`); `hold.ReleaseHold` and the new statuses; `cmd/seed` reset test; service-level tests named in section 8 (R1, R2 validators, R3 to R15 at service level).
-- [ ] PR 2: OpenAPI `0.8.0` first and regenerated `schema.ts`; contract tests for the five endpoints; handlers for `POST /bookings`, `GET /bookings`, `GET /bookings/{id}`, `POST /bookings/{id}/cancel`, `POST /holds/{id}/release`; reconciler wiring in `cmd/api`; HTTP, concurrency and no-secret tests; R18 measurements in the summary (R2 to R14 and R16 to R18 over HTTP).
+- [x] PR 1: Migration `000005_bookings`; `internal/payment` (`Provider`, `Fake`); `internal/booking` (`Book`, `Cancel`, `Get`, `List`, `Reconcile`, `RunReconciler`, `ValidateBookInput`); `hold.ReleaseHold` and the new statuses; `cmd/seed` reset test; service-level tests named in section 8 (R1, R2 validators, R3 to R15 at service level).
+- [x] PR 2: OpenAPI `0.8.0` first and regenerated `schema.ts`; contract tests for the five endpoints; handlers for `POST /bookings`, `GET /bookings`, `GET /bookings/{id}`, `POST /bookings/{id}/cancel`, `POST /holds/{id}/release`; reconciler wiring in `cmd/api`; HTTP, concurrency and no-secret tests; R18 measurements in the summary (R2 to R14 and R16 to R18 over HTTP).
 
 ## 10. Risks and open questions
 
@@ -893,6 +893,29 @@ Example `201`:
 No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
+
+Shipped in two implementation PRs: [#90](https://github.com/artaro/roomlock/pull/90) (migration `000005_bookings`, `internal/payment` with the `Provider` interface and the Postgres-backed `Fake`, `internal/booking` with `Book`, `Cancel`, `Get`, `List`, `Reconcile`, `RunReconciler` and the validators, `hold.ReleaseHold` and the `booked` and `released` statuses, and service-level tests including a mixed concurrent workload) and [#91](https://github.com/artaro/roomlock/pull/91) (OpenAPI `0.8.0` and regenerated `web/src/lib/api/schema.ts`, the five handlers, the reconciler in `cmd/api`, contract tests for every documented status, HTTP concurrency, consistency and no-secret tests, and the R18 measurements). All 18 requirements (R1–R18) have passing named tests or recorded measurements, verified by `make check-specs` (0 errors, 0 warnings). Both PRs had a light review and a security review by Antigravity with no findings.
+
+**Measurements:**
+
+- **R18 (booking latency):** Measured on 2026-12-17 against a local API binary built from PR #91, PostgreSQL 16.15 in the dev container (the spec names Postgres 17; 16 is what the dev container provides). Dataset as R18 says: the default seed plus 1,000 users with 1,000 active sessions and 5,000 historical bookings (4 `confirmed`, 1 `cancelled` each, each on its own `booked` hold), room type 1 (free cancellation) set to `total = 100, held = 0, booked = 0` for `[today+7, today+10)`, and `ANALYZE` run. Sequential requests over one keep-alive connection from a client on the same machine, nearest-rank percentiles:
+
+| Request | Warm-up | Counted | p50 | p95 | max | Target |
+| --- | --- | --- | --- | --- | --- | --- |
+| (a) `POST /bookings` (`pm_card_ok`, fresh key, 55 holds by 55 users) | 5 | 50, all `201` | 2.44 ms | 3.41 ms | 4.73 ms | p95 < 50 ms |
+| (b) `GET /bookings` (a user with 6 bookings) | 5 | 100, all `200` | 0.47 ms | 0.82 ms | 1.12 ms | p95 < 20 ms |
+| (c) `POST /bookings/{id}/cancel` (refunded through the fake) | 5 | 50, all `200` | 2.09 ms | 3.16 ms | 4.12 ms | p95 < 50 ms |
+
+  All three targets met with a wide margin. A booking costs two short transactions and one provider write, about twice a 009 hold.
+- **R10, R12, R14 (concurrency):** Over HTTP against real Postgres, 20 bookings of one hold with distinct keys gave exactly 1 × `201` and 19 × `409 hold_booked`, with 1 booking and 1 charge; 20 with the same key gave 1 × `201` and 19 × `200`/`202` carrying the same booking, with 1 charge; 20 bookings racing 5 sweepers each ended either `booked`/`201` or `expired`/`409 hold_not_active`, with the invariant intact; 20 concurrent cancels all returned `200` with the same `cancelledAt` and made 1 refund. At the service level, 3 reconciler workers finished 15 lost answers exactly once, and a mixed workload of 200 operations on 20 goroutines over two room types had zero deadlocks, zero unexpected errors and an intact invariant, over 20 repeated runs.
+
+**What surprised us and lessons:**
+
+- **A timeout meant for the provider was guarding the database.** In the first stress run of PR 1, transaction 2 (recording the provider's answer) ran under the 5-second payment timeout (50 ms in tests). Under load, waiting for row locks used it up and turned a known answer into an error, leaving the booking for the reconciler. The timeout now covers only the provider call; recording the answer still runs on a context detached from the client's. Lesson: give each timeout one job, and name what it bounds.
+- **Background workers in tests need the same isolation as sweepers.** A reconciler pass claims every due booking in the database, not just the test's own. The first version of PR 2's no-secret test ran one at the real clock and took `internal/booking`'s pinned-clock bookings from under its tests. Section 8 already said so (pinned clock, expiry test lock `20092`); the test now follows it. The down-migration check takes the catalog test lock (`20091`) exclusively, because `DROP TABLE` deadlocked with other packages' fixtures.
+- **Global counters are not evidence in parallel tests.** A test that compared the fake ledger's total row count before and after a refused booking failed when another package's test charged in between. Counting the provider calls made through a stub is exact.
+- **A CHECK constraint ran before `ON CONFLICT`.** A repeated key with another currency hit the ledger's `currency = 'THB'` check instead of reaching the idempotency-mismatch path, because Postgres checks the proposed row before looking for a conflict. The fake now looks the key up first.
+- **The payment_key blocker from the spec review was worth it.** The seed reset test shows the first booking after `seed -reset` gets `id = 1` again and is still charged fresh, which would not have been true with keys built from `id`.
 
 ## 12. Interview notes
 
@@ -911,3 +934,6 @@ No [BLOCKING] questions.
 - 2026-12-17: Draft created and opened for review.
 - 2026-12-17: Review round 1 (#86): provider keys built from a random `payment_key` instead of `bookings.id` (blocker: `seed -reset` restarts `id`); `bookings_charged_fields` checks `charge_ref` and `confirmed_at` separately; transaction 1 reads `total_price::text AS total_price_text`; attempt counters are `INTEGER`; R16's test wording separates logs from bodies.
 - 2026-12-17: Approved (#86 merged). Review round 2 nits fixed: `payment_key` read as `payment_key_text` everywhere, and the last booking-ID wording about provider keys removed.
+- 2026-12-17: Implementing (PR 1, #90). No requirement changed. Section 8's fixture rules gain one: a test that runs the down migration holds the catalog test lock `20091` exclusively.
+- 2026-12-17: PR 2 (#91). No requirement changed. The no-secret test's reconciler pass follows section 8's rule for `Reconcile` (pinned clock, lock `20092`) after a stress run showed it taking other tests' bookings.
+- 2026-12-17: Done. Implementation PRs #90 and #91 merged; Outcome recorded with R18 measurements.
