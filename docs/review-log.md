@@ -212,4 +212,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #86 | 010 | nit | spec-accuracy | Section 8 R16 test description lumps raw errors with secrets across both `slog` and response bodies | Section 8 now says cookies and session tokens are absent from logs and bodies, and raw errors and provider refs from bodies only | - |
 | #86 | 010 | nit | spec-accuracy | Section 6.2 specifies `payment_key::text` without an alias while Section 6.3 returns bare `payment_key` | Fixed in the Approved PR: `payment_key::text AS payment_key_text` in 6.2, both 6.3 queries and the 6.9 checklist | P1 |
 | #86 | 010 | nit | spec-accuracy | Section 12 interview notes (and lines 888, 862) still refer to booking-ID-based provider keys after switching to `payment_key` | Fixed in the Approved PR: interview notes, section 10 and the R1 test row now describe `payment_key`-based keys | - |
+| #90 | 010 | - | none | Light code review of spec 010 PR 1 (bookings schema, fake payment provider, booking service, hold release): no findings | - | - |
+| #90 | 010 | - | none | Security and concurrency review of spec 010 PR 1 (bookings migration, fake payment provider, Book/Cancel/Get/List/Reconcile, ReleaseHold): no findings | - | - |
 <!-- review-log:end -->
