@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.7.0
+  version: 0.8.0
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -208,6 +208,117 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /holds/{id}/release:
+    post:
+      operationId: releaseHold
+      summary: Give up an active hold so its room goes back on sale
+      description: "Releasing an already released hold returns it unchanged (spec 010 R11). Any body and query are ignored."
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1, maximum: 9223372036854775807 } }
+      responses:
+        "200":
+          description: The released hold
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HoldResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ReleaseConflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /bookings:
+    post:
+      operationId: createBooking
+      summary: Pay for an active hold and book it
+      description: "Idempotent per user via Idempotency-Key (spec 010 R3 to R7). 201 confirmed now; 200 replay of a confirmed or cancelled booking; 202 payment outcome not known yet (poll GET /bookings/{id}); 402 declined."
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "Caller-generated key scoped to the signed-in user (case-sensitive)"
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: "^[A-Za-z0-9._:-]{1,128}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateBookingRequest" }
+      responses:
+        "200":
+          description: Replay of a confirmed or cancelled booking
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingResponse" }
+        "201":
+          description: Paid and confirmed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingResponse" }
+        "202":
+          description: Payment outcome not known yet; the booking is pending
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PaymentDeclined" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/BookingConflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    get:
+      operationId: listBookings
+      summary: The caller's newest 50 bookings that are pending, confirmed or cancelled ("My trips")
+      description: "Newest first (createdAt, then id). Query parameters are ignored (spec 010 R13)."
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Newest first; an empty list when there are none
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingListResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /bookings/{id}:
+    get:
+      operationId: getBooking
+      summary: Return one booking owned by the authenticated user, in any status
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1, maximum: 9223372036854775807 } }
+      responses:
+        "200":
+          description: The booking
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /bookings/{id}/cancel:
+    post:
+      operationId: cancelBooking
+      summary: Cancel a confirmed booking before check-in day; refunds it when the room type has free cancellation
+      description: "Cancelling an already cancelled booking returns it unchanged (spec 010 R12). Any body and query are ignored."
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1, maximum: 9223372036854775807 } }
+      responses:
+        "200":
+          description: The cancelled booking
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/CancelConflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
 components:
   securitySchemes:
     sessionCookie:
@@ -236,7 +347,7 @@ components:
         nights:     { type: integer, minimum: 1, maximum: 30 }
         guests:     { type: integer, minimum: 1, maximum: 10 }
         totalPrice: { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: "Total for the stay, snapshotted when the hold was created, THB" }
-        status:     { type: string, enum: [active, expired] }
+        status:     { type: string, enum: [active, expired, booked, released] }
         createdAt:  { type: string, format: date-time }
         expiresAt:  { type: string, format: date-time }
     HoldResponse:
@@ -244,6 +355,60 @@ components:
       required: [data]
       properties:
         data: { $ref: "#/components/schemas/Hold" }
+    CreateBookingRequest:
+      type: object
+      required: [holdId, paymentMethod]
+      additionalProperties: false
+      properties:
+        holdId:        { type: integer, format: int64, minimum: 1, maximum: 9223372036854775807 }
+        paymentMethod: { type: string, pattern: "^pm_[a-z0-9_]{1,64}$", description: "Fake provider token, e.g. pm_card_ok (spec 010 section 6.4)" }
+    Booking:
+      type: object
+      required: [id, holdId, hotelId, hotelName, roomTypeId, roomTypeName, checkIn, checkOut, nights, guests,
+                 totalPrice, status, freeCancellation, failureReason, createdAt, confirmedAt, cancelledAt, refund]
+      additionalProperties: false
+      properties:
+        id:               { type: integer, format: int64 }
+        holdId:           { type: integer, format: int64 }
+        hotelId:          { type: integer, format: int64 }
+        hotelName:        { type: string }
+        roomTypeId:       { type: integer, format: int64 }
+        roomTypeName:     { type: string }
+        checkIn:          { type: string, format: date }
+        checkOut:         { type: string, format: date }
+        nights:           { type: integer, minimum: 1, maximum: 30 }
+        guests:           { type: integer, minimum: 1, maximum: 10 }
+        totalPrice:       { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: "Charged amount, THB" }
+        status:           { type: string, enum: [pending, confirmed, failed, cancelled] }
+        freeCancellation: { type: boolean, description: "The room type's perk when booked; decides the refund" }
+        failureReason:    { type: [string, "null"], enum: [card_declined, insufficient_funds, invalid_payment_method, provider_unavailable, null] }
+        createdAt:        { type: string, format: date-time }
+        confirmedAt:      { type: [string, "null"], format: date-time }
+        cancelledAt:      { type: [string, "null"], format: date-time }
+        refund:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Refund"
+    Refund:
+      type: object
+      required: [amount, status]
+      additionalProperties: false
+      properties:
+        amount: { type: string, pattern: "^[0-9]+\\.[0-9]{2}$", description: "Refunded amount, THB" }
+        status: { type: string, enum: [pending, succeeded] }
+    BookingResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Booking" }
+    BookingListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Booking" }
     SignupRequest:
       type: object
       required: [email, password]
@@ -335,7 +500,7 @@ components:
       type: object
       required: [error]
       properties:
-        error:   { type: string, enum: [invalid_request, unauthorized, invalid_credentials, forbidden, not_found, conflict, no_availability, idempotency_conflict, too_many_holds, internal_error] }
+        error:   { type: string, enum: [invalid_request, unauthorized, invalid_credentials, forbidden, not_found, conflict, no_availability, idempotency_conflict, too_many_holds, payment_declined, hold_booked, hold_not_active, too_many_bookings, booking_not_cancellable, cancellation_closed, internal_error] }
         details:
           type: object
           properties:
@@ -365,4 +530,16 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     HoldConflict:
       description: No room free on a night of the stay, the user already has 5 active holds, or the Idempotency-Key was used with different parameters
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    PaymentDeclined:
+      description: The card was declined; details.message says why (spec 010 section 6.8). The hold is active again until it expires.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    BookingConflict:
+      description: The hold is already booked (hold_booked) or no longer active (hold_not_active), the user already has 10 upcoming bookings (too_many_bookings), or the Idempotency-Key was used with different parameters (idempotency_conflict)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    CancelConflict:
+      description: The booking is pending or failed (booking_not_cancellable), or check-in day has come (cancellation_closed)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ReleaseConflict:
+      description: The hold is booked (hold_booked), or expired (hold_not_active)
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

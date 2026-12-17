@@ -18,8 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/artaro/roomlock/api/internal/auth"
+	"github.com/artaro/roomlock/api/internal/booking"
 	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/hotel"
+	"github.com/artaro/roomlock/api/internal/payment"
 )
 
 // These tests run the real router on real Postgres. Like internal/hold's
@@ -47,6 +49,8 @@ type holdIntegration struct {
 	h      http.Handler
 	pool   *pgxpool.Pool
 	holds  *hold.Repository
+	books  *booking.Service // spec 010; its provider can be swapped per test
+	fake   *payment.Fake
 	city   string
 	domain string
 	hotel  int64
@@ -118,11 +122,19 @@ func newHoldIntegration(t *testing.T, sweeps bool) *holdIntegration {
 	}
 	it.must(pool.QueryRow(ctx, `INSERT INTO hotels (name, city, stars, rating) VALUES ('HTTP Hold Hotel', $1, 4, 8.5) RETURNING id`, it.city).Scan(&it.hotel))
 	t.Cleanup(it.cleanup)
-	it.h = NewRouter(Deps{
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), DB: pool, Hotels: hotel.NewRepository(pool),
-		Now: it.clock, Auth: auth.Service{Repository: auth.NewRepository(pool)}, Holds: it.holds,
-	})
+	it.fake = payment.NewFake(pool)
+	it.books = booking.NewService(pool, it.fake, 50*time.Millisecond)
+	it.h = it.router(slog.New(slog.NewTextHandler(io.Discard, nil)), it.books)
 	return it
+}
+
+// router builds the real router on the fixture's pool with a logger and a
+// booking service of the test's choice.
+func (it *holdIntegration) router(logger *slog.Logger, books BookingService) http.Handler {
+	return NewRouter(Deps{
+		Logger: logger, DB: it.pool, Hotels: hotel.NewRepository(it.pool),
+		Now: it.clock, Auth: auth.Service{Repository: auth.NewRepository(it.pool)}, Holds: it.holds, Bookings: books,
+	})
 }
 
 func (it *holdIntegration) cleanup() {
@@ -130,6 +142,16 @@ func (it *holdIntegration) cleanup() {
 	it.mu.Lock()
 	ids := it.userIDs
 	it.mu.Unlock()
+	// Spec 010: the fake provider's rows of this test's bookings, then the
+	// bookings go with their holds (ON DELETE CASCADE).
+	for _, table := range []string{"fake_provider_refunds", "fake_provider_charges"} {
+		if _, err := it.pool.Exec(ctx, `
+			DELETE FROM `+table+` WHERE idempotency_key IN (
+				SELECT p || b.payment_key::text FROM bookings b, (VALUES ('booking-'), ('refund-')) v(p)
+				WHERE b.user_id = ANY($1))`, ids); err != nil {
+			it.t.Errorf("cleanup %s: %v", table, err)
+		}
+	}
 	if _, err := it.pool.Exec(ctx, `
 		DELETE FROM holds WHERE user_id = ANY($1)
 		   OR room_type_id IN (SELECT id FROM room_types WHERE hotel_id = $2)`, ids, it.hotel); err != nil {

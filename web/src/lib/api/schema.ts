@@ -169,6 +169,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give up an active hold so its room goes back on sale
+         * @description Releasing an already released hold returns it unchanged (spec 010 R11). Any body and query are ignored.
+         */
+        post: operations["releaseHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's newest 50 bookings that are pending, confirmed or cancelled ("My trips")
+         * @description Newest first (createdAt, then id). Query parameters are ignored (spec 010 R13).
+         */
+        get: operations["listBookings"];
+        put?: never;
+        /**
+         * Pay for an active hold and book it
+         * @description Idempotent per user via Idempotency-Key (spec 010 R3 to R7). 201 confirmed now; 200 replay of a confirmed or cancelled booking; 202 payment outcome not known yet (poll GET /bookings/{id}); 402 declined.
+         */
+        post: operations["createBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return one booking owned by the authenticated user, in any status */
+        get: operations["getBooking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a confirmed booking before check-in day; refunds it when the room type has free cancellation
+         * @description Cancelling an already cancelled booking returns it unchanged (spec 010 R12). Any body and query are ignored.
+         */
+        post: operations["cancelBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -198,7 +279,7 @@ export interface components {
             /** @description Total for the stay, snapshotted when the hold was created, THB */
             totalPrice: string;
             /** @enum {string} */
-            status: "active" | "expired";
+            status: "active" | "expired" | "booked" | "released";
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -206,6 +287,57 @@ export interface components {
         };
         HoldResponse: {
             data: components["schemas"]["Hold"];
+        };
+        CreateBookingRequest: {
+            /** Format: int64 */
+            holdId: number;
+            /** @description Fake provider token, e.g. pm_card_ok (spec 010 section 6.4) */
+            paymentMethod: string;
+        };
+        Booking: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            holdId: number;
+            /** Format: int64 */
+            hotelId: number;
+            hotelName: string;
+            /** Format: int64 */
+            roomTypeId: number;
+            roomTypeName: string;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            nights: number;
+            guests: number;
+            /** @description Charged amount, THB */
+            totalPrice: string;
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "failed" | "cancelled";
+            /** @description The room type's perk when booked; decides the refund */
+            freeCancellation: boolean;
+            /** @enum {string|null} */
+            failureReason: "card_declined" | "insufficient_funds" | "invalid_payment_method" | "provider_unavailable" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            confirmedAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            refund: null | components["schemas"]["Refund"];
+        };
+        Refund: {
+            /** @description Refunded amount, THB */
+            amount: string;
+            /** @enum {string} */
+            status: "pending" | "succeeded";
+        };
+        BookingResponse: {
+            data: components["schemas"]["Booking"];
+        };
+        BookingListResponse: {
+            data: components["schemas"]["Booking"][];
         };
         SignupRequest: {
             /** Format: email */
@@ -296,7 +428,7 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            error: "invalid_request" | "unauthorized" | "invalid_credentials" | "forbidden" | "not_found" | "conflict" | "no_availability" | "idempotency_conflict" | "too_many_holds" | "internal_error";
+            error: "invalid_request" | "unauthorized" | "invalid_credentials" | "forbidden" | "not_found" | "conflict" | "no_availability" | "idempotency_conflict" | "too_many_holds" | "payment_declined" | "hold_booked" | "hold_not_active" | "too_many_bookings" | "booking_not_cancellable" | "cancellation_closed" | "internal_error";
             details?: {
                 field?: string;
                 message?: string;
@@ -369,6 +501,42 @@ export interface components {
         };
         /** @description No room free on a night of the stay, the user already has 5 active holds, or the Idempotency-Key was used with different parameters */
         HoldConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The card was declined; details.message says why (spec 010 section 6.8). The hold is active again until it expires. */
+        PaymentDeclined: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The hold is already booked (hold_booked) or no longer active (hold_not_active), the user already has 10 upcoming bookings (too_many_bookings), or the Idempotency-Key was used with different parameters (idempotency_conflict) */
+        BookingConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The booking is pending or failed (booking_not_cancellable), or check-in day has come (cancellation_closed) */
+        CancelConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The hold is booked (hold_booked), or expired (hold_not_active) */
+        ReleaseConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -652,6 +820,159 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    releaseHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The released hold */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReleaseConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first; an empty list when there are none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createBooking: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key scoped to the signed-in user (case-sensitive) */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBookingRequest"];
+            };
+        };
+        responses: {
+            /** @description Replay of a confirmed or cancelled booking */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingResponse"];
+                };
+            };
+            /** @description Paid and confirmed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingResponse"];
+                };
+            };
+            /** @description Payment outcome not known yet; the booking is pending */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PaymentDeclined"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookingConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The booking */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    cancelBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled booking */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CancelConflict"];
             500: components["responses"]["InternalError"];
         };
     };
