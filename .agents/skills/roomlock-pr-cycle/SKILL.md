@@ -53,7 +53,7 @@ changed files per `CONTRIBUTING.md`, never by branch prefix):
 1. Verify which markers are missing for the full 40-character `headRefOid`:
    - **Spec PR:** `<!-- agy-spec-review: <headRefOid> -->`
    - **Code PR:** `<!-- agy-code-review: <headRefOid> -->`
-   - **Code PR for a risky spec** (`008`, `009`, `010`, `017`): check
+   - **Code PR for a risky spec** (`008`, `009`, `010`, `011`, `017`): check
      `<!-- agy-code-review: <headRefOid> -->` and
      `<!-- agy-security-review: <headRefOid> -->` **independently** so a
      timeout or failure in one reviewer never skips the other on a later run.
@@ -66,7 +66,7 @@ changed files per `CONTRIBUTING.md`, never by branch prefix):
    - `roomlock-reviewer` for Full Spec Review (Spec PR) or Light Code Review
      (Code PR).
    - `roomlock-security-reviewer` in parallel for risky Code PRs (`008`, `009`,
-     `010`, `017`).
+     `010`, `011`, `017`).
    - If a custom subagent type is unavailable in the current session, invoke
      `self` with instructions to read and follow `.agents/agents/<name>.md`.
 4. Each reviewer posts a single `COMMENT` review via
