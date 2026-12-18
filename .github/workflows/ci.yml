@@ -12,6 +12,11 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Least privilege: every job gets a read-only token unless it asks for more
+# (publish, manifests and deploy-staging set their own).
+permissions:
+  contents: read
+
 jobs:
   changes:
     name: What changed
@@ -81,8 +86,11 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          # Pinned so a new linter release can't fail unrelated PRs. Bump it on purpose.
+          version: v2.16.0
           working-directory: api
+      - name: Known vulnerabilities in reachable code (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: OpenAPI contract lint (Redocly)
         run: npx --yes @redocly/cli@2.77.0 lint openapi.yaml
       - name: Migrations apply cleanly (up, down, up)
@@ -145,6 +153,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Known vulnerabilities in production dependencies (npm audit)
+        run: npm audit --omit=dev --audit-level=high
       - name: Generated API types match api/openapi.yaml (spec 006 R1)
         run: npm run gen:api && git diff --exit-code -- src/lib/api/schema.ts
       - run: npm run lint

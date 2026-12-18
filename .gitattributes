@@ -1,0 +1,5 @@
+# Shell scripts and the env files they read run on Linux. Keep them LF even in a
+# Windows checkout with core.autocrlf, where CRLF would break bash and add "\r"
+# to values read with sed (deploy/overlays/staging/staging.env).
+*.sh  text eol=lf
+*.env text eol=lf

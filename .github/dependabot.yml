@@ -1,0 +1,46 @@
+# Weekly dependency updates. Minor and patch updates come grouped, one PR per
+# ecosystem; majors come one PR each. A dependency bump with green CI needs no
+# AI review (CONTRIBUTING.md), and security updates arrive as soon as an
+# advisory is published, outside this schedule.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /api
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Must match the Playwright container tag in .github/workflows/ci.yml,
+      # so these move together, by hand.
+      - dependency-name: "@playwright/test"
+      - dependency-name: playwright-core
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /api
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /web
+    schedule:
+      interval: weekly
