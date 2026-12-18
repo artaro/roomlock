@@ -40,8 +40,9 @@ var day0 = time.Date(2031, 3, 1, 0, 0, 0, 0, time.UTC)
 
 func day(n int) time.Time { return day0.AddDate(0, 0, n) }
 
-// testTimeout keeps pm_card_timeout fast.
-const testTimeout = 50 * time.Millisecond
+// testTimeout keeps pm_card_timeout fast, yet leaves room for a real charge
+// (a fake-ledger write) on a busy CI runner: 50 ms turned some into pending.
+const testTimeout = 500 * time.Millisecond
 
 func dbURL(t *testing.T) string {
 	t.Helper()
