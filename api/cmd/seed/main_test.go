@@ -631,3 +631,61 @@ func TestSeed_R1_ResetClearsBookingsKeepsUsersAndLedger(t *testing.T) {
 			secondID, secondKey, secondRef, firstKey, firstRef)
 	}
 }
+
+// Spec 012 R1: seed -reset clears the outbox, the fake mailbox and the
+// stats with the bookings and hotels, and keeps processed_events and users.
+func TestSeed_R1_ResetClearsEventsKeepsProcessed(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil {
+		t.Fatalf("seed -reset: %v", err)
+	}
+	var userID int64
+	var eventID string
+	if err := tx.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ('seed-events@example.com', 'x') RETURNING id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `
+		WITH h AS (
+			INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, status, idempotency_key, created_at, expires_at)
+			SELECT $1, min(id), '2031-03-01', '2031-03-03', 2, 200, 'booked', 'k', now(), now() + interval '10 minutes'
+			FROM room_types RETURNING id),
+		b AS (
+			INSERT INTO bookings (user_id, hold_id, status, payment_method, total_price, free_cancellation,
+			                      idempotency_key, charge_ref, created_at, confirmed_at)
+			SELECT $1, id, 'confirmed', 'pm_card_ok', 200, true, 'k', 'ch_fake_seed', now(), now() FROM h RETURNING id),
+		e AS (
+			INSERT INTO outbox_events (event_type, booking_id, payload)
+			SELECT 'booking.confirmed', id, '{}' FROM b RETURNING event_id, booking_id),
+		m AS (
+			INSERT INTO sent_emails (event_id, booking_id, user_id, to_address, kind, subject, body)
+			SELECT event_id, booking_id, $1, 'seed-events@example.com', 'booking_confirmed', 's', 'b' FROM e RETURNING event_id),
+		p AS (
+			INSERT INTO processed_events (consumer, event_id) SELECT 'email', event_id FROM m RETURNING event_id),
+		s AS (
+			INSERT INTO booking_daily_stats (day, hotel_id, confirmed, confirmed_revenue)
+			SELECT '2031-03-01', min(id), 1, 200 FROM hotels RETURNING day)
+		SELECT event_id::text FROM p, s`, userID).Scan(&eventID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil {
+		t.Fatalf("second seed -reset: %v", err)
+	}
+	var outbox, mails, stats, processed, users int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM outbox_events), (SELECT count(*) FROM sent_emails),
+		       (SELECT count(*) FROM booking_daily_stats),
+		       (SELECT count(*) FROM processed_events WHERE event_id = $1::uuid),
+		       (SELECT count(*) FROM users WHERE id = $2)`, eventID, userID).Scan(&outbox, &mails, &stats, &processed, &users); err != nil {
+		t.Fatal(err)
+	}
+	if outbox != 0 || mails != 0 || stats != 0 || processed != 1 || users != 1 {
+		t.Errorf("after seed -reset: %d events, %d emails, %d stats, %d processed, %d users; want 0, 0, 0, 1, 1",
+			outbox, mails, stats, processed, users)
+	}
+}

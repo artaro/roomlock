@@ -71,7 +71,8 @@ func (s *Service) Cancel(ctx context.Context, id, userID int64, now time.Time) (
 		if refundAmount != nil {
 			job = &refundJob{id: id, paymentKey: paymentKey, chargeRef: *chargeRef, amount: *refundAmount}
 		}
-		return nil
+		// Spec 012 R2: the event commits with the cancellation, last (R17).
+		return s.writeEvent(ctx, tx, id, eventCancelled)
 	})
 	if err != nil {
 		return Booking{}, err

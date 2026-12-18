@@ -26,6 +26,11 @@ type Service struct {
 	db             DB
 	provider       payment.Provider
 	paymentTimeout time.Duration
+
+	// eventHook, set only by tests, runs inside the transaction just before
+	// and just after the outbox INSERT (spec 012 R4, R17). An error rolls
+	// the transaction back.
+	eventHook func(ctx context.Context, tx pgx.Tx, stage string) error
 }
 
 // NewService returns a Service. paymentTimeout <= 0 means PaymentTimeout;
@@ -257,10 +262,14 @@ func (s *Service) confirm(ctx context.Context, id int64, chargeRef string, now t
 		if err := moveNights(ctx, tx, st, "held = held - 1, booked = booked + 1"); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			UPDATE bookings SET status = 'confirmed', charge_ref = $2, confirmed_at = $3, next_attempt_at = NULL
 			WHERE id = $1 AND status = 'pending'`, id, chargeRef, now.UTC().Truncate(time.Second))
-		return err
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		// Spec 012 R2: the event commits with the confirmation, last (R17).
+		return s.writeEvent(ctx, tx, id, eventConfirmed)
 	})
 }
 
