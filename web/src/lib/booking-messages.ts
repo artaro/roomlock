@@ -45,6 +45,8 @@ export const INITIAL_RESERVE: ReserveState = { n: 0 };
 export type PayState = {
   n: number;
   key: string;
+  /** The card of the last attempt, still chosen after a retryable failure (R12). */
+  paymentMethod?: string;
   /** The API's 402 message, shown under the choices. */
   declined?: string;
   error?: "lostTouch" | "tooManyBookings";

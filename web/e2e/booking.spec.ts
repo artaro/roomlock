@@ -331,6 +331,26 @@ test.describe("011 R10", () => {
   });
 });
 
+test.describe("011 R10 stop", () => {
+  test("011 R10: a hold ended by the server stops the countdown", async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install();
+    await signIn(page);
+    const holdId = await reserve(page);
+    const other = await secondTab(context, `/checkout/${holdId}`);
+    await other.getByRole("button", { name: "Let this room go" }).click();
+    await expect(other).toHaveURL(HOTEL);
+    await pay(page);
+    await expect(page.getByRole("heading", { name: ENDED })).toBeVisible();
+    // Nothing more is announced on a checkout that has already ended.
+    await page.clock.fastForward("05:00");
+    await page.clock.fastForward("05:00");
+    await expect(page.locator('[aria-live="polite"]')).toHaveText("");
+  });
+});
+
 test.describe("011 R11", () => {
   test("011 R11: pay redirects to the trip", async ({ page }) => {
     const address = await signIn(page);
@@ -466,6 +486,27 @@ test.describe("011 R12", () => {
     await expect(page.getByRole("button", { name: /^Pay ฿/ })).toBeEnabled();
     await expect(alert(page)).toHaveText(LOST_TOUCH);
     await expect(page.getByText(/failed|didn't go through/)).toHaveCount(0);
+  });
+});
+
+test.describe("011 R12 card", () => {
+  test("011 R12: a retry keeps the chosen card with the key", async ({
+    page,
+  }) => {
+    const address = await signIn(page, "lost");
+    await reserve(page);
+    await pay(page, "Bank answers too late");
+    await expect(alert(page)).toHaveText(LOST_TOUCH);
+    await expect(
+      page.getByRole("radio", { name: "Bank answers too late" })
+    ).toBeChecked();
+    await page.getByRole("button", { name: /^Pay ฿/ }).click();
+    await expect.poll(async () => (await bookingCalls(address)).length).toBe(4);
+    const calls = await bookingCalls(address);
+    expect(new Set(calls.map((c) => c.key)).size).toBe(1);
+    expect(new Set(calls.map((c) => c.paymentMethod))).toEqual(
+      new Set(["pm_card_timeout"])
+    );
   });
 });
 

@@ -13,10 +13,12 @@ import { formatTHB } from "@/lib/money";
 import { payAction, releaseAction } from "./actions";
 
 /** Time left on the hold by the browser's elapsed time only (R10). */
-function useCountdown(remainingMs: number) {
+function useCountdown(remainingMs: number, stopped: boolean) {
   const [left, setLeft] = useState(remainingMs);
   const [said, setSaid] = useState("");
   useEffect(() => {
+    // The hold ended on the server: nothing left to count or announce.
+    if (stopped) return;
     const start = performance.now();
     let before = remainingMs;
     const id = setInterval(() => {
@@ -28,7 +30,7 @@ function useCountdown(remainingMs: number) {
       if (now <= 0) clearInterval(id);
     }, 250);
     return () => clearInterval(id);
-  }, [remainingMs]);
+  }, [remainingMs, stopped]);
   return { left, said };
 }
 
@@ -99,7 +101,8 @@ export function CheckoutForms({
     releaseAction,
     INITIAL_RELEASE
   );
-  const { left, said } = useCountdown(remainingMs);
+  const ended = Boolean(pay.expired || pay.notFound || release.notFound);
+  const { left, said } = useCountdown(remainingMs, ended);
   const busy = paying || releasing;
 
   let body;
@@ -140,7 +143,9 @@ export function CheckoutForms({
                   type="radio"
                   name="paymentMethod"
                   value={m.token}
-                  defaultChecked={m.token === "pm_card_ok"}
+                  defaultChecked={
+                    m.token === (pay.paymentMethod ?? "pm_card_ok")
+                  }
                   className="accent-primary size-6 shrink-0"
                 />
                 {m.label}

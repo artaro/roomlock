@@ -29,14 +29,20 @@ export async function payAction(
   const n = nextN(prev);
   const f = readPayFields(form);
   // A bad field never reaches the API; the message never claims a failure (R12).
-  if (!f) return { n, key: prev.key, error: "lostTouch" };
+  if (!f)
+    return {
+      n,
+      key: typeof prev?.key === "string" ? prev.key : "",
+      error: "lostTouch",
+    };
   const checkout = `/checkout/${f.holdId}`;
   const session = await readSession();
   if (!session) redirect(loginHref(checkout));
 
   const out = await payForHold(f.holdId, f.paymentMethod, f.key, session);
   // Same key unless the bank said no: a retry of this attempt must not pay twice.
-  const same = { n, key: f.key };
+  // The card stays chosen too: the same key with another card is a conflict (010 R7).
+  const same = { n, key: f.key, paymentMethod: f.paymentMethod };
   switch (out.kind) {
     case "ok":
       redirect(`/trips/${out.data.data.id}`);
@@ -49,6 +55,7 @@ export async function payAction(
       return {
         n,
         key: crypto.randomUUID(),
+        paymentMethod: f.paymentMethod,
         declined: out.message || FAILURE_MESSAGES.card_declined,
       };
     case "not_found":

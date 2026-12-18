@@ -237,3 +237,14 @@ describe("011 R17", () => {
       expect(isId(bad), bad).toBe(false);
   });
 });
+
+describe("011 R17 actions", () => {
+  test("011 R17: pay action refuses bad fields even with no previous state", async () => {
+    const { payAction } = await import("@/app/checkout/[holdId]/actions");
+    const out = await payAction(
+      null as never,
+      form({ holdId: "abc", paymentMethod: "pm_card_ok" })
+    );
+    expect(out).toEqual({ n: 1, key: "", error: "lostTouch" });
+  });
+});
