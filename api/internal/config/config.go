@@ -3,7 +3,10 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -15,7 +18,13 @@ type Config struct {
 	// CookieSecure adds Secure to the session cookie (spec 008 R9). Only
 	// local plain-HTTP setups turn it off.
 	CookieSecure bool
+	// KafkaBrokers are the seed brokers of spec 012 R16. Empty means unset:
+	// the API then runs no outbox relay.
+	KafkaBrokers []string
 }
+
+// MaxKafkaBrokers is the most KAFKA_BROKERS entries accepted (spec 012 R16).
+const MaxKafkaBrokers = 10
 
 // Load reads configuration from the environment, applying defaults where sensible.
 func Load() (Config, error) {
@@ -27,6 +36,11 @@ func Load() (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
+	brokers, err := ParseKafkaBrokers(os.Getenv("KAFKA_BROKERS"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.KafkaBrokers = brokers
 	switch v := os.Getenv("COOKIE_SECURE"); v {
 	case "", "true":
 		cfg.CookieSecure = true
@@ -36,6 +50,49 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("COOKIE_SECURE must be true or false, got %q", v)
 	}
 	return cfg, nil
+}
+
+// ParseKafkaBrokers checks a KAFKA_BROKERS value in spec 012 R16's order:
+// empty means unset (nil, no error); then any ASCII whitespace; then more
+// than MaxKafkaBrokers entries; then each entry left to right. A repeated
+// entry is kept as it is.
+func ParseKafkaBrokers(v string) ([]string, error) {
+	if v == "" {
+		return nil, nil
+	}
+	if strings.ContainsAny(v, " \t\r\n\v\f") {
+		return nil, fmt.Errorf("KAFKA_BROKERS must not contain whitespace")
+	}
+	entries := strings.Split(v, ",")
+	if len(entries) > MaxKafkaBrokers {
+		return nil, fmt.Errorf("KAFKA_BROKERS has %d entries, more than the limit of %d", len(entries), MaxKafkaBrokers)
+	}
+	for _, e := range entries {
+		if err := checkBroker(e); err != nil {
+			return nil, fmt.Errorf("KAFKA_BROKERS entry %q: %w", e, err)
+		}
+	}
+	return entries, nil
+}
+
+func checkBroker(e string) error {
+	if e == "" {
+		return fmt.Errorf("empty entry")
+	}
+	host, port, err := net.SplitHostPort(e)
+	if err != nil {
+		return err
+	}
+	if host == "" {
+		return fmt.Errorf("empty host")
+	}
+	if port == "" || port[0] == '0' || strings.Trim(port, "0123456789") != "" {
+		return fmt.Errorf("port must be a number from 1 to 65535 with no sign or leading zero")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n > 65535 {
+		return fmt.Errorf("port must be a number from 1 to 65535 with no sign or leading zero")
+	}
+	return nil
 }
 
 func getenv(key, fallback string) string {

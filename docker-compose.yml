@@ -25,12 +25,40 @@ services:
       postgres:
         condition: service_healthy
 
+  # Spec 012: the broker for booking events. The API works without it (R8);
+  # from the host, use KAFKA_BROKERS=localhost:19092.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+      - --set
+      - redpanda.auto_create_topics_enabled=false
+    ports:
+      - "19092:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
   api:
     build: ./api
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
       COOKIE_SECURE: "false" # spec 008 R9: local stack is plain HTTP
+      KAFKA_BROKERS: redpanda:9092 # spec 012 R6: the outbox relay publishes here
     ports:
       - "8080:8080"
     depends_on:

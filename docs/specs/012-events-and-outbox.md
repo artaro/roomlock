@@ -651,8 +651,8 @@ Each PR leaves `main` deployable: no PR requires the next one to be safe.
 
 ## 9. Tasks
 
-- [ ] PR 1: Migration `000006_events`; `api/events/booking-event.v1.schema.json`; the outbox INSERT in `confirm` and `Cancel`; `cmd/seed` reset test; R18 measured in the summary (R1 to R5, R17, R18, R20 payload).
-- [ ] PR 2: `internal/outbox` (relay, `KafkaPublisher`, topic, cleanup); `KAFKA_BROKERS` in `internal/config`; relay wiring in `cmd/api`; Redpanda in Docker Compose; franz-go, kadm and kfake dependencies (R6 to R9, R14, R15 relay, R16 API, R17, R20 message value).
+- [x] PR 1: Migration `000006_events`; `api/events/booking-event.v1.schema.json`; the outbox INSERT in `confirm` and `Cancel`; `cmd/seed` reset test; R18 measured in the summary (R1 to R5, R17, R18, R20 payload).
+- [x] PR 2: `internal/outbox` (relay, `KafkaPublisher`, topic, cleanup); `KAFKA_BROKERS` in `internal/config`; relay wiring in `cmd/api`; Redpanda in Docker Compose; franz-go, kadm and kfake dependencies (R6 to R9, R14, R15 relay, R16 API, R17, R20 message value).
 - [ ] PR 3: `cmd/worker` and `internal/consumer` (email with the fake mailer, analytics, offsets, poison handling, cleanup); the worker in Docker Compose and the Dockerfile; the CI Redpanda step and `TestEndToEnd_R19_*` (R9 to R13, R15 worker, R16 worker, R19, R20 logs).
 - [ ] PR 4: Staging: `redpanda.yaml`, `worker.yaml`, `KAFKA_BROKERS` on the API, `verify-staging.sh` checks and budget, spec 007 R21 pointer, runbook sections; R21 and R22 recorded from Art's runs (R21, R22).
 

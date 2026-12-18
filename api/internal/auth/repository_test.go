@@ -19,6 +19,10 @@ import (
 // These tests need a migrated Postgres. They run in CI and are skipped
 // locally unless TEST_DATABASE_URL is set. Each runs in a transaction that is
 // rolled back, so the database is left untouched.
+// catalogTestLock: same value in cmd/seed, internal/hotel, internal/hold,
+// internal/booking, internal/outbox and internal/httpapi.
+const catalogTestLock = 20091
+
 func testTx(t *testing.T) pgx.Tx {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -29,6 +33,13 @@ func testTx(t *testing.T) pgx.Tx {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
+	}
+	// Deleting a user checks holds, bookings and sent_emails for references,
+	// so it can deadlock with cmd/seed's TRUNCATE of the catalog: hold the
+	// catalog test lock shared for the connection's life, as every test
+	// touching those tables does.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock_shared($1)`, catalogTestLock); err != nil {
+		t.Fatalf("catalog test lock: %v", err)
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
