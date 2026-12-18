@@ -10,6 +10,12 @@
 
 The empty-but-real starting point for Roomlock: a Go API that starts, reports its health and shuts down cleanly; a versioned Postgres schema; one command to run everything locally; and a CI pipeline that blocks broken code from reaching `main`. There are no user features yet. Everything later is built on this.
 
+**At a glance**
+
+- **Key decision:** pgx with hand-written SQL instead of an ORM such as GORM, because an ORM hides the queries this project exists to show and makes locking harder to control.
+- **Result:** All 16 requirements have proof, 13 of them automated. CI takes about 2 minutes per run, and migrations up, down and up take under 100 ms.
+- **Read first:** section 6, **Schema** (the inventory table and its `CHECK (held + booked <= total)`).
+
 ## 2. Why
 
 Every feature after this needs the same things: a place for the code to live, a database whose schema can change safely, a way to run the whole system on a laptop, and an automatic check that a change didn't break anything. Building these first, while there is almost no code, is cheap. Adding them later, under a pile of features, is expensive and is usually skipped, which is how projects end up with "works on my machine" bugs and untested `main` branches.
@@ -181,3 +187,4 @@ No [BLOCKING] questions.
 - 2026-12-04: Retroactive draft created from the code on `main`. Six proof gaps found and listed in section 8.
 - 2026-12-04: Approved (PR #8).
 - 2026-12-04: Follow-up tests merged (#9). Test plan updated to the real test names. Outcome recorded. Status Done.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

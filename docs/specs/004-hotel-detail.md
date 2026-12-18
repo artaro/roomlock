@@ -10,6 +10,12 @@
 
 `GET /hotels/{id}` returns one hotel with all its details and the room types that fit the guests. When the request has dates, each room type also says whether it is available for the whole stay, how many rooms are left, and the total price. This is the data behind the hotel page in spec 006 and the "choose a room" step before a hold in spec 009.
 
+**At a glance**
+
+- **Key decision:** Unavailable room types are listed, not hidden: a `LEFT JOIN` keeps them, and rooms left is the minimum over the stay's nights. The availability rule is written twice, in search and in detail, and a test proves the two agree instead of sharing one SQL fragment.
+- **Result:** p95 1.2 ms (target under 50 ms). The agreement test compares search and detail over 30 generated hotels, 5 stays and 3 sort orders.
+- **Read first:** section 6, **Queries**.
+
 ## 2. Why
 
 Search (002, 003) answers "which hotels?" with one number per hotel, the cheapest price. A guest then needs to see the rooms themselves: which room types fit, which are free for these dates, what each costs, and that "only 2 left" nudge. Without this endpoint there is nothing to click on in a search result, and nothing to pick before booking.
@@ -331,3 +337,4 @@ Target p95 < 50 ms: **met**, by a wide margin. Both queries look up rows by prim
 - 2026-12-05: Draft created. Room-type query prototyped against the default seed before writing the design; the prototype found that SUM reports a total for sold-out room types.
 - 2026-12-05: Independent review ([comment](https://github.com/artaro/roomlock/pull/18#issuecomment-7436290166)). R10 is limited to searches without price filters and checks both directions. R9 states the `basePrice` tie-break the SQL already used. R7 lists its rules instead of pointing at 002. R6 sets the order of checks. Empty dates count as omitted. R3 is a strict pattern. R12 covers only this endpoint's parameters. R14 gives exact inputs. The SQL `COALESCE`s `rooms_left` so requests without dates don't fail to scan. `guests` is parsed apart from the dates. The OpenAPI `id` has a maximum and `availability` is a nullable object. Depends on 002 and 003.
 - 2026-12-05: Implemented in [#19](https://github.com/artaro/roomlock/pull/19). The room-type query now aliases the text column `base_price_text`, because `base_price::text` sorted `basePrice` as text (found by `TestDetail_R9_RoomTypeOrder`). R14 measured and the Outcome written. Status Done.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

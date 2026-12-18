@@ -10,6 +10,12 @@
 
 Roomlock gains authenticated, transactional room holds that lock one room of a chosen room type across every night of a stay for 10 minutes (`POST /holds`) and let the owning guest inspect their hold (`GET /holds/{id}`). Using PostgreSQL row-level locks (`SELECT ... FOR UPDATE`) in deterministic key order, per-user idempotency keys and a 5-active-hold-per-user cap serialized with per-user transaction-scoped advisory locks, and a multi-pod-safe background expiry sweeper (`FOR UPDATE SKIP LOCKED`), the API guarantees zero oversells, zero deadlocks, and automatic inventory recovery when holds expire.
 
+**At a glance**
+
+- **Key decision:** `SELECT … FOR UPDATE` on the per-night inventory rows, always in the same key order, under `READ COMMITTED`, instead of `SERIALIZABLE` with retries. `CHECK (held + booked <= total)` backs it up, and expiry claims holds with `FOR UPDATE SKIP LOCKED` so two pods never expire the same hold.
+- **Result:** 100 users racing for the last room got exactly 1 hold and 99 `409` answers. `POST /holds` p95 of 1.22 ms (target under 25 ms).
+- **Read first:** 6.3 Package layout (`api/internal/hold`, `api/internal/hotel`).
+
 ## 2. Why
 
 With accounts and authentication in place (spec 008), a guest can sign in and browse available rooms (specs 002–006), but clicking "Reserve" still does nothing. Before collecting payment and confirming a booking (spec 010), the system must reserve a room exclusively for the guest for 10 minutes while they complete checkout (spec 011).
@@ -833,3 +839,4 @@ Shipped in two implementation PRs: [#83](https://github.com/artaro/roomlock/pull
 - 2026-12-11: Implementing (PR 1). Section 8's fixture rule gains step 3, the catalog test lock: a 20x repeated run (`go test -race -count=20 -p 8`) showed `cmd/seed`'s `TRUNCATE ... CASCADE` deadlocking with committed `CreateHold` fixtures and with `internal/hotel` search tests.
 - 2026-12-12: PR 2. Section 8's fixture rule gains the expiry test lock (key `20092`) in step 4, because `internal/httpapi`'s R11 test now sweeps pinned-clock holds too. HTTP integration tests write session rows directly (valid 2019 to 2040) instead of signing up with Argon2id, so 100 users cost milliseconds and every injected clock sees a valid session.
 - 2026-12-12: Done. Implementation PRs #83 and #84 merged; Outcome recorded with R14 measurements.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

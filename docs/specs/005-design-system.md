@@ -10,6 +10,12 @@
 
 Roomlock gets a small design system in `web/`, called **Harbour**. It has colour, type, spacing, radius and shadow **tokens** for light and dark themes, built on shadcn/ui and Tailwind 4. Harbour's look is warm paper neutrals, one blue for actions, prices and ratings in ink, and amber kept for scarcity. Its canvas, with the foundations, components and two sample screens, is [Roomlock design system](https://claude.ai/artifact/FGsXkBZaBFQy8JM7YBMt7z). It has accessible components for everything the search and hotel pages need. Its own page, `/design`, shows every component in every state. It also includes **clickable mockups** of the two pages spec 006 will build: search results and hotel detail. The mockups are made of the real components and filled with fixture data that is checked against the API's OpenAPI contract. Spec 006 then wires those same pages to the real API instead of designing them from scratch.
 
+**At a glance**
+
+- **Key decision:** Mockups are built in code from the real components instead of drawn in Figma, so they can't drift from what ships, are scanned for accessibility, and use sample data checked against the OpenAPI contract.
+- **Result:** First Load JS of 157 kB for the search mockup and 142 kB for the hotel mockup (limit 170 kB). All 56 axe scans found 0 violations.
+- **Read first:** section 6, **Tokens** and **Contrast pairs checked by R2a**.
+
 ## 2. Why
 
 At work, a designer hands over Figma files and the engineer builds them. Roomlock has no designer. Without a system, every page picks its own greys, paddings and button styles. The site then looks home-made, which is the opposite of what a portfolio should signal. Accessibility also gets bolted on at the end, if at all.
@@ -370,3 +376,4 @@ Shipped in #24 (tokens, `ui/` components, `/design`, the web test harness and R1
 - 2026-12-05: Adopted the **Harbour** design system (Art's choice after a critique of the first prototype's screenshots). New token values and `primary-subtle`, `photo`, elevation and radius tokens; Manrope and Inter instead of Geist; 44 px controls; one primary button per card, outline "See rooms", ink rating chip; star filters as ToggleChips; HotelPhoto placeholder; SearchSummary on mobile. Fixes from the prototype: the calendar is lazy-loaded (R5g, R16: 177 kB → 157 kB), day buttons are named from their number (R5f), the open Select is scanned by its listbox (R12), and the date picker and Sheets set their own focus target (R13). Contrast and gamut recomputed for every pair.
 - 2026-12-05: Independent review of the Harbour revision (6 should-fix, 7 nits, all fixed). ฿ now comes from a bundled Noto Sans Thai, since neither Inter nor Manrope has it. The contrast parser accepts alpha and gamut-checks shadows. Dark `--destructive` chroma is 0.143, for a real gamut margin. R12 names the page and width of each modal scan, and the tests wait for the lazy calendar. R13a keeps focus on the trigger while the calendar loads, and opens on the earliest check-in's month. The lazy-load and 44 px heights have tests. R1 also bans the bare `shadow` class. Breakpoints are named, and Checkbox's place and the hotel page's sticky bar are explained.
 - 2026-12-05: Done. Outcome recorded: R16 sizes, the Safari and Firefox check, and the changes made while building.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

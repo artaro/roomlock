@@ -9,7 +9,7 @@ Every feature starts as a spec in [`docs/specs/`](docs/specs/README.md), approve
 A PR's kind comes from the files it changes (`gh pr diff --name-only`), never from its branch name: Claude's sessions can only push to `claude/*` branches, so tooling must not rely on the `spec/` prefix.
 
 - **Spec PR:** changes the requirements or design of a spec file (`docs/specs/NNN-*.md`) and touches no code path. It gets the full review.
-- **Close-out PR:** only sets a spec's Status to Done and fills in its Outcome (`docs(NNN): mark spec NNN Done …`). No AI review.
+- **Close-out PR:** only sets a spec's Status to Done and fills in its Outcome and the Result line of its "At a glance" (`docs(NNN): mark spec NNN Done …`). No AI review.
 - **Other docs-only PR:** every file matches the CI `docs_only` filter and no spec requirement or design changes. No AI review.
 - Anything else is a code PR.
 

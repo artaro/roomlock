@@ -10,6 +10,12 @@
 
 When a booking is confirmed or cancelled, the API writes a `booking.confirmed` or `booking.cancelled` event into an `outbox_events` table in the same transaction as the change. A relay inside the API publishes those rows to a `booking-events` topic on Redpanda (a Kafka-compatible broker), and a new `worker` process runs two consumers from that topic: an email consumer that "sends" a confirmation or cancellation email into a fake mailbox table, and an analytics consumer that keeps per-hotel daily booking counts. Delivery is at least once and both consumers are idempotent, so a booking is never lost or counted twice, even when Redpanda is down or a process dies halfway. This spec adds Redpanda and the worker to the local stack and to staging; it adds no HTTP endpoint.
 
+**At a glance**
+
+- **Key decision:** A transactional outbox: the event is written in the same transaction as the booking and published by a polling relay, instead of publishing after commit (which can lose an event) or inside the transaction (which can publish one for a booking that rolls back). Consumers get at-least-once delivery and deduplicate, instead of using Kafka's exactly-once, which can't cover their Postgres writes.
+- **Result:** Filled in when the spec is Done.
+- **Read first:** 6.4 The relay (`internal/outbox`).
+
 ## 2. Why
 
 After spec 010 a booking changes the database and nothing else. Other parts of the system need to react to it, and more will come:
@@ -689,3 +695,4 @@ No [BLOCKING] questions.
 - 2026-12-18: Implementing (PR 1). No requirement changed.
 - 2026-12-18: Approved (#102 merged after a clean round 2 review). Round 2 nits fixed in the Approved PR: the P3 checklist's user-lookup line, R20 added to PR 2's scope, bounded IDs and amounts in the property table, and `jsonschema.UnmarshalJSON` for the 64-bit maximum.
 - 2026-12-18: Review round 1 (#102): the consumer commits only the records it handled (`CommitRecords`), stops a batch on shutdown and always allows rebalancing; the relay unlocks on a fresh context and closes, never pools, a connection that may hold the lock; staging Redpanda flags and security context made explicit; the schema lives in an `api/events` Go package with `go:embed`, is compiled with `AssertFormat()` and `Decode` checks values Postgres would refuse; a missing user is skipped; R19 names hold timing, stay, warm-up drain, test lock and CI readiness wait; R16 states whitespace, port syntax, repeats, the count error and the order with `DATABASE_URL`; cross-references, the `processed_events` cleanup SQL, template details, `Relay` defaults and the worker rollout wait fixed.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

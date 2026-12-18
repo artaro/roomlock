@@ -23,7 +23,7 @@ Not started ──► Draft ──► In review ──► Approved ──► Imp
 | In review | A PR containing only the spec is open | Author |
 | Approved | Spec PR given a full review by the independent AI reviewer, then approved and merged by the owner. No open question that affects a requirement may remain | Reviewer (Art) |
 | Implementing | One or more `feat/` PRs reference the spec. Each one passes CI (including the spec-to-test check) and a light AI review before the owner merges it | Author |
-| Done | All requirements pass, and the "Outcome" section is filled in with real numbers and lessons | Author, then reviewer confirms |
+| Done | All requirements pass, the "Outcome" section is filled in with real numbers and lessons, and "At a glance" has its Result | Author, then reviewer confirms |
 
 ## Rules
 
@@ -39,6 +39,8 @@ Not started ──► Draft ──► In review ──► Approved ──► Imp
 10. **Independent review before handover.** Spec PRs get a full review by a fresh AI reviewer; implementation PRs get a light one, plus a security review for risky specs. CI checks that every requirement's tests exist. See [CONTRIBUTING.md](../../CONTRIBUTING.md#independent-ai-review).
 
 ## How to read a spec for learning
+
+Each spec opens with **At a glance** at the end of its summary: the key decision, the measured result, and the section to read first. Read that to know in a minute what a spec did and where its hard part is.
 
 Each spec follows the same order, so you can read them like chapters:
 

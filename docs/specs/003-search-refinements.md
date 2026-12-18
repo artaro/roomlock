@@ -10,6 +10,12 @@
 
 The search from 002 gets the controls every travel site has: filter by price, stars and guest rating, sort by rating or price, and page through all results instead of stopping at 20. Paging uses an opaque cursor (`nextCursor`), so page 5 costs the same as page 1 and no hotel shows up twice.
 
+**At a glance**
+
+- **Key decision:** Keyset pagination with an opaque cursor instead of `OFFSET`, so every page costs the same and no hotel appears twice. The cursor carries a fingerprint of the search, so it can't be replayed against a different one.
+- **Result:** p95 15.1 ms for page 1 and 17.2 ms for page 2 (target under 100 ms). A test walks every page for all 3 sorts and finds each hotel exactly once.
+- **Read first:** section 6, **Fingerprint (R10)** and **The query**.
+
 ## 2. Why
 
 Spec 002 returns the 20 best-rated hotels and nothing else. A guest with a budget can't find the cheap ones, and anyone who wants hotel number 21 can't see it at all. Filters, sorting and paging are what turn a demo query into a search page that the web app (spec 006) can build on.
@@ -339,3 +345,4 @@ Target p95 < 100 ms: **met**. Page 2 costs the same as page 1, which is the poin
 - 2026-12-05: From the independent review of #15: R12 now names the repeated `stars` key and spaces in the list as invalid, so neither is silently misread.
 - 2026-12-05: Done. Pagination shipped in #16; Outcome recorded with R16 measured.
 - 2026-12-05: From the independent review of #16: R12 now rejects any repeated parameter, not only `stars`; the section 6 sketch shows the `Cursor` / `cursorJSON` split as built; `Page` refuses to emit a cursor the API would reject.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

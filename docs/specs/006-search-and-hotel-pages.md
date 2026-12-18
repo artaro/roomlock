@@ -10,6 +10,12 @@
 
 Roomlock gets its first real pages: a home page with the search form, a search results page at `/search`, and a hotel page at `/hotels/{id}`. They are built from spec 005's Harbour components and look like its mockups, but the data now comes from the Go API through a **typed client generated from `api/openapi.yaml`**. The search, the filters and the sort live in the URL, so a search can be shared, bookmarked and reloaded. Every state the mockups designed (loading, empty, error, no dates, no rooms that fit, not found) is now reached by real requests, and a CI job runs the pages against the real API and database.
 
+**At a glance**
+
+- **Key decision:** Pages call the Go API from the Next.js server instead of the browser, through a client generated from `api/openapi.yaml`, and the whole search lives in the URL. CI fails when the generated types fall behind the contract.
+- **Result:** p95 32 ms for `/search` and 16 ms for `/hotels/1` (limit 300 ms). First Load JS of 148 to 167 kB, under the 170 kB budget.
+- **Read first:** section 6, **The client (R2, R3)** and **Search page flow**.
+
 ## 2. Why
 
 Until now Roomlock is an API and a set of design pages. A recruiter who opens the site can't search for a hotel. This spec is the moment it becomes a product someone can use: type "Bangkok", pick dates, filter, open a hotel and see which rooms are left.
@@ -386,3 +392,4 @@ Both p95s are about a tenth of the 300 ms limit. The numbers come from a warm ma
 - 2026-12-05: Independent review (12 should-fix, 15 nits, no blockers; all fixed). Dates cross to the browser only as strings (R6). The count heading lives in the client list so it follows Load more, and a persistent status region announces it (R8). Try again shows the skeleton through `isPending` (R11). `loadHotel` takes only strings, so `cache()` really shares one call (R15). The home page is dynamic, so popular-city dates follow the clock (R22). Controls follow the URL after Back and Forward (R13, R19). Missing and out-of-range `guests` show 1 (R7, R15). The fake API gained filter 400, flaky Load more, slow hotel and invalid-id rows, tagged per test so its log works in parallel, and relative dates. R23 adds the loading, Load-more-error and modal-open scans (72). Load more trusts nothing from the client (R14). Headings for every state, the mobile Sheet's edge cases, the stack job's steps, the pinned packages, and each component's new props are spelled out. The popular cities were checked against the seed.
 - 2026-12-05: Done. Built in #28, #30, #31 and #32. The hotel page's skeleton moved from `loading.tsx` to a URL-keyed Suspense after a Next 15.5 navigation hang (section 11). R26 and R28 measured in section 11.
 - 2026-12-18: R21 is superseded by spec 011 R8: "Reserve" now holds the room and opens checkout instead of the note. Its test, `006 R21: Reserve opens the booking note`, was removed in 011's PR 2, and R21's test-plan row points to `011 R8: Reserve holds and opens checkout`.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

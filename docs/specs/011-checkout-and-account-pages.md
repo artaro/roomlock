@@ -10,6 +10,12 @@
 
 The web app gets accounts and booking. A guest can sign up, sign in and sign out; press "Reserve" on a hotel page to hold a room for 10 minutes; pay on a checkout page with a visible countdown; see the booking's confirmation (or "confirming your payment" while the fake bank is slow); find it again in "My trips"; and cancel it. Every page talks to the Go API from the Next.js server, which carries the session cookie between the browser and the API. No API change is needed: specs 008 to 010 already shipped every endpoint.
 
+**At a glance**
+
+- **Key decision:** The Next.js server carries the `HttpOnly` session cookie to and from the internal Go API, so the token never reaches JavaScript. Nothing about money is optimistic: when a payment's outcome is unknown, the page shows "Confirming your payment" and polls until the server answers.
+- **Result:** `/trips`, `/trips/[id]` and `/checkout/[holdId]` render in a p95 of 8 to 10 ms on the server (limit 300 ms). Every page is under the 170 kB First Load JS budget, and `/search` has 1 kB left.
+- **Read first:** 6.3 Sequences.
+
 ## 2. Why
 
 Specs 008, 009 and 010 built sign-in, room holds and payment, but only `curl` can use them: the hotel page's "Reserve" button still opens a note saying "Booking opens in a later release" (006 R21). Until the pages exist, a recruiter visiting staging can search but can't book, and the hardest work in the project (no double booking, a payment that may or may not have happened) is invisible.
@@ -443,3 +449,4 @@ Shipped in three implementation PRs: [#97](https://github.com/artaro/roomlock/pu
 - 2026-12-17: Review round 2 on `6e5eed1`: no findings. Status set to Approved in the spec PR's last commit (CONTRIBUTING.md, Handoff signals).
 - 2026-12-17: PR 1 (session plumbing and accounts) opened; Status Implementing.
 - 2026-12-18: PRs 2 and 3 merged (#99, #100); Status Done, section 11 filled in.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
