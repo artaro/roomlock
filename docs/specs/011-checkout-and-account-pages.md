@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 006, 008, 009, 010 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#97](https://github.com/artaro/roomlock/pull/97), [#99](https://github.com/artaro/roomlock/pull/99), [#100](https://github.com/artaro/roomlock/pull/100) |
 
 ## 1. Summary
 
@@ -369,9 +369,9 @@ Only strings and numbers cross from server to client components: `checkIn` and `
 
 ## 9. Tasks
 
-- [ ] PR 1: Session plumbing and accounts: `session.ts`, `account.ts`, the grown `Outcome`, `safeNext`, `one()`, `/login`, `/signup`, the header's account area and sign out, `bodySizeLimit`, mock-API auth routes, and their tests, axe states and First Load JS entries (R1–R7, R17, R18 for `/login` and `/signup`, R20–R22 for its states).
-- [ ] PR 2: Reserve, checkout and the trip page: the reserve action and button, `/checkout/[holdId]` (countdown, payment form, release), `/trips/[id]` (states, polling), the 10-second timeout and retry, mock-API hold and booking routes, 006 R21's replacement (section 6.7), and their tests, axe states and First Load JS entries (R8–R14, R17, R18, R20–R22 for its states).
-- [ ] PR 3: My trips and cancel: `/trips`, the cancel dialog and action, the stack tests, `measure_pages.sh` extended, and the R22 and R23 numbers for section 11 (R15, R16, R17 for the cancel action, R18 for `/trips`, R19, R23, R24, and R20–R22 for its states).
+- [x] PR 1: Session plumbing and accounts: `session.ts`, `account.ts`, the grown `Outcome`, `safeNext`, `one()`, `/login`, `/signup`, the header's account area and sign out, `bodySizeLimit`, mock-API auth routes, and their tests, axe states and First Load JS entries (R1–R7, R17, R18 for `/login` and `/signup`, R20–R22 for its states).
+- [x] PR 2: Reserve, checkout and the trip page: the reserve action and button, `/checkout/[holdId]` (countdown, payment form, release), `/trips/[id]` (states, polling), the 10-second timeout and retry, mock-API hold and booking routes, 006 R21's replacement (section 6.7), and their tests, axe states and First Load JS entries (R8–R14, R17, R18, R20–R22 for its states).
+- [x] PR 3: My trips and cancel: `/trips`, the cancel dialog and action, the stack tests, `measure_pages.sh` extended, and the R22 and R23 numbers for section 11 (R15, R16, R17 for the cancel action, R18 for `/trips`, R19, R23, R24, and R20–R22 for its states).
 
 Each web PR attaches screenshots of its new states, both themes, 375 and 1280 px.
 
@@ -386,7 +386,43 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in three implementation PRs: [#97](https://github.com/artaro/roomlock/pull/97) (the session relay between browser and API, `/login`, `/signup`, the header's account area and sign out), [#99](https://github.com/artaro/roomlock/pull/99) (Reserve on the hotel page, `/checkout/[holdId]` with the countdown, payment form and release, `/trips/[id]` with its states and polling, the 10-second timeout with one same-key retry, and 006 R21 superseded by R8) and [#100](https://github.com/artaro/roomlock/pull/100) (`/trips`, the cancel dialog and action, the real-stack tests and `scripts/measure_pages.sh` extended). All 24 requirements (R1–R24) have passing named tests, CI checks or recorded measurements, verified by `make check-specs` (0 errors, 0 warnings). No API change was needed.
+
+**Reviews:** every PR had a light review and a security review by Antigravity. #97 and #100: no findings. #99: three should-fix findings in the light review (the chosen card was lost after a retry, the countdown kept running after the hold ended, and the pay action read `prev.key` without guarding `prev`) and one in the security review (the countdown reaching 0 could replace an in-flight or unknown payment with "You weren't charged", inviting a second payment). All four were fixed in #99 with named tests; round 2 was clean. All findings are in `docs/review-log.md`.
+
+**Measurements:**
+
+- **R22 (First Load JS):** `npm run build` (Node 22, Next.js 15.5) on the PR 3 head, checked by `scripts/check_first_load_js.py` in CI. Limit 170 kB each.
+
+| Page | First Load JS |
+| --- | --- |
+| `/login` | 121 kB |
+| `/signup` | 121 kB |
+| `/checkout/[holdId]` | 123 kB |
+| `/trips` | 120 kB |
+| `/trips/[id]` | 135 kB |
+| `/` | 151 kB |
+| `/search` | 169 kB |
+| `/hotels/[id]` | 150 kB |
+
+  All within budget. `/search` is 1 kB under the limit, so the next spec that adds client code to it has to pay for it first.
+- **R23 (server time):** measured on 2026-12-18 with `scripts/measure_pages.sh` against a local Go API, PostgreSQL 16 in the dev container and `next start`, on the default seed, with the user, 5 confirmed bookings and 1 active hold the script makes itself. curl's `time_total` for the whole HTML, 10 warm-up then 100 sequential requests, nearest-rank percentiles. Limit: p95 under 300 ms.
+
+| Page | p50 | p95 | max |
+| --- | --- | --- | --- |
+| `GET /trips` | 6 ms | 8 ms | 8 ms |
+| `GET /trips/<newest booking>` | 6 ms | 8 ms | 9 ms |
+| `GET /checkout/<hold>` | 7 ms | 10 ms | 11 ms |
+
+  All met with a wide margin: each page is one or two API calls of about 1 ms plus rendering.
+
+**What surprised us and lessons:**
+
+- **The payment timeout had to be longer than the web's own.** The spec's P1 run showed `pm_card_timeout` makes `POST /bookings` take 5.0 seconds, exactly the web's default API timeout, so the web would give up just as the API answered. Booking and cancel calls now get 10 seconds and one retry with the same key (R12). Lesson: measure the slow path end to end before picking a timeout.
+- **A client clock must never overrule an unknown payment.** The security review of #99 found that the countdown reaching 0 replaced "We lost touch with the payment service" with "You weren't charged". The page now says that only when no payment is in flight or unknown. Lesson: in money flows, a local timer is a hint, and only the server's answer is a fact.
+- **Next.js collapses repeated cookie names.** `cookies().getAll()` keeps one value per name, so a forged second `roomlock_session` could hide the real one. `readSession()` reads the raw `Cookie` header and refuses anything but exactly one valid value.
+- **Playwright reused stale servers.** Its web server runs `next start` on the existing build, and `reuseExistingServer` picks up a leftover server, so tests sometimes ran old code. Rebuild after every change and stop old servers by process id.
+- **The risky-spec list lived in two places.** CONTRIBUTING.md defined risky specs by subject while Antigravity's precheck script had a hard-coded list without 011, so Antigravity at first declined to run a security review on #99. #98 and #99 added 011 to both, and CONTRIBUTING.md now names the numbers. Lesson: a rule that a script enforces must name the same thing in the doc and in the script.
 
 ## 12. Interview notes
 
@@ -406,3 +442,4 @@ What shipped, measured results, what surprised us, and what we would do differen
 - 2026-12-17: Review round 1 (5 should-fix, 4 nits) fixed: the taken-room notice is a URL notice that survives the refresh (R8); `next` never blocks an action (R17); not-found pages link to plain `/login` (R6); id checks run before the session check and cover the `int64` bound (R7, R9, R14); the booked-hold lookup lives only on the checkout page and has a failure path (R9, R11, R13); positive `Max-Age` and `Secure` on sign-out (R2); the expired form is replaced, not disabled (R10); 010's four failure messages (R14); PR 3's requirement list.
 - 2026-12-17: Review round 2 on `6e5eed1`: no findings. Status set to Approved in the spec PR's last commit (CONTRIBUTING.md, Handoff signals).
 - 2026-12-17: PR 1 (session plumbing and accounts) opened; Status Implementing.
+- 2026-12-18: PRs 2 and 3 merged (#99, #100); Status Done, section 11 filled in.
