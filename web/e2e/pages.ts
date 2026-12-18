@@ -198,6 +198,8 @@ const signedIn =
 const reserveRoom = async (page: Page) => {
   await page.getByRole("button", { name: "Reserve Garden Double" }).click();
   await expect(page.getByRole("timer")).toBeVisible();
+  // A client navigation sets the title a moment after the page renders, and axe checks it.
+  await expect(page).toHaveTitle("Checkout · Roomlock");
 };
 
 const payWith = (card: string, message: string) => async (page: Page) => {
@@ -241,6 +243,7 @@ export const BOOKING_STATES: PageState[] = [
       await expect(
         page.getByText("Your hold on this room ended.")
       ).toBeVisible();
+      await expect(page).toHaveTitle("Checkout · Roomlock");
     }),
   },
   {
