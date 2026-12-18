@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
@@ -130,8 +131,16 @@ func TestEndToEnd_R19_BookingToEmailLatency(t *testing.T) {
 	slices.Sort(delays)
 	rank := func(p float64) float64 { return delays[int(p*float64(len(delays))+0.999999)-1] } // nearest rank
 	p50, p95, worst := rank(0.50), rank(0.95), delays[len(delays)-1]
-	t.Logf("R19 booking-to-email delay over %d events: p50 %.0f ms, p95 %.0f ms, max %.0f ms",
+	line := fmt.Sprintf("R19 booking-to-email delay over %d events: p50 %.0f ms, p95 %.0f ms, max %.0f ms",
 		len(delays), p50*1000, p95*1000, worst*1000)
+	t.Log(line)
+	// go test hides a passing test's log; CI keeps the numbers in the job summary.
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
+		if sf, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0); err == nil {
+			_, _ = fmt.Fprintf(sf, "- %s\n", line)
+			_ = sf.Close()
+		}
+	}
 	if p95 >= 2 {
 		t.Errorf("p95 %.3f s, want < 2 s", p95)
 	}
