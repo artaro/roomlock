@@ -145,6 +145,35 @@ class TestPrecheckClassificationAndLogic(unittest.TestCase):
         self.assertEqual(action["missing_reviews"], ["code", "security"])
         self.assertEqual(blocked, [])
 
+    def test_spec_011_code_pr_requires_security_review(self) -> None:
+        pr = {
+            "number": 97,
+            "title": "feat(011): session relay and account pages (spec 011, PR 1)",
+            "body": "Implements 011 R1-R7",
+            "headRefName": "claude/project-thread-d7e750",
+            "headRefOid": "96b32063ed72b0433c750c59f29718040181dbe8",
+            "files": [{"path": "web/src/lib/api/session.ts"}],
+            "statusCheckRollup": [{"name": "CI ok", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+            "reviews": [
+                {"body": "Clean code review\n<!-- agy-code-review: 96b32063ed72b0433c750c59f29718040181dbe8 -->"},
+            ],
+            "comments": [],
+            "commits": [],
+        }
+        action, blocked = precheck.evaluate_state(
+            open_prs=[pr],
+            specs=[],
+            milestones=[],
+            issues=[],
+            compare_files_fn=lambda _n, _a, _b: None,
+            creds_ok=True,
+            creds_reason=None,
+        )
+        self.assertIsNotNone(action)
+        self.assertEqual(action["action"], "review_pr")
+        self.assertEqual(action["missing_reviews"], ["security"])
+        self.assertEqual(blocked, [])
+
     def test_code_review_caps_at_two_rounds(self) -> None:
         pr = {
             "number": 76,
