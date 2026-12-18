@@ -52,7 +52,9 @@ describe("the API client", () => {
     expect(types.map((m) => m[1]).sort()).toEqual([
       "ApiError",
       "Availability",
+      "Booking",
       "DetailResponse",
+      "Hold",
       "HotelDetail",
       "HotelSummary",
       "Photo",

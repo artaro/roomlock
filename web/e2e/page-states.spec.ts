@@ -7,7 +7,12 @@ import {
   THEMES,
   WIDTHS,
 } from "./helpers";
-import { ACCOUNT_STATES, HOTEL_STATES, SEARCH_STATES } from "./pages";
+import {
+  ACCOUNT_STATES,
+  BOOKING_STATES,
+  HOTEL_STATES,
+  SEARCH_STATES,
+} from "./pages";
 
 // Accessibility, layout and screenshots of the real pages (006 R23, R25).
 const STATES: PageState[] = [...SEARCH_STATES, ...HOTEL_STATES];
@@ -49,8 +54,8 @@ for (const theme of THEMES) {
         browser,
       }) => axeState(browser, s, size, theme));
     }
-    // Spec 011 R20: the account pages, checked the same way.
-    for (const s of ACCOUNT_STATES) {
+    // Spec 011 R20: the account and booking pages, checked the same way.
+    for (const s of [...ACCOUNT_STATES, ...BOOKING_STATES]) {
       test(`011 R20: no axe violations (${s.name}, ${size.name}, ${theme})`, ({
         browser,
       }) => axeState(browser, s, size, theme));
@@ -65,6 +70,8 @@ async function noScrollSmallTargets(browser: Browser, states: PageState[]) {
   });
   const page = await context.newPage();
   for (const s of states) {
+    // Each state starts signed out, as in its own context for axe.
+    await context.clearCookies();
     await open(page, s);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -81,4 +88,4 @@ test("006 R25: no horizontal scroll and targets at least 24px at 375px", ({
 
 test("011 R21: no horizontal scroll and targets at least 24px at 375px", ({
   browser,
-}) => noScrollSmallTargets(browser, ACCOUNT_STATES));
+}) => noScrollSmallTargets(browser, [...ACCOUNT_STATES, ...BOOKING_STATES]));

@@ -9,17 +9,19 @@ import { cn } from "@/lib/utils";
 import { HotelPhoto } from "./hotel-photo";
 import { PerkBadges } from "./perk-badges";
 import { Price } from "./price";
-import { ReserveButton } from "./reserve-button";
+import { ReserveButton, type ReserveStay } from "./reserve-button";
 
 /** One room type (005 R9): price, "Only N left", sold out, or no dates. */
+// A server component: it makes the Reserve key, so the browser never does.
 export function RoomTypeRow({
   room,
   nights,
-  reserveNote = false,
+  reserve,
 }: {
   room: RoomType;
   nights: number | null;
-  reserveNote?: boolean;
+  /** The stay to reserve, on the real hotel page only (011 R8); mockups get a plain button. */
+  reserve?: ReserveStay;
 }) {
   const a = room.availability;
   const soldOut = a !== null && !a.available;
@@ -63,7 +65,7 @@ export function RoomTypeRow({
         </div>
       </div>
       {/* Price is always right-aligned next to Reserve, so nothing beside it moves it. */}
-      <div className="flex items-center justify-end gap-4 text-right">
+      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-right">
         {a === null && (
           <span className="text-muted-foreground text-sm">
             Add dates to see prices
@@ -84,8 +86,14 @@ export function RoomTypeRow({
                   total, {plural(nights, "night", "nights")}
                 </div>
               </div>
-              {reserveNote ? (
-                <ReserveButton roomName={room.name} />
+              {reserve ? (
+                <ReserveButton
+                  roomTypeId={room.id}
+                  roomName={room.name}
+                  stay={reserve}
+                  // One fresh key per row per server render (R8).
+                  idempotencyKey={crypto.randomUUID()}
+                />
               ) : (
                 <Button aria-label={`Reserve ${room.name}`}>Reserve</Button>
               )}

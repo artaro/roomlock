@@ -156,3 +156,35 @@ export function utcDayPlus(now: Date, n: number): string {
     .toISOString()
     .slice(0, 10);
 }
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/**
+ * "24 Dec – 27 Dec 2026" from two `YYYY-MM-DD` strings (spec 011 R16),
+ * read from the string's parts, never through a Date in the browser's zone
+ * (P8). The year shows once when both days share it.
+ */
+export function stayLabel(checkIn: string, checkOut: string): string {
+  const parts = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return { y, label: `${d} ${MONTHS[m - 1]}` };
+  };
+  const a = parts(checkIn);
+  const b = parts(checkOut);
+  return a.y === b.y
+    ? `${a.label} – ${b.label} ${b.y}`
+    : `${a.label} ${a.y} – ${b.label} ${b.y}`;
+}
