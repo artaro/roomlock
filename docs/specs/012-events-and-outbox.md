@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 007, 010 |
 | Implementation PRs | (filled in later) |
 
@@ -290,19 +290,19 @@ That is the whole message: 18 properties, 15 from the payload column plus `event
 | `type` | string, `booking.confirmed` or `booking.cancelled` | `event_type` | No |
 | `version` | integer, `1` | constant | No |
 | `occurredAt` | string, `YYYY-MM-DDTHH:MM:SSZ` | `confirmed_at` or `cancelled_at`, already truncated to the second by 010 | No: the transaction just set it |
-| `bookingId`, `userId`, `hotelId`, `roomTypeId` | integer >= 1 | IDs | No |
+| `bookingId`, `userId`, `hotelId`, `roomTypeId` | integer, 1 to 9223372036854775807 | IDs | No |
 | `hotelName`, `roomTypeName` | string, 1+ characters | catalog | No (`NOT NULL` columns) |
 | `checkIn`, `checkOut` | string, `YYYY-MM-DD` | hold | No |
 | `nights` | integer 1 to 30 | `check_out - check_in` | No |
 | `guests` | integer 1 to 10 | hold | No |
-| `totalPrice` | string, `^\d+\.\d{2}$` | `bookings.total_price::text` | No |
+| `totalPrice` | string, `^\d{1,12}\.\d{2}$` | `bookings.total_price::text` | No |
 | `currency` | string, `THB` | constant | No |
 | `freeCancellation` | boolean | booking snapshot | No |
-| `refundAmount` | string `^\d+\.\d{2}$`, or `null` | `bookings.refund_amount::text` on `booking.cancelled`, else SQL `NULL` | Yes: always on `booking.confirmed`; on `booking.cancelled` when no refund is owed. `jsonb_build_object` writes SQL `NULL` as JSON `null`, so the key is never absent. Consumers decode it into a `*string` (`nil` for `null`) |
+| `refundAmount` | string `^\d{1,12}\.\d{2}$`, or `null` | `bookings.refund_amount::text` on `booking.cancelled`, else SQL `NULL` | Yes: always on `booking.confirmed`; on `booking.cancelled` when no refund is owed. `jsonb_build_object` writes SQL `NULL` as JSON `null`, so the key is never absent. Consumers decode it into a `*string` (`nil` for `null`) |
 
 Money stays a decimal string, as in the HTTP API, so no consumer ever sees a float. The email address is deliberately not in the event (R20): events stay in the topic for 7 days and are read by every consumer, and only the email consumer needs the address, which it looks up.
 
-**Schema file.** `api/events/booking-event.v1.schema.json` (JSON Schema 2020-12) states the table above, with a `pattern` on every string that has a format (UUID, `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SSZ`, and `^\d{1,12}\.\d{2}$` for amounts, which fits `NUMERIC(14, 2)`), `minimum`/`maximum` on every integer (IDs `1` to `9223372036854775807`), and an `if`/`then` that requires `refundAmount: null` when `type` is `booking.confirmed`. `api/events` is a small Go package (`events.go`) that embeds the file with `//go:embed booking-event.v1.schema.json` and exports the compiled schema, because `go:embed` can't reach a parent directory and the distroless image holds only binaries. The compiler is created with `AssertFormat()`, since `santhosh-tekuri/jsonschema/v6` (already a dependency for the OpenAPI contract test) treats `format` as an annotation under 2020-12 unless told otherwise. Producer tests validate every outbox row they create against it; the consumers' `Decode` validates every message against it and then parses it into a typed struct, checking that `occurredAt` parses with `time.RFC3339` and the dates with `2006-01-02` (which refuses `2026-02-30`), so nothing that reaches the database can fail on a value (R13). A breaking change means `version: 2` and a new file; adding an optional property is not allowed under `additionalProperties: false` without bumping, which keeps old consumers honest.
+**Schema file.** `api/events/booking-event.v1.schema.json` (JSON Schema 2020-12) states the table above, with a `pattern` on every string that has a format (UUID, `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM:SSZ`, and `^\d{1,12}\.\d{2}$` for amounts, which fits `NUMERIC(14, 2)`), `minimum`/`maximum` on every integer (IDs `1` to `9223372036854775807`), and an `if`/`then` that requires `refundAmount: null` when `type` is `booking.confirmed`. `api/events` is a small Go package (`events.go`) that embeds the file with `//go:embed booking-event.v1.schema.json` and exports the compiled schema, because `go:embed` can't reach a parent directory and the distroless image holds only binaries. The compiler is created with `AssertFormat()`, since `santhosh-tekuri/jsonschema/v6` (already a dependency for the OpenAPI contract test) treats `format` as an annotation under 2020-12 unless told otherwise. Producer tests validate every outbox row they create against it; the consumers' `Decode` validates every message against it and then parses it into a typed struct, checking that `occurredAt` parses with `time.RFC3339` and the dates with `2006-01-02` (which refuses `2026-02-30`), so nothing that reaches the database can fail on a value (R13). Both sides decode JSON for validation with `jsonschema.UnmarshalJSON` (which uses `json.Decoder.UseNumber()`), not `json.Unmarshal` into `any`: a `float64` rounds `9223372036854775807` up to `9223372036854775808`, which would fail the `maximum`. A breaking change means `version: 2` and a new file; adding an optional property is not allowed under `additionalProperties: false` without bumping, which keeps old consumers honest.
 
 ### 6.4 The relay (`internal/outbox`)
 
@@ -572,7 +572,7 @@ It reads only the partial index of unpublished rows.
 
 - [x] Every requirement about equality or consistency was run against seed data with its query and result above: events per transition (R2, R5), payload vs `GET /bookings/{id}` (R3), stats vs bookings with duplicate and reordered delivery (R10, R12), the `seed -reset` cascade (R1).
 - [x] Every column cast to text for output has a new name in Go-facing SQL (`message_json`; the payload's `::text` casts are inside `jsonb_build_object` and never sorted).
-- [x] P3: the property table in section 6.3 covers every value and its `null`; `published_at` (nullable, scanned only in tests as `*time.Time`), `processed_events` lookups (`RowsAffected`, no scan), the user lookup (zero rows is an error), and the stats upsert (no nullable inputs: `coalesce(refundAmount, 0)`).
+- [x] P3: the property table in section 6.3 covers every value and its `null`; `published_at` (nullable, scanned only in tests as `*time.Time`), `processed_events` lookups (`RowsAffected`, no scan), the user lookup (zero rows rolls back and skips the event with a `warn` line, R13), and the stats upsert (no nullable inputs: `coalesce(refundAmount, 0)`).
 
 ### 6.8 Local stack, CI and staging
 
@@ -589,7 +589,7 @@ It reads only the partial index of unpublished rows.
 ### 6.9 Rollout
 
 - **PR 1** adds migration `000006`, the schema file, and the outbox INSERT in `confirm` and `Cancel`, with tests for R1 to R5, R17 (write side), R18 and R20 (payload). No relay yet: on staging, events accumulate unpublished, which is harmless (a few rows a day) and proves the write path in production-like conditions.
-- **PR 2** adds `internal/outbox` (relay, `KafkaPublisher`, cleanup), `KAFKA_BROKERS` parsing, the relay wiring in `cmd/api`, Redpanda in Docker Compose, and kfake tests for R6 to R9, R14 to R17. Staging still has no `KAFKA_BROKERS`, so its relay stays off.
+- **PR 2** adds `internal/outbox` (relay, `KafkaPublisher`, cleanup), `KAFKA_BROKERS` parsing, the relay wiring in `cmd/api`, Redpanda in Docker Compose, and kfake tests for R6 to R9, R14 to R17 and R20 (message value). Staging still has no `KAFKA_BROKERS`, so its relay stays off.
 - **PR 3** adds `cmd/worker` and `internal/consumer` (both consumers, the fake mailer, cleanup), the worker in Docker Compose, the CI Redpanda step, and tests for R9 to R13, R15, R16, R19 and R20 (logs).
 - **PR 4** adds Redpanda and the worker to staging, sets `KAFKA_BROKERS` on the API, updates `verify-staging.sh` and spec 007's R21 pointer, adds the runbook sections ("Read the fake mailbox", "Drill: broker down") and records R21 and R22 from Art's `verify-staging.sh admin` run and the drill. The first relay pass publishes everything PR 1 left in the outbox; the worker's groups start at the earliest offset, so the backlog gets its emails once.
 
@@ -652,7 +652,7 @@ Each PR leaves `main` deployable: no PR requires the next one to be safe.
 ## 9. Tasks
 
 - [ ] PR 1: Migration `000006_events`; `api/events/booking-event.v1.schema.json`; the outbox INSERT in `confirm` and `Cancel`; `cmd/seed` reset test; R18 measured in the summary (R1 to R5, R17, R18, R20 payload).
-- [ ] PR 2: `internal/outbox` (relay, `KafkaPublisher`, topic, cleanup); `KAFKA_BROKERS` in `internal/config`; relay wiring in `cmd/api`; Redpanda in Docker Compose; franz-go, kadm and kfake dependencies (R6 to R9, R14, R15 relay, R16 API, R17).
+- [ ] PR 2: `internal/outbox` (relay, `KafkaPublisher`, topic, cleanup); `KAFKA_BROKERS` in `internal/config`; relay wiring in `cmd/api`; Redpanda in Docker Compose; franz-go, kadm and kfake dependencies (R6 to R9, R14, R15 relay, R16 API, R17, R20 message value).
 - [ ] PR 3: `cmd/worker` and `internal/consumer` (email with the fake mailer, analytics, offsets, poison handling, cleanup); the worker in Docker Compose and the Dockerfile; the CI Redpanda step and `TestEndToEnd_R19_*` (R9 to R13, R15 worker, R16 worker, R19, R20 logs).
 - [ ] PR 4: Staging: `redpanda.yaml`, `worker.yaml`, `KAFKA_BROKERS` on the API, `verify-staging.sh` checks and budget, spec 007 R21 pointer, runbook sections; R21 and R22 recorded from Art's runs (R21, R22).
 
@@ -686,4 +686,5 @@ No [BLOCKING] questions.
 ## Changelog
 
 - 2026-12-18: Draft created and opened for review. Email delivery is a fake mailbox in Postgres (Art's choice, 2026-12-18).
+- 2026-12-18: Approved (#102 merged after a clean round 2 review). Round 2 nits fixed in the Approved PR: the P3 checklist's user-lookup line, R20 added to PR 2's scope, bounded IDs and amounts in the property table, and `jsonschema.UnmarshalJSON` for the 64-bit maximum.
 - 2026-12-18: Review round 1 (#102): the consumer commits only the records it handled (`CommitRecords`), stops a batch on shutdown and always allows rebalancing; the relay unlocks on a fresh context and closes, never pools, a connection that may hold the lock; staging Redpanda flags and security context made explicit; the schema lives in an `api/events` Go package with `go:embed`, is compiled with `AssertFormat()` and `Decode` checks values Postgres would refuse; a missing user is skipped; R19 names hold timing, stay, warm-up drain, test lock and CI readiness wait; R16 states whitespace, port syntax, repeats, the count error and the order with `DATABASE_URL`; cross-references, the `processed_events` cleanup SQL, template details, `Relay` defaults and the worker rollout wait fixed.
