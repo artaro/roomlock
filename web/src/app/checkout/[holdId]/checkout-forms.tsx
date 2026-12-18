@@ -105,9 +105,22 @@ export function CheckoutForms({
   const { left, said } = useCountdown(remainingMs, ended);
   const busy = paying || releasing;
 
+  // At 0 the browser only knows the time is up, not whether a payment went
+  // through: while one is in flight or its answer was lost, it must never
+  // say "You weren't charged" (R12). Only the API's hold_not_active proves it.
+  const timeUp = left <= 0;
+  const unsure = paying || pay.error === "lostTouch";
   let body;
   if (pay.notFound || release.notFound) body = <HoldNotFound />;
-  else if (left <= 0 || pay.expired) body = <HoldEnded hotelHref={hotelHref} />;
+  else if (pay.expired || (timeUp && !unsure))
+    body = <HoldEnded hotelHref={hotelHref} />;
+  else if (timeUp && !paying)
+    body = (
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold">The time to pay is up.</h2>
+        <PayError state={pay} />
+      </div>
+    );
   else
     body = (
       <div className="space-y-6">
@@ -178,7 +191,7 @@ export function CheckoutForms({
     <>
       {/* Announces only R10's three moments, never every second. */}
       <div aria-live="polite" className="sr-only">
-        {said}
+        {timeUp && unsure ? "" : said}
       </div>
       {body}
     </>

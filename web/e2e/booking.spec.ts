@@ -351,6 +351,41 @@ test.describe("011 R10 stop", () => {
   });
 });
 
+test.describe("011 R12 time up", () => {
+  test("011 R12: time running out never hides an unknown payment", async ({
+    page,
+  }) => {
+    // A payment the bank is still answering when the countdown reaches 0.
+    await page.clock.install();
+    const address = await signIn(page, "slowpay");
+    await reserve(page);
+    await page.clock.fastForward("09:57");
+    await pay(page);
+    await expect(page.getByRole("button", { name: "Paying…" })).toBeDisabled();
+    await page.clock.fastForward("00:05");
+    await expect(page.getByRole("button", { name: "Paying…" })).toBeVisible();
+    await expect(page.getByText("You weren't charged.")).toHaveCount(0);
+    await expect(page).toHaveURL(TRIP, { timeout: 15_000 });
+    expect(await bookingCalls(address)).toHaveLength(1);
+  });
+
+  test("011 R12: lost touch stays after the time is up", async ({ page }) => {
+    await page.clock.install();
+    await signIn(page, "lost");
+    await reserve(page);
+    await pay(page);
+    await expect(alert(page)).toHaveText(LOST_TOUCH);
+    await page.clock.fastForward("10:01");
+    await expect(
+      page.getByRole("heading", { name: "The time to pay is up." })
+    ).toBeVisible();
+    await expect(alert(page)).toHaveText(LOST_TOUCH);
+    await expect(page.getByText("You weren't charged.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
+    await expect(page.locator('[aria-live="polite"]')).not.toHaveText(ENDED);
+  });
+});
+
 test.describe("011 R11", () => {
   test("011 R11: pay redirects to the trip", async ({ page }) => {
     const address = await signIn(page);
