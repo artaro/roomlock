@@ -11,12 +11,32 @@ import type { paths } from "./schema";
 // Next server only: `server-only` makes the build fail if a client component
 // imports it, so the API's address never reaches the browser.
 
-/** Every API call ends in exactly one of these (R3). */
+/**
+ * Every API call ends in exactly one of these (006 R3), so a page switches on
+ * the answer instead of on status numbers. Spec 011 section 6.2 added the
+ * cases for accounts and bookings.
+ */
 export type Outcome<T> =
-  | { kind: "ok"; data: T }
-  | { kind: "invalid"; field: string; message: string }
-  | { kind: "not_found" }
-  | { kind: "error" };
+  | { kind: "ok"; status: 200 | 201 | 202 | 204; data: T }
+  | { kind: "invalid"; field: string; message: string } // 400
+  | { kind: "unauthorized" } // 401
+  | { kind: "declined"; message: string } // 402
+  | { kind: "not_found" } // 404
+  | { kind: "conflict"; code: string; message?: string } // 409
+  | { kind: "error" }; // 500, timeout, network, anything else
+
+/** Per-call options for authenticated calls (spec 011 R1). */
+export type CallOptions = {
+  /** The browser's roomlock_session token, from readSession() only. */
+  session?: string;
+  /** Sees the raw response, e.g. to relay its Set-Cookie (011 R2). */
+  onResponse?: (r: Response) => void;
+};
+
+const OK_STATUSES = [200, 201, 202, 204] as const;
+type OkStatus = (typeof OK_STATUSES)[number];
+const isOk = (s: number): s is OkStatus =>
+  (OK_STATUSES as readonly number[]).includes(s);
 
 type Env = Record<string, string | undefined>;
 type Log = (line: Record<string, unknown>) => void;
@@ -58,8 +78,13 @@ export function makeApi(
     operation: string,
     run: (
       c: NonNullable<ReturnType<typeof client>>,
-      init: { cache: RequestCache; signal: AbortSignal }
-    ) => Promise<{ data?: unknown; error?: unknown; response: Response }>
+      init: {
+        cache: RequestCache;
+        signal: AbortSignal;
+        headers?: Record<string, string>;
+      }
+    ) => Promise<{ data?: unknown; error?: unknown; response: Response }>,
+    opts: CallOptions = {}
   ): Promise<Outcome<T>> {
     const start = Date.now();
     const done = (o: Outcome<T>, detail: Record<string, unknown>) => {
@@ -78,11 +103,35 @@ export function makeApi(
       const { data, error, response } = await run(c, {
         cache: "no-store",
         signal: AbortSignal.timeout(timeoutMs()),
+        // Only the session cookie, never the browser's other cookies (011 R1).
+        ...(opts.session
+          ? { headers: { Cookie: `roomlock_session=${opts.session}` } }
+          : {}),
       });
+      opts.onResponse?.(response);
       const status = response.status;
-      if (status === 200 && data !== undefined)
-        return done({ kind: "ok", data: data as T }, { status });
+      if (status === 204)
+        return done({ kind: "ok", status, data: undefined as T }, { status });
+      if (isOk(status) && data !== undefined)
+        return done({ kind: "ok", status, data: data as T }, { status });
       if (status === 404) return done({ kind: "not_found" }, { status });
+      if (status === 401) return done({ kind: "unauthorized" }, { status });
+      if (status === 402 && isErrorBody(error))
+        return done(
+          { kind: "declined", message: error.details?.message ?? "" },
+          { status }
+        );
+      if (status === 409 && isErrorBody(error))
+        return done(
+          {
+            kind: "conflict",
+            code: error.error,
+            ...(error.details?.message
+              ? { message: error.details.message }
+              : {}),
+          },
+          { status }
+        );
       if (status === 400 && isErrorBody(error)) {
         return done(
           {
@@ -147,7 +196,45 @@ export function makeApi(
     );
   }
 
-  return { searchHotels, getHotel };
+  // Accounts (spec 011 R2 to R6). The API decides what a valid email or
+  // password is; these send what the form had, unchanged.
+  type Credentials = { email: string; password: string };
+  type UserResponse =
+    paths["/auth/me"]["get"]["responses"]["200"]["content"]["application/json"];
+
+  function signUp(body: Credentials, opts: CallOptions = {}) {
+    return call<UserResponse>(
+      "signUp",
+      (c, init) => c.POST("/auth/signup", { ...init, body }),
+      opts
+    );
+  }
+
+  function logIn(body: Credentials, opts: CallOptions = {}) {
+    return call<UserResponse>(
+      "logIn",
+      (c, init) => c.POST("/auth/login", { ...init, body }),
+      opts
+    );
+  }
+
+  function logOut(opts: CallOptions = {}) {
+    return call<undefined>(
+      "logOut",
+      (c, init) => c.POST("/auth/logout", init),
+      opts
+    );
+  }
+
+  function getMe(opts: CallOptions = {}) {
+    return call<UserResponse>(
+      "getMe",
+      (c, init) => c.GET("/auth/me", init),
+      opts
+    );
+  }
+
+  return { searchHotels, getHotel, signUp, logIn, logOut, getMe };
 }
 
 function isErrorBody(

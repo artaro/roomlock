@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { AccountArea } from "@/components/roomlock/account-area";
 import { HotelLoading } from "@/components/roomlock/hotel-loading";
 import { HotelOverview, RoomList } from "@/components/roomlock/hotel-overview";
 import { HotelPhoto } from "@/components/roomlock/hotel-photo";
@@ -11,6 +12,7 @@ import { SiteHeader } from "@/components/roomlock/site-header";
 import { Alert } from "@/components/ui/alert";
 import { loadHotel } from "@/lib/api/hotels";
 import { fromISODate } from "@/lib/dates";
+import { pathWithQuery } from "@/lib/safe-next";
 import {
   guestsOrDefault,
   HOTEL_ID,
@@ -71,20 +73,28 @@ export default async function HotelPage(props: Props) {
       if (x !== undefined) query.append(k, x);
   }
   const key = `${id}?${query}`;
+  // The header sits outside the Suspense, so it renders once (011 R6).
   return (
-    <Suspense
-      key={key}
-      fallback={
-        <>
-          <SiteHeader homeHref="/" />
+    <>
+      <SiteHeader
+        homeHref="/"
+        account={
+          <AccountArea
+            here={pathWithQuery(`/hotels/${id}`, await props.searchParams)}
+          />
+        }
+      />
+      <Suspense
+        key={key}
+        fallback={
           <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
             <HotelLoading />
           </main>
-        </>
-      }
-    >
-      <Hotel {...props} />
-    </Suspense>
+        }
+      >
+        <Hotel {...props} />
+      </Suspense>
+    </>
   );
 }
 
@@ -103,15 +113,12 @@ async function Hotel(props: Props) {
   if (outcome.kind !== "ok") {
     // The API failed, or rejected a field this page doesn't send.
     return (
-      <>
-        <SiteHeader homeHref="/" />
-        <main
-          className="mx-auto max-w-4xl space-y-6 px-4 py-6"
-          data-state="error"
-        >
-          <HotelError />
-        </main>
-      </>
+      <main
+        className="mx-auto max-w-4xl space-y-6 px-4 py-6"
+        data-state="error"
+      >
+        <HotelError />
+      </main>
     );
   }
 
@@ -120,7 +127,6 @@ async function Hotel(props: Props) {
   const back = searchHref({ city: hotel.city, checkIn, checkOut, guests });
   return (
     <>
-      <SiteHeader homeHref="/" />
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
         <Link
           href={back}

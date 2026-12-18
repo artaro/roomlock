@@ -58,7 +58,14 @@ export const D = () => `checkIn=${utcDay(14)}&checkOut=${utcDay(16)}`;
 export const searchUrl = (city: string, extra = "") =>
   `/search?city=${encodeURIComponent(city)}&${D()}&guests=2${extra}`;
 
-type Call = { path: string; query: Record<string, string>; search: string };
+type Call = {
+  path: string;
+  query: Record<string, string>;
+  search: string;
+  method: string;
+  cookie: string;
+  email?: string;
+};
 /** The fake API's requests for one city (whole value) or path. */
 export async function apiCalls(
   filter: { city: string } | { path: string }
