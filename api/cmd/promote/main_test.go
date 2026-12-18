@@ -52,6 +52,17 @@ func TestPromote_R12_UpdatesRoleAndValidatesFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close) // runs after the delete below: cleanups run last-in first-out
+	// Deleting the user checks holds, bookings and sent_emails for
+	// references, so it can deadlock with cmd/seed's TRUNCATE of the
+	// catalog: hold the catalog test lock (20091) shared until the end.
+	lockConn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lockConn.Conn().Close(ctx); lockConn.Release() })
+	if _, err := lockConn.Exec(ctx, `SELECT pg_advisory_lock_shared(20091)`); err != nil {
+		t.Fatal(err)
+	}
 	email := fmt.Sprintf("promote@t%d.example.com", time.Now().UnixNano())
 	if _, err := pool.Exec(ctx, `INSERT INTO users (email, password_hash) VALUES ($1, 'x')`, email); err != nil {
 		t.Fatal(err)

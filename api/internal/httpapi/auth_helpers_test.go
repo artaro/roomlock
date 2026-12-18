@@ -250,6 +250,10 @@ func newIntegration(t *testing.T) *integration {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
+	// Deleting a user checks holds, bookings and sent_emails for references,
+	// so it can deadlock with cmd/seed's TRUNCATE of the catalog: hold the
+	// catalog test lock shared, as every test touching those tables does.
+	advisoryLock(t, url, `SELECT pg_advisory_lock_shared($1)`, catalogTestLock)
 	pool, err := pgxpool.New(context.Background(), url)
 	if err != nil {
 		t.Fatal(err)
