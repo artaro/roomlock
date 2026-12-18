@@ -253,4 +253,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #102 | 012 | nit | spec-accuracy | Section 6.3 property table still has unbounded IDs and amounts vs line 305, and Decode should use jsonschema.UnmarshalJSON for int64 max bounds | Table cells bounded; section 6.3 requires jsonschema.UnmarshalJSON (UseNumber) | - |
 | #108 | 012 | should-fix | test-robustness | `TestMigration_R1_EventsSchemaAndConstraints` deleted a user who also owns a hold and a booking, so the 23503 could come from those tables and did not prove `sent_emails.user_id ON DELETE RESTRICT` | The check now deletes a second user who owns only an email; a mutation to `ON DELETE CASCADE` makes the test fail | - |
 | #108 | 012 | should-fix | test-robustness | `TestEvents_R4_EventAndChangeCommitTogether` indexed `list[0]` inside `t.Errorf` when `len(list) != 1`, so an empty list panicked instead of failing | `t.Fatalf` on `len(list) != 1` before any index | - |
+| #109 | - | - | none | Light code review of NoZeroModuleId webpack plugin (Next 15.5 client manifest fix): no findings | - | - |
 <!-- review-log:end -->
