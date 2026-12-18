@@ -11,6 +11,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/artaro/roomlock/api/events"
 	"github.com/artaro/roomlock/api/internal/auth"
 	"github.com/artaro/roomlock/api/internal/booking"
 	"github.com/artaro/roomlock/api/internal/config"
@@ -18,6 +21,7 @@ import (
 	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/hotel"
 	"github.com/artaro/roomlock/api/internal/httpapi"
+	"github.com/artaro/roomlock/api/internal/outbox"
 	"github.com/artaro/roomlock/api/internal/payment"
 	"github.com/artaro/roomlock/api/internal/server"
 )
@@ -59,7 +63,7 @@ func run(logger *slog.Logger) error {
 
 	// Spec 008 R13: hourly expired-session cleanup, spec 009 R10: hold
 	// expiry every 15 seconds, and spec 010 R8: the booking reconciler every
-	// 15 seconds. Defers run last-in
+	// 15 seconds, and spec 012 R6: the outbox relay. Defers run last-in
 	// first-out: cancel, then wait, then the pool above closes, so the loop
 	// never runs on a closed pool, even when Serve fails before any signal.
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
@@ -81,6 +85,9 @@ func run(logger *slog.Logger) error {
 		defer wg.Done()
 		booking.RunReconciler(cleanupCtx, bookings, booking.ReconcileInterval, booking.ReconcileBatchSize, time.Now, logger)
 	}()
+	if err := startRelay(cleanupCtx, &wg, pool, cfg.KafkaBrokers, logger); err != nil {
+		return err
+	}
 
 	ln, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
@@ -98,4 +105,25 @@ func run(logger *slog.Logger) error {
 		Bookings: bookings,
 	})
 	return server.Serve(ctx, ln, handler, cfg.ShutdownTimeout, logger)
+}
+
+// startRelay runs spec 012's outbox relay on wg until ctx is done. Without
+// brokers (KAFKA_BROKERS unset) it starts nothing and says so once (R16).
+func startRelay(ctx context.Context, wg *sync.WaitGroup, pool *pgxpool.Pool, brokers []string, logger *slog.Logger) error {
+	if len(brokers) == 0 {
+		logger.Warn("outbox relay disabled")
+		return nil
+	}
+	pub, err := outbox.NewKafkaPublisher(brokers, events.Topic, logger)
+	if err != nil {
+		return err
+	}
+	relay := &outbox.Relay{Pool: pool, Publisher: pub, Logger: logger}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer pub.Close()
+		relay.Run(ctx)
+	}()
+	return nil
 }

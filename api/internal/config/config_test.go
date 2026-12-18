@@ -2,6 +2,8 @@ package config
 
 import (
 	"os"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -80,5 +82,81 @@ func TestConfig_R9_CookieSecureParsing(t *testing.T) {
 		if cfg.CookieSecure != c.want {
 			t.Errorf("COOKIE_SECURE=%q (unset=%v): CookieSecure = %v, want %v", c.value, c.unset, cfg.CookieSecure, c.want)
 		}
+	}
+}
+
+// Spec 012 R16: KAFKA_BROKERS is checked after DATABASE_URL, in R16's order,
+// and the error names the variable and the first bad entry or the limit.
+func TestConfig_R16_KafkaBrokers(t *testing.T) {
+	eleven := "a:1,a:2,a:3,a:4,a:5,a:6,a:7,a:8,a:9,a:10,a:11"
+	ten := "a:1,a:2,a:3,a:4,a:5,a:6,a:7,a:8,a:9,a:10"
+	accepted := []struct {
+		value string
+		want  []string
+	}{
+		{"", nil},
+		{"redpanda:9092", []string{"redpanda:9092"}},
+		{"localhost:19092", []string{"localhost:19092"}},
+		{"[::1]:9092", []string{"[::1]:9092"}},
+		{"redpanda:65535", []string{"redpanda:65535"}},
+		{"redpanda:1", []string{"redpanda:1"}},
+		{"redpanda:9092,redpanda:9092", []string{"redpanda:9092", "redpanda:9092"}},
+		{ten, strings.Split(ten, ",")},
+	}
+	for _, c := range accepted {
+		t.Setenv("DATABASE_URL", "postgres://x")
+		t.Setenv("KAFKA_BROKERS", c.value)
+		cfg, err := Load()
+		if err != nil {
+			t.Errorf("KAFKA_BROKERS=%q: %v", c.value, err)
+			continue
+		}
+		if !slices.Equal(cfg.KafkaBrokers, c.want) {
+			t.Errorf("KAFKA_BROKERS=%q: got %q, want %q", c.value, cfg.KafkaBrokers, c.want)
+		}
+	}
+
+	refused := []struct {
+		value string
+		names string // what the error must name besides KAFKA_BROKERS
+	}{
+		{"redpanda", `"redpanda"`},
+		{"redpanda:0", `"redpanda:0"`},
+		{"redpanda:65536", `"redpanda:65536"`},
+		{"redpanda:x", `"redpanda:x"`},
+		{"redpanda:+9092", `"redpanda:+9092"`},
+		{"redpanda:09092", `"redpanda:09092"`},
+		{":9092", `":9092"`},
+		{"a:1,,b:2", `""`},
+		{"a:1,", `""`},
+		{"a:1, b:2", "whitespace"},
+		{"a:1\tb:2", "whitespace"},
+		{"a:1\r\n", "whitespace"},
+		{"   ", "whitespace"},
+		{eleven, "limit of 10"},
+		// Check order: whitespace before the entry count, the count before
+		// the entries, and the first bad entry from the left.
+		{eleven + ", ", "whitespace"},
+		{"x," + eleven, "limit of 10"},
+		{"a:0,b:x", `"a:0"`},
+	}
+	for _, c := range refused {
+		t.Setenv("DATABASE_URL", "postgres://x")
+		t.Setenv("KAFKA_BROKERS", c.value)
+		_, err := Load()
+		if err == nil {
+			t.Errorf("KAFKA_BROKERS=%q: expected a startup error", c.value)
+			continue
+		}
+		if !strings.Contains(err.Error(), "KAFKA_BROKERS") || !strings.Contains(err.Error(), c.names) {
+			t.Errorf("KAFKA_BROKERS=%q: error %q should name KAFKA_BROKERS and %s", c.value, err, c.names)
+		}
+	}
+
+	// DATABASE_URL is checked first, so a process missing both reports it.
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("KAFKA_BROKERS", "bad")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Errorf("both missing or bad: %v, want the DATABASE_URL error", err)
 	}
 }
