@@ -254,4 +254,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #108 | 012 | should-fix | test-robustness | `TestMigration_R1_EventsSchemaAndConstraints` deleted a user who also owns a hold and a booking, so the 23503 could come from those tables and did not prove `sent_emails.user_id ON DELETE RESTRICT` | The check now deletes a second user who owns only an email; a mutation to `ON DELETE CASCADE` makes the test fail | - |
 | #108 | 012 | should-fix | test-robustness | `TestEvents_R4_EventAndChangeCommitTogether` indexed `list[0]` inside `t.Errorf` when `len(list) != 1`, so an empty list panicked instead of failing | `t.Fatalf` on `len(list) != 1` before any index | - |
 | #109 | - | - | none | Light code review of NoZeroModuleId webpack plugin (Next 15.5 client manifest fix): no findings | - | - |
+| #110 | 012 | - | none | Light code review of spec 012 PR 2 (outbox relay, KafkaPublisher, KAFKA_BROKERS config, API wiring, Docker Compose Redpanda): no findings | - | - |
 <!-- review-log:end -->
