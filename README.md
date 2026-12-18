@@ -21,20 +21,22 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 Requires Docker.
 
 ```bash
-make up            # postgres + migrations + api + web
+make up            # postgres + migrations + redpanda + api + worker + web
 make seed          # 500 hotels in 10 cities, 90 days of inventory
 curl "localhost:8080/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=2"
 curl localhost:8080/healthz
 curl localhost:8080/readyz   # checks the database connection
 open http://localhost:3000
+# after a booking: the worker's fake mailbox (spec 012)
+docker compose exec postgres psql -U roomlock -c "SELECT to_address, subject FROM sent_emails ORDER BY id DESC LIMIT 5"
 ```
 
-Run tests with `make test`. Integration tests run against Postgres when `TEST_DATABASE_URL` is set (CI always sets it).
+Run tests with `make test`. Integration tests run against Postgres when `TEST_DATABASE_URL` is set (CI always sets it). The booking-to-email test (spec 012 R19) also needs a Kafka broker in `TEST_KAFKA_BROKERS`, for example `localhost:19092` from `make up`.
 
 ## Repository layout
 
 ```
-api/          Go service: cmd/api, internal packages, SQL migrations
+api/          Go service: cmd/api, cmd/worker, internal packages, SQL migrations
 web/          Next.js frontend
 docs/adr/     Architecture decision records
 deploy/       k3s manifests, bootstrap, deploy and verification scripts

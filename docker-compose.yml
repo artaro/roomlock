@@ -65,6 +65,19 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Spec 012: the email and analytics consumers (same image as the API).
+  worker:
+    build: ./api
+    entrypoint: ["/worker"]
+    environment:
+      DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
+      KAFKA_BROKERS: redpanda:9092
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redpanda:
+        condition: service_healthy
+
   web:
     build: ./web
     environment:

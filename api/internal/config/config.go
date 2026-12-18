@@ -52,6 +52,32 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// Worker holds cmd/worker's settings. It reads no other variable (spec 012
+// R16): COOKIE_SECURE and PORT are the API's.
+type Worker struct {
+	DatabaseURL     string
+	KafkaBrokers    []string
+	ShutdownTimeout time.Duration
+}
+
+// LoadWorker reads DATABASE_URL, then KAFKA_BROKERS, which the worker
+// requires (R16).
+func LoadWorker() (Worker, error) {
+	w := Worker{DatabaseURL: os.Getenv("DATABASE_URL"), ShutdownTimeout: 15 * time.Second}
+	if w.DatabaseURL == "" {
+		return Worker{}, fmt.Errorf("DATABASE_URL is required")
+	}
+	brokers, err := ParseKafkaBrokers(os.Getenv("KAFKA_BROKERS"))
+	if err != nil {
+		return Worker{}, err
+	}
+	if len(brokers) == 0 {
+		return Worker{}, fmt.Errorf("KAFKA_BROKERS is required")
+	}
+	w.KafkaBrokers = brokers
+	return w, nil
+}
+
 // ParseKafkaBrokers checks a KAFKA_BROKERS value in spec 012 R16's order:
 // empty means unset (nil, no error); then any ASCII whitespace; then more
 // than MaxKafkaBrokers entries; then each entry left to right. A repeated

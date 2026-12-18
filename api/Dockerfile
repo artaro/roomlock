@@ -10,6 +10,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/api /api
 COPY --from=build /out/seed /seed
 COPY --from=build /out/promote /promote
+COPY --from=build /out/worker /worker
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/api"]
