@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roomlock.dev/events/booking-event.v1.schema.json",
+  "title": "Booking event, version 1 (spec 012 section 6.3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId", "type", "version", "occurredAt",
+    "bookingId", "userId", "hotelId", "hotelName", "roomTypeId", "roomTypeName",
+    "checkIn", "checkOut", "nights", "guests",
+    "totalPrice", "currency", "freeCancellation", "refundAmount"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "type": { "enum": ["booking.confirmed", "booking.cancelled"] },
+    "version": { "const": 1 },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "bookingId": { "$ref": "#/$defs/id" },
+    "userId": { "$ref": "#/$defs/id" },
+    "hotelId": { "$ref": "#/$defs/id" },
+    "hotelName": { "type": "string", "minLength": 1 },
+    "roomTypeId": { "$ref": "#/$defs/id" },
+    "roomTypeName": { "type": "string", "minLength": 1 },
+    "checkIn": { "$ref": "#/$defs/date" },
+    "checkOut": { "$ref": "#/$defs/date" },
+    "nights": { "type": "integer", "minimum": 1, "maximum": 30 },
+    "guests": { "type": "integer", "minimum": 1, "maximum": 10 },
+    "totalPrice": { "$ref": "#/$defs/amount" },
+    "currency": { "const": "THB" },
+    "freeCancellation": { "type": "boolean" },
+    "refundAmount": { "oneOf": [{ "$ref": "#/$defs/amount" }, { "type": "null" }] }
+  },
+  "if": { "properties": { "type": { "const": "booking.confirmed" } } },
+  "then": { "properties": { "refundAmount": { "type": "null" } } },
+  "$defs": {
+    "id": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
+    "date": { "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "amount": { "type": "string", "pattern": "^\\d{1,12}\\.\\d{2}$" }
+  }
+}

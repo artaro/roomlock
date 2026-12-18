@@ -82,7 +82,14 @@ func TestBooking_R14_HotelAvailabilityConsistency(t *testing.T) {
 // inventory invariant holds.
 func TestBooking_R14_MixedWorkloadKeepsInvariant(t *testing.T) {
 	lockExpiry(t)
-	f := newFixture(t)
+	mixedWorkload(t, newFixture(t))
+}
+
+// mixedWorkload runs spec 010 R14's 200 operations on two new room types,
+// finishes everything in flight, checks the invariant and returns the room
+// types. Spec 012 R5 reuses it to count events.
+func mixedWorkload(t *testing.T, f *fixture) []int64 {
+	t.Helper()
 	ctx := context.Background()
 	rts := []int64{
 		f.roomType(40, day(0), day(5), "100.00", true),
@@ -181,4 +188,5 @@ func TestBooking_R14_MixedWorkloadKeepsInvariant(t *testing.T) {
 		WHERE h.room_type_id = ANY($1) AND b.status = 'confirmed' AND h.status <> 'booked'`, rts); n != 0 {
 		t.Errorf("%d confirmed bookings whose hold isn't booked", n)
 	}
+	return rts
 }

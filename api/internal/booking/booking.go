@@ -10,7 +10,9 @@
 //
 // Lock order, in every transaction (R15): per-user advisory lock, then
 // holds rows, then bookings rows, then inventory rows by
-// (room_type_id, night). Any subset, never upwards.
+// (room_type_id, night). Any subset, never upwards. A transaction that
+// confirms or cancels a booking then writes its outbox event, last
+// (spec 012 R2, R17).
 package booking
 
 import (

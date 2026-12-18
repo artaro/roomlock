@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 007, 010 |
 | Implementation PRs | (filled in later) |
 
@@ -686,5 +686,6 @@ No [BLOCKING] questions.
 ## Changelog
 
 - 2026-12-18: Draft created and opened for review. Email delivery is a fake mailbox in Postgres (Art's choice, 2026-12-18).
+- 2026-12-18: Implementing (PR 1). No requirement changed.
 - 2026-12-18: Approved (#102 merged after a clean round 2 review). Round 2 nits fixed in the Approved PR: the P3 checklist's user-lookup line, R20 added to PR 2's scope, bounded IDs and amounts in the property table, and `jsonschema.UnmarshalJSON` for the 64-bit maximum.
 - 2026-12-18: Review round 1 (#102): the consumer commits only the records it handled (`CommitRecords`), stops a batch on shutdown and always allows rebalancing; the relay unlocks on a fresh context and closes, never pools, a connection that may hold the lock; staging Redpanda flags and security context made explicit; the schema lives in an `api/events` Go package with `go:embed`, is compiled with `AssertFormat()` and `Decode` checks values Postgres would refuse; a missing user is skipped; R19 names hold timing, stay, warm-up drain, test lock and CI readiness wait; R16 states whitespace, port syntax, repeats, the count error and the order with `DATABASE_URL`; cross-references, the `processed_events` cleanup SQL, template details, `Relay` defaults and the worker rollout wait fixed.

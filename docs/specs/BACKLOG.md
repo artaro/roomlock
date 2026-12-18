@@ -22,7 +22,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 010 | [Payment, confirmation and cancellation](010-payment-and-cancellation.md) | Fake payment provider, confirm or release holds, cancel bookings, "My trips" | State machines, failure handling and timeouts, compensating actions | 008, 009, 020 | Done |
 | 011 | [Checkout and account pages](011-checkout-and-account-pages.md) | Sign-in, checkout with hold timer, confirmation, My trips UI | Form state, optimistic UI vs server truth, auth in Next.js | 006, 008, 009, 010 | Done |
 | **M4** | **Reliability and scale** | | | | |
-| 012 | [Events with a transactional outbox](012-events-and-outbox.md) | Booking events published to Redpanda; email and analytics consumers | Dual-write problem, outbox pattern, at-least-once delivery, idempotent consumers | 007, 010 | Approved |
+| 012 | [Events with a transactional outbox](012-events-and-outbox.md) | Booking events published to Redpanda; email and analytics consumers | Dual-write problem, outbox pattern, at-least-once delivery, idempotent consumers | 007, 010 | Implementing |
 | 013 | Search caching | Redis cache-aside for search, invalidated on availability changes | Caching strategies, TTLs, cache invalidation, stampede protection | 003, 012 | Not started |
 | 014 | Observability | Prometheus metrics, Grafana dashboards, structured logs with request IDs, tracing | RED metrics, SLOs, logs vs metrics vs traces, OpenTelemetry | 007 | Not started |
 | **M5** | **Experimentation** | | | | |
