@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/outbox"
@@ -66,13 +67,20 @@ func TestEndToEnd_R19_BookingToEmailLatency(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	t.Cleanup(func() { cancel(); wg.Wait() })
+	var clients []*kgo.Client
+	t.Cleanup(func() {
+		cancel()
+		wg.Wait()
+		for _, cl := range clients { // only once no consumer uses them
+			cl.Close()
+		}
+	})
 	for _, c := range []*Consumer{emailConsumer(), analyticsConsumer()} {
 		cl, err := NewClient(brokers, topic, "r19-"+c.Name+"-"+tag) // production settings
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(cl.Close) // runs after the wait above
+		clients = append(clients, cl)
 		c.Client, c.Pool, c.Logger = cl, f.pool, logger
 		wg.Add(1)
 		go func() {

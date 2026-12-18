@@ -3,6 +3,7 @@ package consumer
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 
@@ -84,17 +87,18 @@ func newFixture(t *testing.T, o fixtureOpts) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = lockConn.Close(ctx) })
-	if o.relay {
-		if _, err := lockConn.Exec(ctx, `SELECT pg_advisory_lock($1)`, relayTestLock); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// Same order as internal/outbox: the catalog lock, then the relay lock.
 	catalog := `SELECT pg_advisory_lock_shared($1)`
 	if o.exclusiveCatalog {
 		catalog = `SELECT pg_advisory_lock($1)`
 	}
 	if _, err := lockConn.Exec(ctx, catalog, catalogTestLock); err != nil {
 		t.Fatal(err)
+	}
+	if o.relay {
+		if _, err := lockConn.Exec(ctx, `SELECT pg_advisory_lock($1)`, relayTestLock); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -347,6 +351,48 @@ func produce(t *testing.T, addrs []string, topic string, ms ...msg) {
 	defer cancel()
 	if err := cl.ProduceSync(ctx, recs...).FirstErr(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// waitCaughtUp waits until every group has committed up to the end of every
+// partition of topic, so each produced record (duplicates and poison
+// included) has been handled. Call it after the last record is produced.
+func waitCaughtUp(t *testing.T, addrs []string, topic string, within time.Duration, groups ...string) {
+	t.Helper()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(addrs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	admin := kadm.NewClient(cl)
+	ctx := context.Background()
+	ends, err := admin.ListEndOffsets(ctx, topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(within)
+	for _, g := range groups {
+		for {
+			behind := 0
+			resp, err := admin.FetchOffsets(ctx, g)
+			if err != nil && !errors.Is(err, kerr.GroupIDNotFound) { // not joined yet: keep waiting
+				t.Fatal(err)
+			}
+			ends.Each(func(e kadm.ListedOffset) {
+				if o, ok := resp.Lookup(topic, e.Partition); !ok || o.At < e.Offset {
+					if e.Offset > 0 {
+						behind++
+					}
+				}
+			})
+			if behind == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("group %s is behind on %d partitions of %s after %s", g, behind, topic, within)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 }
 

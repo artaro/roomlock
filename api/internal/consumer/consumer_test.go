@@ -94,8 +94,9 @@ func TestEmail_R11_SendsOncePerEvent(t *testing.T) {
 	f.must(err)
 
 	produce(t, cluster.ListenAddrs(), topic, append(ms, ms...)...)
-	f.startConsumer(emailConsumer(), cluster.ListenAddrs(), topic, "g-"+uniq())
-	f.waitProcessed(NameEmail, eventIDs(ms), 15*time.Second)
+	group := "g-" + uniq()
+	f.startConsumer(emailConsumer(), cluster.ListenAddrs(), topic, group)
+	waitCaughtUp(t, cluster.ListenAddrs(), topic, 15*time.Second, group) // the duplicates too
 
 	rows, err := f.pool.Query(context.Background(), `
 		SELECT event_id::text, to_address, kind, subject, body FROM sent_emails WHERE booking_id = $1 ORDER BY kind DESC`, b.ID)
@@ -175,14 +176,14 @@ func TestAnalytics_R12_StatsEqualBookings(t *testing.T) {
 	}
 }
 
-// runBoth runs the email and analytics consumers over topic until every
-// given event is processed by both, then stops them.
-func (f *fixture) runBoth(addrs []string, topic string, ids []string) {
+// runBoth runs the email and analytics consumers over topic until both
+// have handled every record in it, duplicates included, then stops them.
+func (f *fixture) runBoth(addrs []string, topic string) {
 	f.t.Helper()
-	stopE := f.startConsumer(emailConsumer(), addrs, topic, "e-"+uniq())
-	stopA := f.startConsumer(analyticsConsumer(), addrs, topic, "a-"+uniq())
-	f.waitProcessed(NameEmail, ids, 20*time.Second)
-	f.waitProcessed(NameAnalytics, ids, 20*time.Second)
+	ge, ga := "e-"+uniq(), "a-"+uniq()
+	stopE := f.startConsumer(emailConsumer(), addrs, topic, ge)
+	stopA := f.startConsumer(analyticsConsumer(), addrs, topic, ga)
+	waitCaughtUp(f.t, addrs, topic, 20*time.Second, ge, ga)
 	stopE()
 	stopA()
 }
@@ -217,12 +218,12 @@ func TestConsumers_R10_IdempotentAndOrderInsensitive(t *testing.T) {
 	f.must(err)
 
 	produce(t, cluster.ListenAddrs(), clean, ms...)
-	f.runBoth(cluster.ListenAddrs(), clean, eventIDs(ms))
+	f.runBoth(cluster.ListenAddrs(), clean)
 	once := f.snapshot()
 
 	f.resetConsumed()
 	produce(t, cluster.ListenAddrs(), messy, append(slices.Clone(ms), reversed(ms)...)...)
-	f.runBoth(cluster.ListenAddrs(), messy, eventIDs(ms))
+	f.runBoth(cluster.ListenAddrs(), messy)
 	twice := f.snapshot()
 
 	if len(once) == 0 || !slices.Equal(once, twice) {
@@ -246,13 +247,13 @@ func TestConsumers_R9_DuplicatesChangeNothing(t *testing.T) {
 		f.must(err)
 	}
 	produce(t, cluster.ListenAddrs(), clean, ms...)
-	f.runBoth(cluster.ListenAddrs(), clean, eventIDs(ms))
+	f.runBoth(cluster.ListenAddrs(), clean)
 	want := f.snapshot()
 
 	f.resetConsumed()
 	// The relay's retry produces the whole batch again, after the first copy.
 	produce(t, cluster.ListenAddrs(), dup, append(slices.Clone(ms), ms...)...)
-	f.runBoth(cluster.ListenAddrs(), dup, eventIDs(ms))
+	f.runBoth(cluster.ListenAddrs(), dup)
 	if got := f.snapshot(); len(want) == 0 || !slices.Equal(got, want) {
 		t.Errorf("over the duplicated topic:\n%s\nover the clean one:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -706,13 +707,21 @@ func TestConsumers_R20_NoSecretsLogged(t *testing.T) {
 	}
 	produce(t, cluster.ListenAddrs(), topic, poison...)
 
+	var stops []func()
+	var groups []string
 	for _, c := range []*Consumer{emailConsumer(), analyticsConsumer()} {
 		c.Logger = logger
-		f.startConsumer(c, cluster.ListenAddrs(), topic, "g-"+c.Name+"-"+uniq())
+		g := "g-" + c.Name + "-" + uniq()
+		groups = append(groups, g)
+		stops = append(stops, f.startConsumer(c, cluster.ListenAddrs(), topic, g))
 	}
 	f.waitProcessed(NameEmail, eventIDs(ms), 20*time.Second)
 	f.waitProcessed(NameAnalytics, eventIDs(ms), 20*time.Second)
-	stopRelay()
+	stopRelay() // nothing more reaches the topic
+	waitCaughtUp(t, cluster.ListenAddrs(), topic, 20*time.Second, groups...)
+	for _, stop := range stops {
+		stop()
+	}
 
 	out := logs.String()
 	for _, want := range []string{"outbox events published", "consumer applied an event", "consumer skipped an unreadable message"} {
