@@ -31,6 +31,8 @@ export type CallOptions = {
   session?: string;
   /** Sees the raw response, e.g. to relay its Set-Cookie (011 R2). */
   onResponse?: (r: Response) => void;
+  /** Overrides API_TIMEOUT_MS, e.g. for payment and cancel (011 R12). */
+  timeoutMs?: number;
 };
 
 const OK_STATUSES = [200, 201, 202, 204] as const;
@@ -102,7 +104,7 @@ export function makeApi(
     try {
       const { data, error, response } = await run(c, {
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs()),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs()),
         // Only the session cookie, never the browser's other cookies (011 R1).
         ...(opts.session
           ? { headers: { Cookie: `roomlock_session=${opts.session}` } }
@@ -234,7 +236,113 @@ export function makeApi(
     );
   }
 
-  return { searchHotels, getHotel, signUp, logIn, logOut, getMe };
+  // Holds and bookings (spec 011 R8 to R16). Ids are strings that passed
+  // parseId(); keys come from the server-rendered form (R8, R11).
+  type Json<
+    P extends keyof paths,
+    M extends "get" | "post",
+    S extends number,
+  > = paths[P][M] extends {
+    responses: Record<S, { content: { "application/json": infer B } }>;
+  }
+    ? B
+    : never;
+  type HoldResponse = Json<"/holds/{id}", "get", 200>;
+  type BookingResponse = Json<"/bookings/{id}", "get", 200>;
+  type BookingListResponse = Json<"/bookings", "get", 200>;
+  const pathId = (id: string) => ({ id: id as unknown as number });
+
+  function createHold(
+    body: {
+      roomTypeId: number;
+      checkIn: string;
+      checkOut: string;
+      guests: number;
+    },
+    key: string,
+    opts: CallOptions
+  ) {
+    return call<HoldResponse>(
+      "createHold",
+      (c, init) =>
+        c.POST("/holds", {
+          ...init,
+          params: { header: { "Idempotency-Key": key } },
+          body,
+        }),
+      opts
+    );
+  }
+
+  function getHold(id: string, opts: CallOptions) {
+    return call<HoldResponse>(
+      "getHold",
+      (c, init) =>
+        c.GET("/holds/{id}", { ...init, params: { path: pathId(id) } }),
+      opts
+    );
+  }
+
+  function releaseHold(id: string, opts: CallOptions) {
+    return call<HoldResponse>(
+      "releaseHold",
+      (c, init) =>
+        c.POST("/holds/{id}/release", {
+          ...init,
+          params: { path: pathId(id) },
+        }),
+      opts
+    );
+  }
+
+  function createBooking(
+    body: { holdId: number; paymentMethod: string },
+    key: string,
+    opts: CallOptions
+  ) {
+    return call<BookingResponse>(
+      "createBooking",
+      (c, init) =>
+        c.POST("/bookings", {
+          ...init,
+          params: { header: { "Idempotency-Key": key } },
+          body,
+        }),
+      opts
+    );
+  }
+
+  function listBookings(opts: CallOptions) {
+    return call<BookingListResponse>(
+      "listBookings",
+      (c, init) => c.GET("/bookings", init),
+      opts
+    );
+  }
+
+  function getBooking(id: string, opts: CallOptions) {
+    return call<BookingResponse>(
+      "getBooking",
+      (c, init) =>
+        c.GET("/bookings/{id}", { ...init, params: { path: pathId(id) } }),
+      opts
+    );
+  }
+
+  return {
+    searchHotels,
+    getHotel,
+    signUp,
+    logIn,
+    logOut,
+    getMe,
+    createHold,
+    getHold,
+    releaseHold,
+    createBooking,
+    listBookings,
+    getBooking,
+  };
 }
 
 function isErrorBody(

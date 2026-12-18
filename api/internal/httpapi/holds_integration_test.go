@@ -123,7 +123,7 @@ func newHoldIntegration(t *testing.T, sweeps bool) *holdIntegration {
 	it.must(pool.QueryRow(ctx, `INSERT INTO hotels (name, city, stars, rating) VALUES ('HTTP Hold Hotel', $1, 4, 8.5) RETURNING id`, it.city).Scan(&it.hotel))
 	t.Cleanup(it.cleanup)
 	it.fake = payment.NewFake(pool)
-	it.books = booking.NewService(pool, it.fake, 50*time.Millisecond)
+	it.books = booking.NewService(pool, it.fake, 500*time.Millisecond) // as booking.testTimeout
 	it.h = it.router(slog.New(slog.NewTextHandler(io.Discard, nil)), it.books)
 	return it
 }

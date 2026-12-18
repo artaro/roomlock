@@ -28,6 +28,7 @@ from typing import Any
 DEFAULT_REPO = "artaro/roomlock"
 DEFAULT_ENV_FILE = "~/.config/roomlock/reviewer.env"
 DOCS_PREFIXES = ("docs/", ".agents/", ".claude/")
+# Keep in step with CONTRIBUTING.md, "Independent AI review": the risky specs by number.
 RISKY_SPECS = {"008", "009", "010", "011", "017"}
 MAX_CODE_REVIEW_ROUNDS = 2
 

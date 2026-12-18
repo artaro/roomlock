@@ -15,3 +15,5 @@ export type Availability = NonNullable<RoomType["availability"]>;
 export type ApiError = components["schemas"]["Error"];
 export type SearchResponse = Json<operations["searchHotels"]["responses"][200]>;
 export type DetailResponse = Json<operations["getHotel"]["responses"][200]>;
+export type Hold = components["schemas"]["Hold"];
+export type Booking = components["schemas"]["Booking"];

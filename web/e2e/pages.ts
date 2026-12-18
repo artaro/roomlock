@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-import { D, type PageState, searchUrl } from "./helpers";
+import { D, type PageState, searchUrl, utcDay } from "./helpers";
 
 const text = (t: string | RegExp) => async (page: Page) => {
   await expect(page.getByText(t).first()).toBeVisible();
@@ -174,5 +174,105 @@ export const ACCOUNT_STATES: PageState[] = [
       await expect(page.getByRole("link", { name: "My trips" })).toBeVisible();
       await expect(page.getByText("Popular cities")).toBeVisible();
     },
+  },
+];
+
+const STAY = `checkIn=${utcDay(14)}&checkOut=${utcDay(16)}&guests=2`;
+
+/** Signs in as a fake-API user of `kind` (e2e/mock-api.ts), then opens `path`. */
+const signedIn =
+  (kind: string, path: string, then?: (page: Page) => Promise<void>) =>
+  async (page: Page) => {
+    await fillAndSubmit(
+      page,
+      `${kind}-${tail()}@example.com`,
+      "correct horse battery",
+      "Sign in"
+    );
+    await expect(page.getByRole("link", { name: "My trips" })).toBeVisible();
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+    await then?.(page);
+  };
+
+const reserveRoom = async (page: Page) => {
+  await page.getByRole("button", { name: "Reserve Garden Double" }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  // A client navigation sets the title a moment after the page renders, and axe checks it.
+  await expect(page).toHaveTitle("Checkout · Roomlock");
+};
+
+const payWith = (card: string, message: string) => async (page: Page) => {
+  await reserveRoom(page);
+  await page.getByLabel(card).check();
+  await page.getByRole("button", { name: /^Pay ฿/ }).click();
+  await expect(page.getByText(message)).toBeVisible();
+};
+
+const fromLogin = { url: () => "/login", ready: text("New to Roomlock?") };
+
+/** Spec 011 PR 2's states: Reserve, checkout and the trip page (R20). */
+export const BOOKING_STATES: PageState[] = [
+  {
+    name: "hotel reserve-error",
+    ...fromLogin,
+    act: signedIn("full", `/hotels/1?${STAY}`, async (page) => {
+      await page.getByRole("button", { name: "Reserve Garden Double" }).click();
+      await expect(page.getByText("You already have 5 rooms")).toBeVisible();
+    }),
+  },
+  {
+    name: "checkout active",
+    ...fromLogin,
+    act: signedIn("user", `/hotels/1?${STAY}`, reserveRoom),
+  },
+  {
+    name: "checkout declined",
+    ...fromLogin,
+    act: signedIn(
+      "user",
+      `/hotels/1?${STAY}`,
+      payWith("Card declined", "The card was declined.")
+    ),
+  },
+  {
+    name: "checkout expired",
+    ...fromLogin,
+    act: signedIn("lapsed", `/hotels/1?${STAY}`, async (page) => {
+      await page.getByRole("button", { name: "Reserve Garden Double" }).click();
+      await expect(
+        page.getByText("Your hold on this room ended.")
+      ).toBeVisible();
+      await expect(page).toHaveTitle("Checkout · Roomlock");
+    }),
+  },
+  {
+    name: "checkout lost-touch",
+    ...fromLogin,
+    act: signedIn(
+      "lost",
+      `/hotels/1?${STAY}`,
+      payWith("Payment succeeds", "We lost touch with the payment service")
+    ),
+  },
+  {
+    name: "trip confirmed",
+    ...fromLogin,
+    act: signedIn("user", "/trips/501", text("You're booked")),
+  },
+  {
+    name: "trip confirming",
+    ...fromLogin,
+    act: signedIn("user", "/trips/502", text("Confirming your payment")),
+  },
+  {
+    name: "trip payment-failed",
+    ...fromLogin,
+    act: signedIn("user", "/trips/503", text("The card was declined.")),
+  },
+  {
+    name: "trip cancelled-refund",
+    ...fromLogin,
+    act: signedIn("user", "/trips/505", text("is on its way")),
   },
 ];

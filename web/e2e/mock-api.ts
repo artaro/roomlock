@@ -30,6 +30,9 @@ type Call = {
   cookie: string;
   /** The email of a sign-up or sign-in, so a test finds its own call. */
   email?: string;
+  /** POST /holds and /bookings: the Idempotency-Key; bookings also the payment method (011 R8, R11, R12). */
+  key?: string;
+  paymentMethod?: string;
 };
 const calls: Call[] = [];
 const flakyFailed = new Set<string>(); // Flaky cities whose first Load more already failed
@@ -118,8 +121,21 @@ function hotel(res: ServerResponse, id: string, q: Record<string, string>) {
   let base = hotelNoDates;
   if (guests >= 5) base = hotelNoFit;
   else if (q.checkIn && q.checkOut) base = hotelAvailable;
+  const roomTypes = base.data.roomTypes.map((r) =>
+    soldOut.has(`${r.id} ${q.checkIn}`)
+      ? {
+          ...r,
+          availability: { available: false, roomsLeft: 0, totalPrice: null },
+        }
+      : r
+  );
   // The path's id, so each test can use its own hotel and count its own calls.
-  send(res, 200, { ...base, data: { ...base.data, id: n } }, slow ? 1500 : 0);
+  send(
+    res,
+    200,
+    { ...base, data: { ...base.data, id: n, roomTypes } },
+    slow ? 1500 : 0
+  );
 }
 
 // ---- Spec 011: accounts. The email's first word (before "-" or "@") picks
@@ -228,6 +244,376 @@ async function auth(
   return signIn(res, 201, email, kind !== "nocookie");
 }
 
+// ---- Spec 011: holds and bookings, kept per signed-in email. The email's
+// first word picks the behaviour, as for accounts:
+//   POST /holds:    taken → 409 no_availability, full → 409 too_many_holds,
+//                   toomany → 400 guests, past → 400 checkIn, holderror → 500,
+//                   lapsed → an expired hold, freed → a released hold,
+//                   stale → active but expiresAt already passed
+//   POST /bookings: busy → 409 too_many_bookings, flaky → the first answer
+//                   per key is lost (500 after the booking is made),
+//                   lost → always 500, slowpay → answers after 6 s
+//   GET /bookings:  listerror → 500;  release: releaseerror → 500
+// The payment method decides the rest, as the fake provider does (010 6.4):
+// pm_card_timeout is pending for 5 s then confirmed, pm_provider_down pending
+// for 8 s then failed, and pm_forever_pending (mock only) stays pending.
+// Fixed bookings 501 to 508 belong to everyone, for the trip page states.
+type MockHold = {
+  id: number;
+  owner: string;
+  hotelId: number;
+  roomTypeId: number;
+  checkIn: string;
+  checkOut: string;
+  nights: number;
+  guests: number;
+  totalPrice: string;
+  status: "active" | "expired" | "booked" | "released";
+  createdAt: string;
+  expiresAt: string;
+};
+type MockBooking = {
+  id: number;
+  owner: string;
+  holdId: number;
+  paymentMethod: string;
+  createdMs: number;
+  hold: MockHold;
+  status: "pending" | "confirmed" | "failed" | "cancelled";
+  failureReason: string | null;
+  refund: { amount: string; status: "pending" | "succeeded" } | null;
+};
+const holds = new Map<number, MockHold>();
+const soldOut = new Set<string>(); // "roomTypeId checkIn" taken by a "taken" user
+const bookings = new Map<number, MockBooking>();
+const holdKeys = new Map<string, { id: number; body: string }>();
+const bookingKeys = new Map<string, { id: number; body: string }>();
+const lostOnce = new Set<string>();
+let nextHoldId = 100;
+let nextBookingId = 1000;
+const DECLINES: Record<string, [string, string]> = {
+  pm_card_declined: ["card_declined", "The card was declined."],
+  pm_card_insufficient_funds: [
+    "insufficient_funds",
+    "The card has insufficient funds.",
+  ],
+};
+const PAYMENT_METHODS = [
+  "pm_card_ok",
+  "pm_card_declined",
+  "pm_card_insufficient_funds",
+  "pm_card_timeout",
+  "pm_provider_down",
+  "pm_forever_pending",
+];
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+const daysFromToday = (n: number) =>
+  new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const internal = (res: ServerResponse) =>
+  send(res, 500, { error: "internal_error" });
+const conflict = (res: ServerResponse, error: string, status = 409) =>
+  send(res, status, { error, details: { message: error } });
+
+function holdJSON(h: MockHold) {
+  const rest: Partial<MockHold> = { ...h };
+  delete rest.owner;
+  return rest;
+}
+
+/** The booking as GET answers it, moving slow payments on with time. */
+function bookingJSON(b: MockBooking) {
+  const age = Date.now() - b.createdMs;
+  if (
+    b.status === "pending" &&
+    b.paymentMethod === "pm_card_timeout" &&
+    age >= 5000
+  )
+    b.status = "confirmed";
+  if (
+    b.status === "pending" &&
+    b.paymentMethod === "pm_provider_down" &&
+    age >= 8000
+  ) {
+    b.status = "failed";
+    b.failureReason = "provider_unavailable";
+  }
+  const h = b.hold;
+  const room = hotelAvailable.data.roomTypes.find((r) => r.id === h.roomTypeId);
+  return {
+    id: b.id,
+    holdId: b.holdId,
+    hotelId: h.hotelId,
+    hotelName: hotelAvailable.data.name,
+    roomTypeId: h.roomTypeId,
+    roomTypeName: room?.name ?? "Room",
+    checkIn: h.checkIn,
+    checkOut: h.checkOut,
+    nights: h.nights,
+    guests: h.guests,
+    totalPrice: h.totalPrice,
+    status: b.status,
+    freeCancellation: room?.freeCancellation ?? false,
+    failureReason: b.status === "failed" ? b.failureReason : null,
+    createdAt: iso(b.createdMs),
+    confirmedAt:
+      b.status === "confirmed" || b.status === "cancelled"
+        ? iso(b.createdMs)
+        : null,
+    cancelledAt: b.status === "cancelled" ? iso(b.createdMs + 60_000) : null,
+    refund: b.refund,
+  };
+}
+
+function fixedBooking(id: number, owner: string): MockBooking | undefined {
+  const base = (roomTypeId: number, totalPrice: string): MockHold => ({
+    id: id - 400,
+    owner,
+    hotelId: 1,
+    roomTypeId,
+    checkIn: daysFromToday(30),
+    checkOut: daysFromToday(32),
+    nights: 2,
+    guests: 2,
+    totalPrice,
+    status: "booked",
+    createdAt: iso(Date.now() - 3_600_000),
+    expiresAt: iso(Date.now() - 3_000_000),
+  });
+  const b = (
+    status: MockBooking["status"],
+    roomTypeId = 11,
+    extra: Partial<MockBooking> = {},
+    totalPrice = "6336.00"
+  ): MockBooking => ({
+    id,
+    owner,
+    holdId: id - 400,
+    paymentMethod: "pm_card_ok",
+    createdMs: Date.now() - 3_600_000,
+    hold: base(roomTypeId, totalPrice),
+    status,
+    failureReason: null,
+    refund: null,
+    ...extra,
+  });
+  switch (id) {
+    case 501:
+      return b("confirmed");
+    case 502:
+      return b("pending", 11, { paymentMethod: "pm_forever_pending" });
+    case 503:
+      return b("failed", 11, { failureReason: "card_declined" });
+    case 504:
+      return b("failed", 11, { failureReason: "provider_unavailable" });
+    case 505:
+      return b("cancelled", 11, {
+        refund: { amount: "6336.00", status: "pending" },
+      });
+    case 506:
+      return b("cancelled", 11, {
+        refund: { amount: "6336.00", status: "succeeded" },
+      });
+    case 507:
+      return b("cancelled", 12, {}, "9180.00");
+    case 508:
+      return b("cancelled", 12, {}, "0.00");
+  }
+  return undefined;
+}
+
+/** A path id the API would reject with 400, as 004 R3 does. */
+const badId = (id: string) =>
+  !/^[1-9]\d{0,18}$/.test(id) ||
+  BigInt(id) > BigInt("9223372036854775807") ||
+  id === "9223372036854775807";
+
+async function createHold(
+  req: IncomingMessage,
+  res: ServerResponse,
+  email: string,
+  call: Call
+) {
+  const raw = await readJSON(req);
+  call.key = String(req.headers["idempotency-key"] ?? "");
+  const key = `${email} ${req.headers["idempotency-key"] ?? ""}`;
+  const body = JSON.stringify(raw);
+  const seen = holdKeys.get(key);
+  if (seen) {
+    if (seen.body !== body) return conflict(res, "idempotency_conflict");
+    return send(res, 200, { data: holdJSON(holds.get(seen.id)!) });
+  }
+  const kind = kindOf(email);
+  if (kind === "taken") {
+    // The room is gone for that check-in day, so the refreshed page shows it sold out.
+    soldOut.add(`${raw.roomTypeId} ${raw.checkIn}`);
+    return conflict(res, "no_availability");
+  }
+  if (kind === "full") return conflict(res, "too_many_holds");
+  if (kind === "toomany")
+    return send(res, 400, invalid("guests", "exceeds the room's capacity"));
+  if (kind === "past")
+    return send(res, 400, invalid("checkIn", "must not be in the past"));
+  if (kind === "holderror") return internal(res);
+  const room = hotelAvailable.data.roomTypes.find(
+    (r) => r.id === raw.roomTypeId
+  );
+  if (!room) return send(res, 404, { error: "not_found" });
+  const now = Date.now();
+  const STATUS: Record<string, MockHold["status"]> = {
+    lapsed: "expired",
+    freed: "released",
+  };
+  const h: MockHold = {
+    id: nextHoldId++,
+    owner: email,
+    hotelId: 1,
+    roomTypeId: room.id,
+    checkIn: String(raw.checkIn),
+    checkOut: String(raw.checkOut),
+    nights: 2,
+    guests: Number(raw.guests),
+    totalPrice: room.availability?.totalPrice ?? "0.00",
+    status: STATUS[kind] ?? "active",
+    createdAt: iso(now),
+    expiresAt: iso(kind === "stale" ? now - 1000 : now + 600_000),
+  };
+  holds.set(h.id, h);
+  holdKeys.set(key, { id: h.id, body });
+  send(res, 201, { data: holdJSON(h) });
+}
+
+/** POST /bookings: the answer for a booking's current state (010 R7). */
+function bookingAnswer(
+  res: ServerResponse,
+  b: MockBooking,
+  created: boolean,
+  delayMs = 0
+) {
+  const json = bookingJSON(b);
+  if (b.status === "failed") {
+    const msg =
+      DECLINES[b.paymentMethod]?.[1] ??
+      "The payment could not be completed. No money was taken.";
+    return send(
+      res,
+      402,
+      {
+        error: "payment_declined",
+        details: { field: "paymentMethod", message: msg },
+      },
+      delayMs
+    );
+  }
+  let status = created ? 201 : 200;
+  if (b.status === "pending") status = 202;
+  send(res, status, { data: json }, delayMs);
+}
+
+/** A new booking's status from its test card (010 section 6.4). */
+function paidStatus(pm: string): MockBooking["status"] {
+  if (DECLINES[pm]) return "failed";
+  return pm === "pm_card_ok" ? "confirmed" : "pending";
+}
+
+async function createBooking(
+  req: IncomingMessage,
+  res: ServerResponse,
+  email: string,
+  call: Call
+) {
+  const raw = await readJSON(req);
+  const k = String(req.headers["idempotency-key"] ?? "");
+  call.key = k;
+  call.paymentMethod = String(raw.paymentMethod);
+  const kind = kindOf(email);
+  const key = `${email} ${k}`;
+  const body = JSON.stringify(raw);
+  if (kind === "lost") return internal(res);
+  const delay = kind === "slowpay" ? 6000 : 0;
+  const seen = bookingKeys.get(key);
+  if (seen) {
+    if (seen.body !== body) return conflict(res, "idempotency_conflict");
+    return bookingAnswer(res, bookings.get(seen.id)!, false, delay);
+  }
+  if (!PAYMENT_METHODS.includes(String(raw.paymentMethod)))
+    return send(res, 400, invalid("paymentMethod", "is not a known test card"));
+  const h = holds.get(Number(raw.holdId));
+  if (!h || h.owner !== email) return send(res, 404, { error: "not_found" });
+  if (h.status === "booked") return conflict(res, "hold_booked");
+  if (h.status !== "active") return conflict(res, "hold_not_active");
+  if (kind === "busy") return conflict(res, "too_many_bookings");
+  const pm = String(raw.paymentMethod);
+  const decline = DECLINES[pm];
+  const b: MockBooking = {
+    id: nextBookingId++,
+    owner: email,
+    holdId: h.id,
+    paymentMethod: pm,
+    createdMs: Date.now(),
+    hold: h,
+    status: paidStatus(pm),
+    failureReason: decline ? decline[0] : null,
+    refund: null,
+  };
+  bookings.set(b.id, b);
+  bookingKeys.set(key, { id: b.id, body });
+  // A declined card makes the hold active again (010 R8).
+  if (!decline) h.status = "booked";
+  if (kind === "flaky" && !lostOnce.has(key)) {
+    lostOnce.add(key);
+    return internal(res);
+  }
+  bookingAnswer(res, b, true, delay);
+}
+
+async function holdsAndBookings(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  call: Call
+) {
+  const email = sessionOf(req);
+  if (email === undefined) return send(res, 401, { error: "unauthorized" });
+  call.email = email;
+  const kind = kindOf(email);
+  const method = req.method ?? "GET";
+  if (path === "/holds" && method === "POST")
+    return createHold(req, res, email, call);
+  if (path === "/bookings" && method === "POST")
+    return createBooking(req, res, email, call);
+  if (path === "/bookings") {
+    if (kind === "listerror") return internal(res);
+    const mine = [...bookings.values()]
+      .filter((b) => b.owner === email)
+      .reverse();
+    return send(res, 200, { data: mine.slice(0, 50).map(bookingJSON) });
+  }
+  const hm = /^\/holds\/([^/]+)(\/release)?$/.exec(path);
+  if (hm) {
+    if (badId(hm[1]))
+      return send(res, 400, invalid("id", "must be a positive whole number"));
+    if (hm[1] === "500") return internal(res);
+    const h = holds.get(Number(hm[1]));
+    if (!h || h.owner !== email) return send(res, 404, { error: "not_found" });
+    if (!hm[2]) return send(res, 200, { data: holdJSON(h) });
+    if (kind === "releaseerror") return internal(res);
+    if (h.status === "booked") return conflict(res, "hold_booked");
+    if (h.status !== "active") return conflict(res, "hold_not_active");
+    h.status = "released";
+    return send(res, 200, { data: holdJSON(h) });
+  }
+  const bm = /^\/bookings\/([^/]+)$/.exec(path);
+  if (bm) {
+    if (badId(bm[1]))
+      return send(res, 400, invalid("id", "must be a positive whole number"));
+    if (bm[1] === "500") return internal(res);
+    const b = fixedBooking(Number(bm[1]), email) ?? bookings.get(Number(bm[1]));
+    if (!b || b.owner !== email) return send(res, 404, { error: "not_found" });
+    return send(res, 200, { data: bookingJSON(b) });
+  }
+  send(res, 404, { error: "not_found" });
+}
+
 createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://mock");
   const query = Object.fromEntries(url.searchParams);
@@ -235,11 +621,13 @@ createServer((req, res) => {
     // Filtered, never cleared, so parallel tests each read only their own.
     const city = url.searchParams.get("city");
     const path = url.searchParams.get("path");
+    const email = url.searchParams.get("email");
     return send(
       res,
       200,
       calls.filter((c) => {
         if (city !== null) return c.query.city === city;
+        if (email !== null) return c.email === email;
         if (path !== null) return c.path === path;
         return true;
       })
@@ -255,6 +643,8 @@ createServer((req, res) => {
   calls.push(call);
   if (url.pathname.startsWith("/auth/"))
     return void auth(req, res, url.pathname, call);
+  if (url.pathname.startsWith("/holds") || url.pathname.startsWith("/bookings"))
+    return void holdsAndBookings(req, res, url.pathname, call);
   if (url.pathname === "/hotels") return search(res, query);
   const m = /^\/hotels\/([^/]+)$/.exec(url.pathname);
   if (m) return hotel(res, decodeURIComponent(m[1]), query);

@@ -65,10 +65,12 @@ type Call = {
   method: string;
   cookie: string;
   email?: string;
+  key?: string;
+  paymentMethod?: string;
 };
-/** The fake API's requests for one city (whole value) or path. */
+/** The fake API's requests for one city (whole value), path, or signed-in email. */
 export async function apiCalls(
-  filter: { city: string } | { path: string }
+  filter: { city: string } | { path: string } | { email: string }
 ): Promise<Call[]> {
   const q = new URLSearchParams(filter as Record<string, string>);
   return (await fetch(`${MOCK_API}/__calls?${q}`)).json();

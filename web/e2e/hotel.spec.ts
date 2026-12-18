@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { apiCalls, MOCK_API, utcDay } from "./helpers";
+import { apiCalls, utcDay } from "./helpers";
 
 // The hotel page against the fake API (spec 006 R15–R21). The fake API
 // serves hotel 1's fixture for any id from 1 to 99, so each test takes its
@@ -209,20 +209,4 @@ test("006 R20: Back to results after a stale link opens the start state", async 
   await expect(
     page.getByRole("link", { name: "Back to results" })
   ).toHaveAttribute("href", "/search?city=Bangkok&guests=1");
-});
-
-test("006 R21: Reserve opens the booking note", async ({ page }) => {
-  const toApi: string[] = [];
-  page.on(
-    "request",
-    (r) => r.url().startsWith(MOCK_API) && toApi.push(r.url())
-  );
-  await go(page, `/hotels/30?${stay()}`);
-  const before = (await apiCalls({ path: "/hotels/30" })).length;
-  await page.getByRole("button", { name: "Reserve Garden Double" }).click();
-  await expect(page.getByRole("dialog")).toHaveText(
-    "Booking opens in a later release."
-  );
-  expect(await apiCalls({ path: "/hotels/30" })).toHaveLength(before);
-  expect(toApi).toEqual([]);
 });

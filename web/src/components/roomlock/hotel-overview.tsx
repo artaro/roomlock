@@ -6,6 +6,7 @@ import type { HotelDetail, RoomType } from "@/fixtures/types";
 import { plural } from "@/lib/dates";
 
 import { Rating, Stars } from "./rating";
+import type { ReserveStay } from "./reserve-button";
 import { RoomTypeRow } from "./room-type-row";
 
 /** The hotel page's heading block (005 R9): map link and description only when present. */
@@ -56,12 +57,12 @@ export function RoomList({
   rooms,
   nights,
   guests,
-  reserveNote,
+  reserve,
 }: {
   rooms: RoomType[];
   nights: number | null;
   guests: number;
-  reserveNote?: boolean;
+  reserve?: ReserveStay;
 }) {
   if (rooms.length === 0) {
     return (
@@ -75,7 +76,7 @@ export function RoomList({
       {rooms.map((r, i) => (
         <div key={r.id}>
           {i > 0 && <Separator />}
-          <RoomTypeRow room={r} nights={nights} reserveNote={reserveNote} />
+          <RoomTypeRow room={r} nights={nights} reserve={reserve} />
         </div>
       ))}
     </Card>

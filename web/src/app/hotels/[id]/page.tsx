@@ -11,6 +11,7 @@ import { HotelPhoto } from "@/components/roomlock/hotel-photo";
 import { SiteHeader } from "@/components/roomlock/site-header";
 import { Alert } from "@/components/ui/alert";
 import { loadHotel } from "@/lib/api/hotels";
+import { RESERVE } from "@/lib/booking-messages";
 import { fromISODate } from "@/lib/dates";
 import { pathWithQuery } from "@/lib/safe-next";
 import {
@@ -43,6 +44,13 @@ async function load({ params, searchParams }: Props) {
     stay,
     result: await loadHotel(id, stay.checkIn, stay.checkOut, stay.guests),
   };
+}
+
+/** The URL without `notice`: the page's own links don't carry it on (011 R8). */
+function withoutNotice(params: RawParams): RawParams {
+  const rest = { ...params };
+  delete rest.notice;
+  return rest;
 }
 
 const isNotFound = (r: Awaited<ReturnType<typeof load>>["result"]) =>
@@ -80,7 +88,10 @@ export default async function HotelPage(props: Props) {
         homeHref="/"
         account={
           <AccountArea
-            here={pathWithQuery(`/hotels/${id}`, await props.searchParams)}
+            here={pathWithQuery(
+              `/hotels/${id}`,
+              withoutNotice(await props.searchParams)
+            )}
           />
         }
       />
@@ -100,6 +111,8 @@ export default async function HotelPage(props: Props) {
 
 async function Hotel(props: Props) {
   const { id, stay, result } = await load(props);
+  const rawNotice = (await props.searchParams).notice;
+  const notice = typeof rawNotice === "string" ? rawNotice : undefined;
   if (isNotFound(result)) notFound();
   const { outcome, staleLink } = result!;
   const guests = staleLink ? 1 : guestsOrDefault(stay.guests);
@@ -162,11 +175,17 @@ async function Hotel(props: Props) {
           >
             Rooms
           </h2>
+          {/* Exactly one notice=taken, from a Reserve that lost the race (011 R8). */}
+          {notice === "taken" && <Alert>{RESERVE.taken}</Alert>}
           <RoomList
             rooms={hotel.roomTypes}
             nights={meta.nights}
             guests={guests}
-            reserveNote
+            reserve={
+              checkIn && checkOut
+                ? { hotelId: hotel.id, checkIn, checkOut, guests }
+                : undefined
+            }
           />
         </section>
       </main>
