@@ -10,6 +10,12 @@
 
 Roomlock goes live. Every merge to `main` builds the API, web and migration images for both amd64 and arm64, pushes them to GitHub Container Registry, and deploys them to a single-node **k3s** cluster on one VPS, at a public **HTTPS** staging URL (`https://staging.<domain>`). The deploy runs migrations first, rolls out with no downtime, smoke-tests the live site, and rolls itself back when something fails. Before that, CI gets faster, so the loop from merge to live stays short.
 
+**At a glance**
+
+- **Key decision:** CI pushes each deploy to a single-node k3s cluster instead of running Argo CD, which costs about a gigabyte of memory. Migrations run as a Job before the rollout, and a failed rollout or smoke test rolls back by itself.
+- **Result:** Pull request CI went from 6 min 15 s to 2 min 35 s (median). Deploys finished in under 10 minutes with 0 failed requests out of 160 probed, and the missing-image fire drill rolled back with 0 failures out of 180.
+- **Read first:** 6.5 The deploy job.
+
 ## 2. Why
 
 Today Roomlock only runs on a laptop or inside CI. A recruiter can read the code but can't click anything, and "it works on my machine" proves little about running software for real. Running it somewhere public raises questions the code never had to answer:
@@ -410,3 +416,4 @@ Shipped in #41 (GitHub tracking), #42 (faster CI), #43 (images, manifests, boots
 - 2026-12-09: Done. Deploys 3–5 (#47, #48, #49) measured; #48 and #49 merged 48 s apart for R11; second bootstrap run unchanged (R22). Outcome filled in.
 - 2026-12-11: `.agents/**` (Antigravity's prompts, subagents and skills) joins the `docs_only` filter in 6.2, so a prompt-only change no longer runs every job; it builds nothing, and `CI ok` still runs the checks job. Covered by `scripts/test_ci_changes.py`.
 - 2026-12-11: The deploy pulls the web image onto the node with a `prepull` Job (up to 10 minutes) before migrating. GHCR took 4 m 1 s to deliver the 92 MB web image on 2026-12-11, which used up the rollout's 4-minute limit and rolled back #54, #56, #57 and #62. The rollout limit (R9) now measures only startup. The missing-image drill still pre-pulls the real image, so it still fails in the rollout.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

@@ -10,6 +10,12 @@
 
 A guest can ask "which hotels in Bangkok have a room for 2 people from the 10th to the 13th?" and get back up to 20 hotels, each with the cheapest total price for the whole stay. A seed command fills the database with 500 realistic fake hotels so there is something to search.
 
+**At a glance**
+
+- **Key decision:** Availability is stored as one row per room type per night, not as date ranges per booking. A room type is free when its count of free nights in the stay equals the number of nights, which also catches missing rows.
+- **Result:** p95 14.8 ms for a 3-night search over 500 hotels and 135,810 inventory rows (target under 100 ms).
+- **Read first:** section 6, **The query**.
+
 ## 2. Why
 
 Search is the front door of a booking site. Every later feature (hotel pages, holds, payment, caching, experiments) starts from a search result. The hard part isn't the HTTP endpoint; it's answering **"is a room free on every night of the stay?"** correctly and quickly. Getting that wrong shows hotels that can't actually be booked, which is the most frustrating bug a travel site can have.
@@ -272,3 +278,4 @@ Target p95 < 100 ms: **met**. One request, not a load test: concurrency is measu
 - 2026-12-04: Retroactive draft created from PR #6. Requirements written to match its existing behaviour (space trimming and impossible-date rejection were checked against the code). The OpenAPI contract (R12) was added per rule 7.
 - 2026-12-05: Approved (merged in #10). Status set to Implementing. Contract fixes found by the Redocly lint, with no change to any requirement: quoted the `fromPrice` description (the unquoted comma broke the YAML), and added `license`, a local `servers` entry and `security: []` (public endpoints until spec 008).
 - 2026-12-05: Done. PR #6 merged; Outcome recorded with R15 re-measured on `main`.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

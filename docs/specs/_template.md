@@ -10,6 +10,12 @@
 
 Two or three sentences: what this delivers, for whom.
 
+**At a glance**
+
+- **Key decision:** the one choice that shaped the design, what it was chosen over, and why. Filled in before review.
+- **Result:** the headline measured number from section 11, with its target. Filled in when the spec is Done; until then, "Filled in when the spec is Done."
+- **Read first:** the section that holds the hard part.
+
 ## 2. Why
 
 The problem in plain words. What breaks, or what can't be done, without this?

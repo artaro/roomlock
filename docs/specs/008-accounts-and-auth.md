@@ -10,6 +10,12 @@
 
 Roomlock gains user accounts, password hashing with Argon2id, database-backed opaque sessions carried in an `HttpOnly` cookie, and authentication and role-authorization middleware for `guest` and `admin` roles. Guests can sign up, log in, inspect their current account (`GET /auth/me`), and log out; admins can access admin-only endpoints (`GET /admin/summary`), promoted via a small operator CLI (`cmd/promote`) without hardcoded passwords in git.
 
+**At a glance**
+
+- **Key decision:** Opaque sessions stored in the database instead of JWTs, so signing out and losing a role take effect at once. Passwords use Argon2id behind a 4-slot concurrency limit, and session tokens are stored only as SHA-256 hashes.
+- **Result:** `GET /auth/me` p95 of 1.0 to 1.1 ms (target under 15 ms) and `POST /auth/login` p95 of 31 to 41 ms (target under 300 ms).
+- **Read first:** 6.3 Package layout (`api/internal/auth`).
+
 ## 2. Why
 
 Every feature in Milestone 2 (search, hotel details, photos) is public and read-only. Milestone 3 (booking core) cannot start without knowing who is holding a room (009), who owns a booking or cancels it (010), and who can access admin screens for experiments (016). Putting accounts, password security, sessions, and authorization middleware in one dedicated spec lets us verify the security boundary cleanly before layering transactional room holds on top.
@@ -554,3 +560,4 @@ Shipped in three implementation PRs: [#73](https://github.com/artaro/roomlock/pu
 - 2026-12-11: PR 2 (HTTP endpoints, middleware, OpenAPI 0.6.0) opened by Claude. `cmd/api` runs the session cleanup at start and then hourly (R13 says hourly; the extra run at start keeps frequent redeploys from postponing cleanup). Validation unit tests for R4's email and password rules live in `internal/auth` as `TestValidate_R4_*`, next to the HTTP-level `TestAuthValidation_R4_CheckOrderAndBoundaries`.
 - 2026-12-11: PR 3 (`cmd/promote`, runbook, R16 measurements) opened by Claude. R16 met: `GET /auth/me` p95 1.0 to 1.1 ms (target < 15 ms), `POST /auth/login` p50 26 to 30 ms and p95 31 to 41 ms (targets p50 15 to 250 ms, p95 < 300 ms), measured on Postgres 16 in the dev container rather than 17; numbers in the PR 3 summary. The runbook documents signing up through a port-forward until spec 011 adds a sign-up page.
 - 2026-12-11: Done. Built in #73, #74 and #75. R16 latency measurements and lessons recorded in section 11.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

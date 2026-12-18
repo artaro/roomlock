@@ -10,6 +10,12 @@
 
 A signed-in guest turns an active hold (spec 009) into a booking by paying with a fake payment provider (`POST /bookings`), sees their bookings ("My trips", `GET /bookings` and `GET /bookings/{id}`), cancels a booking (`POST /bookings/{id}/cancel`, refunded when the room type has free cancellation) and lets go of a hold they no longer want (`POST /holds/{id}/release`). The provider is called outside every database transaction, so the API writes its intent (a `pending` booking) first, then charges, then records the result, and a background reconciler finishes any payment or refund whose outcome was lost to a timeout or a crash. This is the API only; the checkout and account pages are spec 011.
 
+**At a glance**
+
+- **Key decision:** No database transaction stays open across the payment call. The API writes a pending booking, charges with an idempotency key, records the answer in a second transaction, and a background reconciler finishes any payment whose answer was lost.
+- **Result:** 20 bookings of one hold made 1 booking and 1 charge, and 200 mixed operations from 20 goroutines, run 20 times, had zero deadlocks. `POST /bookings` p95 of 3.41 ms (target under 50 ms).
+- **Read first:** 6.3 Locking and the request flows.
+
 ## 2. Why
 
 After spec 009 a guest can hold a room for 10 minutes and nothing else: the hold expires and the room goes back on sale. Roomlock still can't take a booking, which is the point of a booking site.
@@ -937,3 +943,4 @@ Shipped in two implementation PRs: [#90](https://github.com/artaro/roomlock/pull
 - 2026-12-17: Implementing (PR 1, #90). No requirement changed. Section 8's fixture rules gain one: a test that runs the down migration holds the catalog test lock `20091` exclusively.
 - 2026-12-17: PR 2 (#91). No requirement changed. The no-secret test's reconciler pass follows section 8's rule for `Reconcile` (pinned clock, lock `20092`) after a stress run showed it taking other tests' bookings.
 - 2026-12-17: Done. Implementation PRs #90 and #91 merged; Outcome recorded with R18 measurements.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.

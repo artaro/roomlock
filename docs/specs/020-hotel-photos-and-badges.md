@@ -10,6 +10,12 @@
 
 Hotels and room types get real photos, and room types get two perks, "Free cancellation" and "Breakfast included", shown as badges. The photos are self-hosted WebP files in two sizes; the database stores only a photo key, and the API turns it into URLs. Search cards show the perks of the room type behind their "from" price, so the card and the hotel page always agree.
 
+**At a glance**
+
+- **Key decision:** The database stores only a photo key and one Go function builds the URLs, instead of storing full URLs, so moving to a CDN is a one-line change. A search card shows the perks of the room behind its "from" price, not the perks of any room.
+- **Result:** 68 WebP files totalling 3.94 MB (limit 5 MB). Search p95 of 21.6 ms and detail p95 of 1.2 ms after the change, and the card and hotel page agree on all 493 seeded hotels.
+- **Read first:** section 6, **Search SQL**.
+
 ## 2. Why
 
 Spec 005's Harbour design gave every hotel card, the hotel page and every room row a photo slot, and showed perk badges as ideas. The API had no data for either, so 006 shipped a grey placeholder in every slot and no badges. A hotel site where every hotel is a grey box with an icon looks unfinished to anyone opening the staging link, which for a portfolio is the first impression. The perks are also what a guest compares after price: two rooms at the same price are not the same deal if only one can be cancelled.
@@ -346,3 +352,4 @@ Shipped in three implementation PRs: [#62](https://github.com/artaro/roomlock/pu
 - 2026-12-11: Approved: Art merged the spec PR (#57).
 - 2026-12-11: Implementing. PR 1 (#62) merged. From PR 2 on, Claude writes the code and Antigravity reviews, after Art swapped the roles.
 - 2026-12-11: Done. Built in #62, #65 and #66. R7 measured after PR 2 and recorded in section 11.
+- 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
