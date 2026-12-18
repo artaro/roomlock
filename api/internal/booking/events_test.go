@@ -136,7 +136,13 @@ func TestMigration_R1_EventsSchemaAndConstraints(t *testing.T) {
 		t.Errorf("second email for one event: code %q, want 23505", got)
 	}
 	exec(`INSERT INTO booking_daily_stats (day, hotel_id, confirmed, confirmed_revenue) VALUES ('2031-03-01', $1, 1, 300)`, hotelID)
-	if got := failsIn(t, tx, `DELETE FROM users WHERE id = $1`, userID); got != "23503" {
+	// A user who owns only an email, so the refusal can come only from
+	// sent_emails.user_id (holds and bookings also restrict deletes).
+	var mailUserID int64
+	must(tx.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ('r1-mail@events.test', 'x') RETURNING id`).Scan(&mailUserID))
+	exec(`INSERT INTO sent_emails (event_id, booking_id, user_id, to_address, kind, subject, body)
+		VALUES (gen_random_uuid(), $1, $2, 'r1-mail@events.test', 'booking_cancelled', 's', 'b')`, bookingID, mailUserID)
+	if got := failsIn(t, tx, `DELETE FROM users WHERE id = $1`, mailUserID); got != "23503" {
 		t.Errorf("deleting a user with emails: code %q, want 23503", got)
 	}
 
@@ -390,8 +396,11 @@ func TestEvents_R4_EventAndChangeCommitTogether(t *testing.T) {
 			}
 			list, err := f.svc.List(ctx, u)
 			f.must(err)
-			if len(list) != 1 || list[0].Status != StatusPending || len(f.eventTypes(list[0].ID)) != 0 {
-				t.Errorf("after a failed confirm: %+v, events %v", list, f.eventTypes(list[0].ID))
+			if len(list) != 1 {
+				t.Fatalf("after a failed confirm: %d bookings, want 1", len(list))
+			}
+			if events := f.eventTypes(list[0].ID); list[0].Status != StatusPending || len(events) != 0 {
+				t.Errorf("after a failed confirm: %+v, events %v", list[0], events)
 			}
 		})
 	}
