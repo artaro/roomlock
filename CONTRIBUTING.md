@@ -54,6 +54,8 @@ Claude starts a new spec, or `NNN PR k`, when Art asks. It starts `NNN PR k` onl
 | `spec/` | A new or changed spec, with no code |
 | `claude/` | A Claude session's branch, used for Claude's implementation and fix PRs. What kind of PR it is follows from its files, as above |
 
+AI sessions use fixed branches: Claude pushes only to `claude/*`, and Antigravity's harness changes go on `chore/antigravity-harness`. The other prefixes are for branches a person creates.
+
 Keep branches small and short-lived (ideally merged within a day or two).
 
 ## Pull requests
@@ -158,7 +160,7 @@ The markdown files are the source of truth: the spec says what to build, [BACKLO
 | Staging | Every merge to `main` (automatic) |
 | Production | A release tag `vX.Y.Z` is pushed, after manual approval |
 
-Staging is added by spec 007 and production by spec 017 (see the [backlog](docs/specs/BACKLOG.md)). Until then, both are planned, not live.
+Staging is live since spec 007 (https://staging.roomlock.dev). Production comes with spec 017 (see the [backlog](docs/specs/BACKLOG.md)) and is not live yet.
 
 ## Why not `dev` / `staging` / `prod` branches?
 
