@@ -2,12 +2,24 @@ import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import { apiCalls, utcDay } from "./helpers";
 
-// Spec 011 PR 2: Reserve, checkout and the trip page against the fake API
+// Spec 011 PRs 2 and 3: Reserve, checkout, the trip page, cancelling and My trips against the fake API
 // (e2e/mock-api.ts). The email's first word picks the fake API's behaviour;
 // a random tail keeps each test's account, holds and calls its own.
 const PASSWORD = "correct horse battery";
 const rand = () => Math.random().toString(36).slice(2, 10);
 const email = (kind = "user") => `${kind}-${rand()}@example.com`;
+
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+/** "23 Dec 2026" for a YYYY-MM-DD string, as the pages write it. */
+const dayText = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+};
+/** "24 Dec – 27 Dec 2026", or with both years when they differ. */
+const stayLabelText = (a: string, b: string) =>
+  a.slice(0, 4) === b.slice(0, 4)
+    ? `${dayText(a).slice(0, -5)} – ${dayText(b)}`
+    : `${dayText(a)} – ${dayText(b)}`;
 
 const CHECK_IN = utcDay(14);
 const CHECK_OUT = utcDay(16);
@@ -65,7 +77,7 @@ test.describe("011 R7", () => {
     page,
     context,
   }) => {
-    for (const path of ["/checkout/123", "/trips/45"]) {
+    for (const path of ["/checkout/123", "/trips/45", "/trips"]) {
       await page.goto(path);
       await expect(page).toHaveURL(`/login?next=${encodeURIComponent(path)}`);
     }
@@ -78,7 +90,7 @@ test.describe("011 R7", () => {
         path: "/",
       },
     ]);
-    for (const path of ["/checkout/124", "/trips/46"]) {
+    for (const path of ["/checkout/124", "/trips/46", "/trips"]) {
       await page.goto(path);
       await expect(page).toHaveURL(`/login?next=${encodeURIComponent(path)}`);
       await expect(page.getByText("Pay ฿")).toHaveCount(0);
@@ -747,7 +759,9 @@ test.describe("011 R18", () => {
     await expect(alert(page)).toHaveText("The card was declined.");
     await pay(page);
     await expect(page).toHaveURL(TRIP);
-    for (const path of [`/checkout/${holdId}`, "/trips/501"]) {
+    await page.goto("/trips");
+    await expect(page.getByRole("heading", { name: "My trips" })).toBeVisible();
+    for (const path of [`/checkout/${holdId}`, "/trips/501", "/trips"]) {
       const res = await page.request.get(path, { maxRedirects: 0 });
       expect(res.headers()["cache-control"], path).toContain("no-store");
     }
@@ -777,6 +791,211 @@ test.describe("011 R21", () => {
       page.getByRole("heading", { name: "You're booked" })
     ).toBeVisible({ timeout: 15_000 });
     for (const id of [503, 505]) await page.goto(`/trips/${id}`);
+    await page.goto("/trips");
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
     expect(foreign).toEqual([]);
+  });
+});
+
+const cancelCalls = async (address: string, id: number | string) =>
+  (await apiCalls({ email: address })).filter(
+    (c) => c.path === `/bookings/${id}/cancel`
+  );
+
+test.describe("011 R15", () => {
+  test("011 R15: cancel with refund", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/trips/501");
+    await expect(
+      page.getByText(
+        `Free cancellation until 23:59 UTC on ${dayText(utcDay(29))}.`
+      )
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel booking" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancel this booking?" });
+    await expect(dialog).toContainText("You'll get ฿6,336 back.");
+    await dialog.getByRole("button", { name: "Cancel booking" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Booking cancelled" })
+    ).toBeVisible();
+    await expect(
+      page.getByText("Your refund of ฿6,336 is on its way.")
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel booking" })
+    ).toHaveCount(0);
+
+    // No free cancellation: the dialog says no money comes back.
+    await page.goto("/trips/510");
+    await expect(
+      page.getByText("This room doesn't have free cancellation.")
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel booking" }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+      "You won't get money back for this room."
+    );
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Cancel booking" })
+      .click();
+    await expect(
+      page.getByText("No refund: this room didn't have free cancellation.")
+    ).toBeVisible();
+  });
+
+  test("011 R15: cancel dialog keeps the booking", async ({ page }) => {
+    const address = await signIn(page);
+    await page.goto("/trips/501");
+    const open = page.getByRole("button", { name: "Cancel booking" });
+    await open.click();
+    await page.getByRole("button", { name: "Keep booking" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await open.click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "You're booked" })
+    ).toBeVisible();
+    expect(await cancelCalls(address, 501)).toEqual([]);
+  });
+
+  test("011 R15: no cancel on check-in day", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/trips/509");
+    await expect(
+      page.getByText(
+        "Check-in day has come, so this booking can't be cancelled."
+      )
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel booking" })
+    ).toHaveCount(0);
+  });
+
+  test("011 R15: cancel conflicts", async ({ page, context }) => {
+    const inDialog = async (kind: string, message: string) => {
+      await context.clearCookies();
+      await signIn(page, kind);
+      await page.goto("/trips/501");
+      await page.getByRole("button", { name: "Cancel booking" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Cancel booking" }).click();
+      await expect(dialog.getByRole("alert")).toHaveText(message);
+      // Not shown as cancelled before the API says so.
+      await dialog.getByRole("button", { name: "Keep booking" }).click();
+      await expect(
+        page.getByRole("heading", { name: "You're booked" })
+      ).toBeVisible();
+    };
+    await inDialog(
+      "closed",
+      "Check-in day has come, so this booking can't be cancelled."
+    );
+    await inDialog(
+      "cancelerror",
+      "We couldn't cancel this booking. Please try again."
+    );
+
+    // Not cancellable any more: the page is rendered again and shows why.
+    await context.clearCookies();
+    await signIn(page, "notcancellable");
+    await page.goto("/trips/501");
+    await page.getByRole("button", { name: "Cancel booking" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Cancel booking" })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "You're booked" })
+    ).toBeVisible();
+
+    // A lost answer is retried once, at once: cancelling twice is harmless.
+    await context.clearCookies();
+    const address = await signIn(page, "flakycancel");
+    await page.goto("/trips/501");
+    await page.getByRole("button", { name: "Cancel booking" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Cancel booking" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Booking cancelled" })
+    ).toBeVisible();
+    expect(await cancelCalls(address, 501)).toHaveLength(2);
+  });
+});
+
+test.describe("011 R16", () => {
+  test("011 R16: My trips lists in API order", async ({ page }) => {
+    await signIn(page);
+    await reserve(page);
+    await pay(page);
+    await expect(page).toHaveURL(TRIP);
+    const first = TRIP.exec(page.url())![1];
+    await reserve(
+      page,
+      `/hotels/1?checkIn=${utcDay(20)}&checkOut=${utcDay(22)}&guests=2`
+    );
+    await pay(page, "Card declined");
+    await expect(alert(page)).toHaveText("The card was declined.");
+    await pay(page, "Bank answers too late");
+    await expect(page).toHaveURL(TRIP);
+    const second = TRIP.exec(page.url())![1];
+    await page.goto("/trips");
+    const rows = page.getByRole("main").getByRole("listitem");
+    // Newest first: the pending one, the declined one, then the first booking.
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0).getByRole("link")).toHaveAttribute(
+      "href",
+      `/trips/${second}`
+    );
+    await expect(rows.nth(2).getByRole("link")).toHaveAttribute(
+      "href",
+      `/trips/${first}`
+    );
+    await expect(rows.nth(0)).toContainText("Confirming payment");
+    await expect(rows.nth(1)).toContainText("Payment failed");
+    await expect(rows.nth(2)).toContainText("Confirmed");
+    await expect(rows.nth(2)).toContainText(
+      `Riverside Teak HouseConfirmedGarden Double${stayLabelText(CHECK_IN, CHECK_OUT)} · 2 nights · 2 guests฿6,336`
+    );
+    await expect(page.getByText("Showing your 50")).toHaveCount(0);
+  });
+
+  test("011 R16: empty My trips", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/trips");
+    await expect(
+      page.getByRole("heading", { name: "No trips yet" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Find a room" })
+    ).toHaveAttribute("href", "/");
+  });
+
+  test("011 R16: fifty bookings note", async ({ page }) => {
+    await signIn(page, "fifty");
+    await page.goto("/trips");
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(50);
+    await expect(
+      page.getByText("Showing your 50 most recent bookings.")
+    ).toBeVisible();
+  });
+
+  test("011 R16: My trips error and sign in", async ({ page }) => {
+    await page.goto("/trips");
+    await expect(page).toHaveURL("/login?next=%2Ftrips");
+    await signIn(page, "listerror");
+    await page.goto("/trips");
+    await expect(
+      page.getByRole("heading", { name: "We couldn't load your trips" })
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Try again" })).toHaveAttribute(
+      "href",
+      "/trips"
+    );
   });
 });

@@ -17,6 +17,7 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /login                               2.74 kB         121 kB
 ├ ƒ /search                              4.12 kB         167 kB
 ├ ƒ /signup                              2.74 kB         121 kB
+├ ƒ /trips                               1.89 kB         119 kB
 └ ƒ /trips/[id]                          1.56 kB         120 kB
 """
 
@@ -27,6 +28,7 @@ assert first_load_kb(LOG, "/hotels/[id]") == 148.0  # brackets matched literally
 assert first_load_kb(LOG, "/signup") == 121.0  # spec 011 R22
 assert first_load_kb(LOG, "/checkout/[holdId]") == 122.0
 assert first_load_kb(LOG, "/trips/[id]") == 120.0
+assert first_load_kb(LOG, "/trips") == 119.0  # not confused with /trips/[id]
 assert check(LOG) == []
 
 over = LOG.replace("157 kB", "170.1 kB")
@@ -38,6 +40,6 @@ assert first_load_kb(LOG.replace("142 kB", "900 B"), "/design/mockups/hotel") ==
 
 missing = LOG.replace("/design/mockups/hotel ", "/design/mockups/hotels")
 assert check(missing) == ["/design/mockups/hotel: no First Load JS found in the build output"], check(missing)
-assert len(check("Route (app)  Size\n")) == 9  # Next 16: no column at all, one error per page
+assert len(check("Route (app)  Size\n")) == 10  # Next 16: no column at all, one error per page
 
 print("check_first_load_js self-test passed")

@@ -13,10 +13,12 @@ import type { Booking } from "@/fixtures/types";
 import { bookingsApi } from "@/lib/api/bookings";
 import { readSession } from "@/lib/api/session";
 import { stayHref } from "@/lib/booking-fields";
-import { FAILURE_MESSAGES, refundLine } from "@/lib/booking-messages";
+import { CANCEL, FAILURE_MESSAGES, refundLine } from "@/lib/booking-messages";
+import { dayBefore, dayLabelOf } from "@/lib/dates";
 import { isId } from "@/lib/ids";
 import { loginHref } from "@/lib/safe-next";
 
+import { CancelDialog } from "./cancel-dialog";
 import { PollPending } from "./poll-pending";
 
 export const metadata: Metadata = {
@@ -49,6 +51,29 @@ const HEADINGS: Record<Booking["status"], string> = {
   failed: "Your payment didn't go through",
   cancelled: "Booking cancelled",
 };
+
+/**
+ * Cancelling a confirmed booking (R15): only before check-in day in UTC,
+ * compared as `YYYY-MM-DD` strings on the server (P8).
+ */
+function CancelSection({ booking: b }: { booking: Booking }) {
+  const todayUTC = new Date().toISOString().slice(0, 10);
+  if (todayUTC >= b.checkIn) return <p className="text-sm">{CANCEL.closed}</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm">
+        {b.freeCancellation
+          ? `Free cancellation until 23:59 UTC on ${dayLabelOf(dayBefore(b.checkIn))}.`
+          : "This room doesn't have free cancellation."}
+      </p>
+      <CancelDialog
+        bookingId={b.id}
+        freeCancellation={b.freeCancellation}
+        totalPrice={b.totalPrice}
+      />
+    </div>
+  );
+}
 
 async function Trip({
   id,
@@ -125,6 +150,7 @@ async function Trip({
         guests={b.guests}
         totalPrice={b.totalPrice}
       />
+      {b.status === "confirmed" && <CancelSection booking={b} />}
       {b.status === "pending" && <PollPending />}
       {b.status === "failed" && (
         <Button variant="outline" asChild>

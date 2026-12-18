@@ -11,7 +11,7 @@ import sys
 
 LIMIT_KB = 170.0
 # 005 R16 (mockups), 006 R26 (the real pages) and 011 R22 (account pages).
-PAGES = ["/design/mockups/search", "/design/mockups/hotel", "/", "/search", "/hotels/[id]", "/login", "/signup", "/checkout/[holdId]", "/trips/[id]"]
+PAGES = ["/design/mockups/search", "/design/mockups/hotel", "/", "/search", "/hotels/[id]", "/login", "/signup", "/checkout/[holdId]", "/trips", "/trips/[id]"]
 UNITS = {"B": 1 / 1000, "kB": 1.0, "MB": 1000.0}
 SIZE = r"([\d.]+)\s*(B|kB|MB)"
 

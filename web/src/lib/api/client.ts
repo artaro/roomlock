@@ -320,6 +320,18 @@ export function makeApi(
     );
   }
 
+  function cancelBooking(id: string, opts: CallOptions) {
+    return call<BookingResponse>(
+      "cancelBooking",
+      (c, init) =>
+        c.POST("/bookings/{id}/cancel", {
+          ...init,
+          params: { path: pathId(id) },
+        }),
+      opts
+    );
+  }
+
   function getBooking(id: string, opts: CallOptions) {
     return call<BookingResponse>(
       "getBooking",
@@ -342,6 +354,7 @@ export function makeApi(
     createBooking,
     listBookings,
     getBooking,
+    cancelBooking,
   };
 }
 

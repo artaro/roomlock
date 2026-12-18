@@ -188,3 +188,15 @@ export function stayLabel(checkIn: string, checkOut: string): string {
     ? `${a.label} – ${b.label} ${b.y}`
     : `${a.label} ${a.y} – ${b.label} ${b.y}`;
 }
+
+/** "23 Dec 2026" from a `YYYY-MM-DD` string, read from its parts (P8). */
+export function dayLabelOf(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/** The `YYYY-MM-DD` day before one, in UTC. */
+export function dayBefore(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
+  cancelTrip,
   payForHold,
   PAYMENT_TIMEOUT_MS,
   withOneRetry,
@@ -113,6 +114,18 @@ describe("011 R12", () => {
       await withOneRetry(run);
       expect(calls, String(status)).toBe(1);
     }
+  });
+  test("011 R12: cancel uses the 10 second timeout and retries once", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { api, sent } = fakeApi([500, 200]);
+    expect((await cancelTrip("42", "s", api)).kind).toBe("ok");
+    expect(timeout).toHaveBeenLastCalledWith(10_000);
+    // Cancelling twice is harmless (010 R12), so the retry sends the same call.
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    const twice = fakeApi([500, 500, 200]);
+    expect((await cancelTrip("42", "s", twice.api)).kind).toBe("error");
+    expect(twice.sent).toHaveLength(2);
   });
 });
 

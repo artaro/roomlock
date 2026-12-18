@@ -257,7 +257,8 @@ async function auth(
 // The payment method decides the rest, as the fake provider does (010 6.4):
 // pm_card_timeout is pending for 5 s then confirmed, pm_provider_down pending
 // for 8 s then failed, and pm_forever_pending (mock only) stays pending.
-// Fixed bookings 501 to 508 belong to everyone, for the trip page states.
+// Fixed bookings 501 to 510 exist for every guest (cancels stick per guest),
+// for the trip page states; GET /bookings: fifty → 50 bookings.
 type MockHold = {
   id: number;
   owner: string;
@@ -364,6 +365,17 @@ function bookingJSON(b: MockBooking) {
   };
 }
 
+/** Fixed bookings per guest, so a cancel sticks for that guest only. */
+const fixedByOwner = new Map<string, MockBooking>();
+function fixedFor(id: number, owner: string): MockBooking | undefined {
+  const k = `${owner} ${id}`;
+  if (!fixedByOwner.has(k)) {
+    const b = fixedBooking(id, owner);
+    if (b) fixedByOwner.set(k, b);
+  }
+  return fixedByOwner.get(k);
+}
+
 function fixedBooking(id: number, owner: string): MockBooking | undefined {
   const base = (roomTypeId: number, totalPrice: string): MockHold => ({
     id: id - 400,
@@ -417,8 +429,50 @@ function fixedBooking(id: number, owner: string): MockBooking | undefined {
       return b("cancelled", 12, {}, "9180.00");
     case 508:
       return b("cancelled", 12, {}, "0.00");
+    case 509: {
+      // Check-in is today in UTC: too late to cancel (011 R15).
+      const today = b("confirmed");
+      today.hold.checkIn = daysFromToday(0);
+      today.hold.checkOut = daysFromToday(2);
+      return today;
+    }
+    case 510:
+      return b("confirmed", 12, {}, "9180.00");
   }
   return undefined;
+}
+
+/** 50 confirmed bookings, newest first, as the API caps the list (010 R13). */
+function fiftyBookings(owner: string) {
+  return Array.from({ length: 50 }, (_, i) => {
+    const b = fixedBooking(501, owner)!;
+    b.id = 2000 - i;
+    return bookingJSON(b);
+  });
+}
+
+/** POST /bookings/{id}/cancel (010 R12), with the guest's kind picking failures:
+ *  cancelerror → 500, closed → 409 cancellation_closed,
+ *  notcancellable → 409 booking_not_cancellable, flakycancel → first 500. */
+function cancelBooking(res: ServerResponse, b: MockBooking, kind: string) {
+  if (kind === "cancelerror") return internal(res);
+  if (kind === "closed") return conflict(res, "cancellation_closed");
+  if (kind === "notcancellable")
+    return conflict(res, "booking_not_cancellable");
+  if (kind === "flakycancel" && !lostOnce.has(`cancel ${b.owner} ${b.id}`)) {
+    lostOnce.add(`cancel ${b.owner} ${b.id}`);
+    return internal(res);
+  }
+  const json = bookingJSON(b);
+  if (b.status === "cancelled") return send(res, 200, { data: json });
+  if (b.status !== "confirmed") return conflict(res, "booking_not_cancellable");
+  if (b.hold.checkIn <= daysFromToday(0))
+    return conflict(res, "cancellation_closed");
+  b.status = "cancelled";
+  b.refund = json.freeCancellation
+    ? { amount: b.hold.totalPrice, status: "pending" }
+    : null;
+  send(res, 200, { data: bookingJSON(b) });
 }
 
 /** A path id the API would reject with 400, as 004 R3 does. */
@@ -583,6 +637,7 @@ async function holdsAndBookings(
     return createBooking(req, res, email, call);
   if (path === "/bookings") {
     if (kind === "listerror") return internal(res);
+    if (kind === "fifty") return send(res, 200, { data: fiftyBookings(email) });
     const mine = [...bookings.values()]
       .filter((b) => b.owner === email)
       .reverse();
@@ -602,14 +657,15 @@ async function holdsAndBookings(
     h.status = "released";
     return send(res, 200, { data: holdJSON(h) });
   }
-  const bm = /^\/bookings\/([^/]+)$/.exec(path);
+  const bm = /^\/bookings\/([^/]+)(\/cancel)?$/.exec(path);
   if (bm) {
     if (badId(bm[1]))
       return send(res, 400, invalid("id", "must be a positive whole number"));
     if (bm[1] === "500") return internal(res);
-    const b = fixedBooking(Number(bm[1]), email) ?? bookings.get(Number(bm[1]));
+    const b = fixedFor(Number(bm[1]), email) ?? bookings.get(Number(bm[1]));
     if (!b || b.owner !== email) return send(res, 404, { error: "not_found" });
-    return send(res, 200, { data: bookingJSON(b) });
+    if (!bm[2]) return send(res, 200, { data: bookingJSON(b) });
+    return cancelBooking(res, b, kind);
   }
   send(res, 404, { error: "not_found" });
 }
