@@ -16,7 +16,7 @@ import { announcementFor, clockLabel, timeLeft } from "@/lib/countdown";
 import { stayLabel } from "@/lib/dates";
 import { isId } from "@/lib/ids";
 
-const KEY = "0b7f3c1e-2a4d-4e5f-9a6b-7c8d9e0f1a2b";
+const KEY = "attempt-1"; // any string the key pattern accepts
 const form = (fields: Record<string, string | string[]>) => {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields))
