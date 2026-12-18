@@ -39,3 +39,17 @@ export function payForHold(
     })
   );
 }
+
+/**
+ * POST /bookings/{id}/cancel for the cancel action (R15): 10 s and one
+ * retry, since cancelling twice is harmless (010 R12).
+ */
+export function cancelTrip(
+  id: string,
+  session: string,
+  api: Pick<ReturnType<typeof makeApi>, "cancelBooking"> = bookingsApi
+) {
+  return withOneRetry(() =>
+    api.cancelBooking(id, { session, timeoutMs: PAYMENT_TIMEOUT_MS })
+  );
+}

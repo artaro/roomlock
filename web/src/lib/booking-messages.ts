@@ -67,3 +67,11 @@ export function refundLine(b: Pick<Booking, "refund" | "totalPrice">) {
     ? `Your refund of ${formatTHB(b.refund.amount)} is on its way.`
     : `Refunded ${formatTHB(b.refund.amount)}.`;
 }
+
+export const CANCEL = {
+  closed: "Check-in day has come, so this booking can't be cancelled.",
+  failed: "We couldn't cancel this booking. Please try again.",
+} as const;
+
+export type CancelState = { n: number; error?: string; notFound?: boolean };
+export const INITIAL_CANCEL: CancelState = { n: 0 };

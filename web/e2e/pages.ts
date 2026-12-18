@@ -275,4 +275,24 @@ export const BOOKING_STATES: PageState[] = [
     ...fromLogin,
     act: signedIn("user", "/trips/505", text("is on its way")),
   },
+  {
+    name: "trip cancel-dialog",
+    ...fromLogin,
+    act: signedIn("user", "/trips/501", async (page) => {
+      await page.getByRole("button", { name: "Cancel booking" }).click();
+      await expect(
+        page.getByRole("dialog", { name: "Cancel this booking?" })
+      ).toBeVisible();
+    }),
+  },
+  {
+    name: "trips list",
+    ...fromLogin,
+    act: signedIn("fifty", "/trips", text("Showing your 50 most recent")),
+  },
+  {
+    name: "trips empty",
+    ...fromLogin,
+    act: signedIn("user", "/trips", text("No trips yet")),
+  },
 ];
