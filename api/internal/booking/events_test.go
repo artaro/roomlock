@@ -572,8 +572,8 @@ func TestEvents_R20_PayloadHasOnlyAllowedFields(t *testing.T) {
 	const passwordHash = "$argon2id$v=19$m=19456,t=2,p=1$r20-salt$r20-hash"
 	_, err := f.pool.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, u, passwordHash)
 	f.must(err)
-	key := "r20-idempotency-key-" + newKey()
-	res, err := f.svc.Book(ctx, BookInput{UserID: u, HoldID: f.hold(u, rt, now).ID, PaymentMethod: "pm_card_ok", IdempotencyKey: key}, now)
+	idem := "r20-idem-" + newKey()
+	res, err := f.svc.Book(ctx, BookInput{UserID: u, HoldID: f.hold(u, rt, now).ID, PaymentMethod: "pm_card_ok", IdempotencyKey: idem}, now)
 	f.must(err)
 	id := res.Booking.ID
 	if _, err := f.svc.Cancel(ctx, id, u, now); err != nil {
@@ -584,7 +584,7 @@ func TestEvents_R20_PayloadHasOnlyAllowedFields(t *testing.T) {
 	f.must(f.pool.QueryRow(ctx, `
 		SELECT u.email, b.payment_key::text, b.charge_ref, b.refund_ref
 		FROM bookings b JOIN users u ON u.id = b.user_id WHERE b.id = $1`, id).Scan(&email, &paymentKey, &chargeRef, &refundRef))
-	forbidden := []string{email, passwordHash, "pm_card_ok", paymentKey, chargeRef, refundRef, key,
+	forbidden := []string{email, passwordHash, "pm_card_ok", paymentKey, chargeRef, refundRef, idem,
 		"Cookie", "Set-Cookie", "roomlock_session", "password", "payment_method", "idempotency"}
 	msgs := f.messages(id)
 	if len(msgs) != 2 {
