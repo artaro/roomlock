@@ -45,8 +45,7 @@ docs/review-log.md  Every AI review finding, tagged so repeats become prevention
 deploy/             k3s manifests, bootstrap, deploy and verification scripts
 .github/            CI, image publishing, staging deploy and fire drills
 scripts/            CI checks (spec-to-test, review log, change filter, JS budget) and measurement scripts
-.agents/            Antigravity's reviewer prompts and skills
-.claude/            Skills shared by the AI authors
+.claude/            Skills used by the Claude threads
 ```
 
 ## CI and deploys
