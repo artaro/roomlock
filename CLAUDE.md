@@ -9,7 +9,7 @@ These rules apply to every Claude thread, whatever its role. Since 2026-12-19 Cl
 - No code without an Approved spec in [docs/specs/](docs/specs/README.md), in [BACKLOG.md](docs/specs/BACKLOG.md) order. Tests name their requirement: `TestX_R3_...` in Go, `'NNN R3: ...'` in web tests.
 - Run `make check-specs` and `make review-patterns` before pushing. CI fails on what they fail on.
 
-## Writing a spec (P1 to P4, P9, P10; the template has the checklist)
+## Writing a spec (P1 to P4, P9 to P11; the template has the checklist)
 
 - **P1:** run every ordering, equality or cross-endpoint consistency claim against seed data and paste the query and its result into the spec. A column cast to text for output gets a new name.
 - **P2:** for every input, state what happens when it is repeated, empty, malformed, too long or at a boundary, and the order of checks when several fail.
@@ -17,6 +17,7 @@ These rules apply to every Claude thread, whatever its role. Since 2026-12-19 Cl
 - **P4:** every performance requirement names the exact request, data, request count and warm-up.
 - **P9:** from spec 013 on, sections 1 to 10 stay under 4,000 words outside code blocks; CI fails above 6,000. Concepts, interview notes and further reading go in `docs/learn/NNN-slug.md`. Write each fact once and link to it from other sections.
 - **P10:** from spec 013 on, every test plan row fills in "Fails when": the wrong behaviour its test catches. Break the code once and watch each new test fail before review.
+- **P11:** from spec 021 on, where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated, or the order they must run in and what enforces it.
 
 ## Enforced by CI (P5, P6)
 
