@@ -269,4 +269,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #118 | 021 | nit | input-validation | R7's /64 grouping doesn't unmap IPv4-mapped IPv6 addresses, which would put every such client in one bucket | R7 and 6.2 unmap the address first; `TestAuthLimit_R7_KeyFromRealIP` gains an IPv4-mapped case | P2 |
 | #118 | 021 | nit | spec-accuracy | R10's "within 5 minutes" holds only when a call to Allow runs the sweep | R10 forgets a key on the next call after 5 minutes of full bucket; the test calls `Allow` to run the sweep | - |
 | #118 | 021 | nit | test-robustness | Stack tests each have to remember to send their own X-Real-Ip; a shared fixture would make it the default | A fixture in `e2e/helpers.ts` gives every stack test its own `X-Real-Ip` by default | P11 |
+| #130 | - | should-fix | test-robustness | check_pr_body.py treats a `<details>` mentioned in inline code as a real block, so text up to the next real </details> isn't counted and the Summary ends early | A `<details>` tag counts only at the start of a line; two self-test cases cover a mention in the Summary | - |
+| #130 | - | nit | spec-accuracy | CONTRIBUTING.md calls P10 a length rule ("length (P9, P10)") | Now "length (P9) and the 'Fails when' cells (P10)" | - |
+| #130 | - | nit | spec-accuracy | The trimmed prevention-rules paragraph now says only CLAUDE.md-form rules are written in CLAUDE.md, while all rules are | Split into two sentences: "Every rule's text is written once, in CLAUDE.md" | - |
 <!-- review-log:end -->

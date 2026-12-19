@@ -88,7 +88,7 @@ A fresh Claude reviewer thread reviews each PR before Art sees it, and posts its
 | **Code PR for a risky spec** (auth, booking and holds, payment, production, and the pages that use them: specs 008, 009, 010, 011, 017 and 021) | Light review plus a security review, by the same thread. Search and other read-only endpoints skip it. This list is the only copy: a new risky spec is added here in its spec PR. |
 | **Docs-only PR** changing no requirement (including a close-out), or a dependency bump with green CI | No AI review. |
 
-CI, not the reviewer, checks that every requirement has a test: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) (`make check-specs`) fails if a Done spec has a requirement with no test plan row or names a test that doesn't exist. It also checks the spec paperwork (P5) and length (P9, P10). A Go test checks every handler response against `api/openapi.yaml` (P6).
+CI, not the reviewer, checks that every requirement has a test: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) (`make check-specs`) fails if a Done spec has a requirement with no test plan row or names a test that doesn't exist. It also checks the spec paperwork (P5), length (P9) and the "Fails when" cells (P10). A Go test checks every handler response against `api/openapi.yaml` (P6).
 
 The author fixes every real finding in the same PR and replies on the PR to any it disagrees with. The AI review never approves or merges.
 
@@ -132,7 +132,7 @@ Plus `other: <suggested-name>` when none fits, and `none` for a clean review.
 
 ### Prevention rules
 
-A rule takes the strongest form that works: **a CI check** (can't be forgotten), else **a template item** (a checklist line in the spec or PR template), else **a CLAUDE.md rule**, written once in [CLAUDE.md](CLAUDE.md). Review-log rows name the rule that now guards them (`P1`, …), so CI stops flagging a covered pattern.
+A rule takes the strongest form that works: **a CI check** (can't be forgotten), else **a template item** (a checklist line in the spec or PR template), else **a CLAUDE.md rule**. Every rule's text is written once, in [CLAUDE.md](CLAUDE.md). Review-log rows name the rule that now guards them (`P1`, …), so CI stops flagging a covered pattern.
 
 | Rule | Category | Triggered by | Form | Rule |
 | --- | --- | --- | --- | --- |
@@ -155,9 +155,9 @@ A repeating pattern with no prevention rule fails CI until it is decided here (s
 <!-- triage:start -->
 | Pattern | Covers up to | Decision |
 | --- | --- | --- |
-| `category: spec-accuracy` | #118 | New rule P9, from spec 013 on; earlier findings predate it. #118's three were nits about outside tools (Traefik's refusal delay, which script sets the k3s flags, a Next.js redirect) that no length rule prevents, caught in spec review. |
+| `category: spec-accuracy` | #130 | New rule P9, from spec 013 on; earlier findings predate it. #118's three were nits about outside tools (Traefik's refusal delay, which script sets the k3s flags, a Next.js redirect) that no length rule prevents, caught in spec review. #130's two were wording nits in CONTRIBUTING.md after a trim, caught in review. |
 | `category: missing-edge-test` | #102 | New rule P10, from spec 013 on; these findings predate it. |
-| `category: test-robustness` | #111 | P10 covers tests that pass when the code is wrong. #108 and #111 were about isolation and timing (lock order, cleanup order, waiting for the wrong signal), which it doesn't. No rule yet; if spec 013 repeats it, the PR that logs it proposes one. |
+| `category: test-robustness` | #130 | P10 covers tests that pass when the code is wrong. #108 and #111 were about isolation and timing (lock order, cleanup order, waiting for the wrong signal), which it doesn't; P11 now covers isolation from spec 021 on. #130's was a CI script that took a `<details>` mentioned in inline code for a real block, fixed with a self-test case. No further rule yet; if spec 013 repeats an isolation or timing finding, the PR that logs it proposes one. |
 | `category: api-contract` | #78 | P6 guards handler-vs-contract drift. These 10 were about the contract's own precision, all caught in spec review, which stays the guard. |
 | `category: docs-trail` | #102 | P5 checks what CI can see. These (incomplete dependency and requirement lists, version pins) were fixed in review cheaply. No rule. |
 | `category: input-validation` | #53 | P2 covers 27 of 28. The other (#53) was in Antigravity's harness script, outside the spec process. |

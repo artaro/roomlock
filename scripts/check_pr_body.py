@@ -25,9 +25,11 @@ SUMMARY_MAX = 150
 VISIBLE_MAX = 300
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-DETAILS = re.compile(r"<details\b.*?</details\s*>", re.S | re.I)
+# A real <details> tag starts its line; one mentioned in a sentence or in
+# inline code (`<details>`) is text and is counted.
+DETAILS = re.compile(r"^[ \t]*<details\b.*?</details\s*>", re.S | re.I | re.M)
 SUMMARY = re.compile(r"^##[ \t]+Summary[ \t]*$", re.M | re.I)
-NEXT_SECTION = re.compile(r"^##?[ \t]|<details\b", re.M | re.I)
+NEXT_SECTION = re.compile(r"^(?:##?[ \t]|[ \t]*<details\b)", re.M | re.I)
 WORD = re.compile(r"[A-Za-z0-9]")
 
 

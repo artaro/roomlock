@@ -56,6 +56,13 @@ expect("visible over", len(problems(body(20, extra="\n## Notes\n\n" + "w " * 300
 # The same text inside <details> passes.
 expect("collapsed", problems(body(20, details_words=2000)), [])
 
+# A <details> mentioned in the text is not a block: it neither ends the
+# Summary nor hides the text after it (review of #130).
+mention = "## Summary\n\n- moves detail inside `<details>` blocks\n\n## Tested\n\n" + "w " * 400 + "\n<details>\nx\n</details>\n"
+expect("mention is not a block", len(problems(mention)), 1)
+expect("mention stays in the Summary",
+       len(problems("## Summary\n\nsee `<details>` " + "w " * 160 + "\n")), 1)
+
 # Windows line endings in a body pasted from a browser.
 expect("crlf", problems(body(150).replace("\n", "\r\n")), [])
 
