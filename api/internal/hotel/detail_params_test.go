@@ -1,6 +1,9 @@
 package hotel
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 // Spec 004 R6: the dates come as a pair, and each given value's format is
 // checked before the pair.
@@ -36,7 +39,8 @@ func TestParseDetailParams_R6_DatesComeAsAPair(t *testing.T) {
 				}
 				return
 			}
-			v, ok := err.(*ValidationError)
+			var v *ValidationError
+			ok := errors.As(err, &v)
 			if !ok || v.Field != tc.wantField {
 				t.Fatalf("err = %v, want a ValidationError on %q", err, tc.wantField)
 			}
@@ -77,7 +81,10 @@ func TestParseDetailParams_R7_SameValidationAsSearch(t *testing.T) {
 			t.Fatalf("%+v: search err %v, detail err %v", c, serr, derr)
 		}
 		if serr != nil {
-			s, d := serr.(*ValidationError), derr.(*ValidationError)
+			var s, d *ValidationError
+			if !errors.As(serr, &s) || !errors.As(derr, &d) {
+				t.Fatalf("%+v: search %v, detail %v, want two *ValidationError", c, serr, derr)
+			}
 			if *s != *d {
 				t.Fatalf("%+v: search %+v, detail %+v", c, *s, *d)
 			}

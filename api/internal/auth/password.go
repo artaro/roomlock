@@ -92,7 +92,7 @@ func (h *Hasher) Verify(ctx context.Context, password, encodedHash string) (bool
 	if err := h.acquire(ctx); err != nil {
 		return false, err
 	}
-	derived := h.idKey([]byte(password), p.salt, p.time, p.memory, p.threads, uint32(len(p.key)))
+	derived := h.idKey([]byte(password), p.salt, p.time, p.memory, p.threads, uint32(len(p.key))) //nolint:gosec // G115: parsePHC keeps the key at 16 to 64 bytes
 	h.release()
 	return subtle.ConstantTimeCompare(derived, p.key) == 1, nil
 }
@@ -137,7 +137,7 @@ func parsePHC(s string) (phc, error) {
 	if err != nil || len(key) < 16 || len(key) > 64 {
 		return p, ErrMalformedHash
 	}
-	return phc{memory: m, time: t, threads: uint8(th), salt: salt, key: key}, nil
+	return phc{memory: m, time: t, threads: uint8(th), salt: salt, key: key}, nil //nolint:gosec // G115: param keeps th at 1 to 4
 }
 
 func param(s, prefix string, lo, hi uint64) (uint32, bool) {

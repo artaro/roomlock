@@ -87,7 +87,7 @@ LIMIT $13`
 func (r *Repository) Search(ctx context.Context, p SearchParams) ([]Result, error) {
 	var stars []int16 // nil encodes as SQL NULL: no star filter
 	for _, s := range p.Stars {
-		stars = append(stars, int16(s))
+		stars = append(stars, int16(s)) //nolint:gosec // G115: ParseSearchParams keeps stars at 1 to 5
 	}
 	sortBy := p.Sort
 	switch sortBy {
