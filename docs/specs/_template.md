@@ -22,7 +22,7 @@ The problem in plain words. What breaks, or what can't be done, without this?
 
 ## 3. Concepts
 
-The ideas a reader needs before the design makes sense. Explain each from scratch in a short paragraph, as if to a frontend engineer new to backend work, and link one good resource for each.
+In [`docs/learn/NNN-slug.md`](../learn/README.md), not here (rule P9): the ideas a reader needs before the design makes sense, each explained from scratch with one good link. Keep this one line, linking to that file.
 
 ## 4. Scope
 
@@ -79,9 +79,9 @@ How it works: API contract (for any HTTP endpoint, the change to the OpenAPI doc
 
 ## 8. Test plan
 
-| Requirement | How it is proven | Test name or measurement |
-| --- | --- | --- |
-| R1 | Unit / integration / e2e / load test | |
+| Requirement | How it is proven | Test name or measurement | Fails when |
+| --- | --- | --- | --- |
+| R1 | Unit / integration / e2e / load test | | The wrong behaviour this test catches |
 
 Naming: Go tests `TestThing_R1_Behaviour`, Playwright tests `test('R1: behaviour')`, k6 scenarios tagged `req:R1` with the measured result written into section 11.
 
@@ -98,17 +98,22 @@ Mark any question that affects a requirement with **[BLOCKING]**. The spec canno
 
 -
 
+**Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P9, P10):
+
+- [ ] P9: sections 1 to 10 are under 4,000 words outside code blocks (CI fails above 6,000), and each fact is written once; other sections link to it instead of restating it.
+- [ ] P10: every row of the section 8 test plan says when its test fails, and you broke the code once to watch each new test fail.
+
 ## 11. Outcome (filled in when Done)
 
 What shipped, measured results, what surprised us, and what we would do differently.
 
 ## 12. Interview notes
 
-How to explain this feature and its hardest decision in about two minutes.
+In [`docs/learn/NNN-slug.md`](../learn/README.md), written when the spec is Done. Keep this one line, linking to that file.
 
 ## 13. Further reading
 
--
+In [`docs/learn/NNN-slug.md`](../learn/README.md).
 
 ## Changelog
 
