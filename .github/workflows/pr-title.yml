@@ -1,0 +1,28 @@
+name: PR title
+
+# Squash merge turns the PR title into the commit on main, so it must be a
+# conventional commit (CONTRIBUTING.md, Pull requests, step 7). Its own
+# workflow so that editing the title re-runs only this check, not all of CI.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Title is a conventional commit
+        shell: bash # P7: the step pipes
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|refactor|perf|test|docs|style|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+'
+          if printf '%s\n' "$TITLE" | grep -Eq "$pattern"; then
+            echo "OK: $TITLE"
+          else
+            echo "::error::The PR title must be a conventional commit, for example 'feat(search): filter hotels by price'. Got: $TITLE"
+            exit 1
+          fi

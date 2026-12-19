@@ -142,7 +142,8 @@ func oldSessionHash(r *http.Request) []byte {
 
 // setSessionCookie and clearSessionCookie write R9's attributes.
 func setSessionCookie(w http.ResponseWriter, token string, secure bool) {
-	http.SetCookie(w, &http.Cookie{
+	// G124: Secure follows COOKIE_SECURE (off only for local http); HttpOnly and SameSite are always set.
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124, see above
 		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: int(auth.SessionTTL / time.Second),
 	})
@@ -150,7 +151,7 @@ func setSessionCookie(w http.ResponseWriter, token string, secure bool) {
 
 func clearSessionCookie(w http.ResponseWriter, secure bool) {
 	// MaxAge -1 is written as Max-Age=0; MaxAge 0 would omit it.
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124, as in setSessionCookie
 		Name: sessionCookie, Value: "", Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: -1,
 	})

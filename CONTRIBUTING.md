@@ -54,17 +54,19 @@ Claude starts a new spec, or `NNN PR k`, when Art asks. It starts `NNN PR k` onl
 | `spec/` | A new or changed spec, with no code |
 | `claude/` | A Claude session's branch, used for Claude's implementation and fix PRs. What kind of PR it is follows from its files, as above |
 
+AI sessions use fixed branches: Claude pushes only to `claude/*`, and Antigravity's harness changes go on `chore/antigravity-harness`. The other prefixes are for branches a person creates.
+
 Keep branches small and short-lived (ideally merged within a day or two).
 
 ## Pull requests
 
 1. Branch from the latest `main`.
 2. Open a PR and fill in the template.
-3. CI must pass: Go lint, migration up/down check, tests, web lint and build, Docker builds.
+3. CI must pass: Go lint, known-vulnerability scans (`govulncheck`, `npm audit`), migration up/down check, tests, web lint and build, Docker builds.
 4. Once CI is green, an independent AI reviewer reviews the PR (see below, how deep depends on the kind of PR), and its findings are fixed or answered.
 5. The PR body opens with a **plain-language summary** for the human reviewer: what happened, the decisions made and why, and what the AI review found and how it was resolved.
 6. The owner (Art) reads the summary and merges. Merging a spec PR approves the spec.
-7. Squash merge. The PR title becomes the commit on `main`, so write it as a [conventional commit](https://www.conventionalcommits.org/), e.g. `feat(search): filter hotels by price`.
+7. Squash merge. The PR title becomes the commit on `main`, so write it as a [conventional commit](https://www.conventionalcommits.org/), e.g. `feat(search): filter hotels by price`. The `PR title` check fails on any other title.
 
 `main` is protected: no direct pushes, and the CI checks are required.
 
@@ -192,7 +194,7 @@ The markdown files are the source of truth: the spec says what to build, [BACKLO
 | Staging | Every merge to `main` (automatic) |
 | Production | A release tag `vX.Y.Z` is pushed, after manual approval |
 
-Staging is added by spec 007 and production by spec 017 (see the [backlog](docs/specs/BACKLOG.md)). Until then, both are planned, not live.
+Staging is live since spec 007 (https://staging.roomlock.dev). Production comes with spec 017 (see the [backlog](docs/specs/BACKLOG.md)) and is not live yet.
 
 ## Why not `dev` / `staging` / `prod` branches?
 

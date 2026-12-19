@@ -19,10 +19,10 @@ Not started ──► Draft ──► In review ──► Approved ──► Imp
 | Status | What it means | Who moves it |
 | --- | --- | --- |
 | Not started | Listed in the backlog, no spec file yet | Author |
-| Draft | Being written on a `spec/NNN-slug` branch | Author |
+| Draft | Being written on a branch (Claude's are `claude/*`) | Author |
 | In review | A PR containing only the spec is open | Author |
 | Approved | Spec PR given a full review by the independent AI reviewer, then approved and merged by the owner. No open question that affects a requirement may remain | Reviewer (Art) |
-| Implementing | One or more `feat/` PRs reference the spec. Each one passes CI (including the spec-to-test check) and a light AI review before the owner merges it | Author |
+| Implementing | One or more implementation PRs reference the spec. Each one passes CI (including the spec-to-test check) and a light AI review before the owner merges it | Author |
 | Done | All requirements pass, the "Outcome" section is filled in with real numbers and lessons, and "At a glance" has its Result | Author, then reviewer confirms |
 
 ## Rules

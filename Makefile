@@ -14,7 +14,7 @@ logs:
 
 test:    ## Run all tests
 	cd api && go test -race ./...
-	cd web && npm run lint && npx tsc --noEmit
+	cd web && npm run lint && npx tsc --noEmit && npm test
 
 lint: lint-api check-specs
 	cd api && golangci-lint run
