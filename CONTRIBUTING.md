@@ -147,6 +147,7 @@ Rows in the review log name the rule that now guards against them (`P1`, …), s
 | P8 | `timezone-handling` | #27 | CLAUDE.md rule | Only `YYYY-MM-DD` strings cross the server-to-client boundary in Next.js, never `Date` objects; date logic is tested in a timezone west of UTC. |
 | P9 | `spec-accuracy` | #13, #15, #16, #18, #22, #27, #35, #57, #68, #78, #86, #93, #102 (64 findings, 6 blockers) | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) and spec template item | From spec 013 on, a spec's sections 1 to 10 hold at most 6,000 words outside code blocks (more than 4,000 warns); concepts, interview notes and further reading live in [`docs/learn/`](docs/learn/README.md). Each fact is written once, and other sections link to it instead of restating it. |
 | P10 | `missing-edge-test`, `test-robustness` | #15, #16, #18, #22, #24, #25, #27, #28, #35, #42, #66, #68, #84, #102, #108, #111 (48 findings) | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) and spec template item | From spec 013 on, every row of the section 8 test plan has a "Fails when" cell naming the wrong behaviour its test catches, and the author breaks the code once to watch the test fail before review. |
+| P11 | `test-robustness` | #108, #111, #118 | Spec template item (section 10) | From spec 021 on, where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated from the others, or the order they must run in and what enforces it. |
 
 ### Triaged patterns
 
@@ -155,7 +156,7 @@ A repeating pattern with no prevention rule fails CI until it is decided here (s
 <!-- triage:start -->
 | Pattern | Covers up to | Decision |
 | --- | --- | --- |
-| `category: spec-accuracy` | #102 | New rule P9 (spec length cap, each fact written once), from spec 013 on. These findings came before it. |
+| `category: spec-accuracy` | #118 | New rule P9 (spec length cap, each fact written once), from spec 013 on. The findings up to #102 came before it. #118's three were nits about how outside tools behave (Traefik's delay before refusing, which script sets the k3s flags, a Next.js redirect), which no length rule prevents; the full spec review caught them before code. |
 | `category: missing-edge-test` | #102 | New rule P10 (a "Fails when" cell on every test plan row, and break the code once), from spec 013 on. These findings came before it. |
 | `category: test-robustness` | #111 | P10 covers tests that can pass when the code is wrong. #108 and #111 were mostly about test isolation and timing (lock order, cleanup order, waiting for the wrong signal), which P10 doesn't cover. No rule yet; if spec 013 repeats it, the PR that logs it proposes one. |
 | `category: api-contract` | #78 | P6 guards drift between handlers and the contract. These 10 are about the precision of the contract itself, and the full spec review caught every one before code. The spec review stays the guard. |
@@ -168,6 +169,7 @@ A repeating pattern with no prevention rule fails CI until it is decided here (s
 | `blocker: #57` | #57 | A rollout plan that changed `api/openapi.yaml` without regenerating the web schema. CI's generated-types check (006 R1) already fails such a PR. |
 | `blocker: #86` | #86 | `seed -reset` restarted booking IDs that payment keys were built from. Fixed in spec 010 with a random `payment_key`, which its seed reset test covers. |
 | `blocker: #102` | #102 | Two shutdown paths ran cleanup on a cancelled context (consumer commits, the relay's advisory unlock). Fixed in spec 012's design. Now category `concurrency`: if it repeats, the PR that logs it proposes a CLAUDE.md rule that cleanup after cancellation runs on a fresh context with a timeout. |
+| `blocker: #118` | #118 | A Traefik path rule on `POST /login` missed Server Actions sent to any other page, because Next.js routes an action by its ID, not the URL. Fixed in spec 021's design by limiting in the API, where every route meets; the lesson is in `docs/learn/021-sign-in-limits-and-security-headers.md`. One case so far: if a guard placed in front of the app is bypassed again, the PR that logs it proposes a spec template item that lists every route into the guarded code. |
 | `other: concurrency` | #99 | Promoted to the category `concurrency`. |
 | `other: design-gap` | #68 | Promoted to the category `design-gap`. |
 | `other: scope-creep` | #78 | Promoted to the category `scope-creep`. |
