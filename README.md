@@ -2,7 +2,7 @@
 
 A hotel booking platform built to show how real booking systems avoid the hard failures: **a room can never be double-booked**, search stays fast under load, booking events are never lost, and product changes ship behind **A/B experiments**.
 
-> Status: milestone M2 (first live demo). **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
+> Status: M1 to M3 are done (search, live staging, booking core); M4 (reliability and scale) is in progress with spec 012. **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
 
 ## Stack
 
@@ -10,11 +10,11 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 | --- | --- |
 | Frontend | Next.js, React, TypeScript, Tailwind, shadcn/ui |
 | API and workers | Go, chi, pgx |
-| Data | Postgres (inventory and bookings), Redis (search cache) |
+| Data | Postgres (inventory and bookings); Redis search cache planned (spec 013) |
 | Events | Redpanda (Kafka API) with a transactional outbox |
 | Infra | Docker, k3s on one Oracle Cloud ARM VM, cert-manager + Let's Encrypt, GitHub Actions |
-| Observability | Prometheus, Grafana, structured JSON logs |
-| Testing | Go tests (unit, integration, concurrency), Playwright, k6 |
+| Observability | Structured JSON logs; Prometheus and Grafana planned (spec 014) |
+| Testing | Go tests (unit, integration, concurrency), Vitest, Playwright; k6 planned (spec 018) |
 
 ## Run it locally
 
@@ -36,11 +36,16 @@ Run tests with `make test`. Integration tests run against Postgres when `TEST_DA
 ## Repository layout
 
 ```
-api/          Go service: cmd/api, cmd/worker, internal packages, SQL migrations
-web/          Next.js frontend
-docs/adr/     Architecture decision records
-deploy/       k3s manifests, bootstrap, deploy and verification scripts
-.github/      CI, image publishing, staging deploy and fire drills
+api/                Go service: cmd/api, cmd/worker, cmd/seed, cmd/promote, internal packages, SQL migrations
+web/                Next.js frontend
+docs/specs/         One spec per feature, and BACKLOG.md, the order they are built in
+docs/adr/           Architecture decision records
+docs/runbooks/      Operating staging by hand
+docs/review-log.md  Every AI review finding, tagged so repeats become prevention rules
+deploy/             k3s manifests, bootstrap, deploy and verification scripts
+.github/            CI, image publishing, staging deploy and fire drills
+scripts/            CI checks (spec-to-test, review log, change filter, JS budget) and measurement scripts
+.claude/            Skills used by the Claude threads
 ```
 
 ## CI and deploys

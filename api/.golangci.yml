@@ -1,0 +1,23 @@
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose # an HTTP response body left open leaks a connection
+    - errorlint # wrapped errors compared with == or a type assertion
+    - gosec # security problems: injection, weak crypto, unsafe permissions
+  exclusions:
+    rules:
+      # Tests are not attack surface: fixed random seeds, temporary file paths
+      # and requests to local test servers are what they should do.
+      - path: _test\.go
+        linters: [gosec]
+      # The seed is deterministic on purpose: the same -seed gives the same hotels.
+      - path: cmd/seed/
+        linters: [gosec]
+        text: G404
+      # The fake provider's test card tokens are not credentials.
+      - path: internal/payment/fake\.go
+        linters: [gosec]
+        text: G101

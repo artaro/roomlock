@@ -30,7 +30,7 @@ check-specs:
 ci-timings:
 	python3 scripts/ci_timings.py
 
-# Fails on malformed review-log rows; warns about findings that keep repeating.
+# Fails on malformed review-log rows and on repeating patterns not yet triaged in CONTRIBUTING.md.
 review-patterns:
 	python3 scripts/review_patterns.py
 	python3 scripts/test_review_patterns.py

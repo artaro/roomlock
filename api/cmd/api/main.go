@@ -89,7 +89,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	ln, err := net.Listen("tcp", ":"+cfg.Port)
+	ln, err := net.Listen("tcp", ":"+cfg.Port) //nolint:gosec // G102: in its container the API must listen on every interface
 	if err != nil {
 		return err
 	}
