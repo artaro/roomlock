@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/artaro/roomlock/api/internal/hotel"
@@ -28,7 +29,7 @@ func writeError(w http.ResponseWriter, status int, code string, details *FieldEr
 // writeValidationError answers 400 for an error from a hotel.Parse* function.
 func writeValidationError(w http.ResponseWriter, err error) {
 	var details *FieldError
-	if v, ok := err.(*hotel.ValidationError); ok {
+	if v := (*hotel.ValidationError)(nil); errors.As(err, &v) {
 		details = &FieldError{Field: v.Field, Message: v.Message}
 	}
 	writeError(w, http.StatusBadRequest, "invalid_request", details)

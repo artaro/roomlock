@@ -62,11 +62,11 @@ Keep branches small and short-lived (ideally merged within a day or two).
 
 1. Branch from the latest `main`.
 2. Open a PR and fill in the template.
-3. CI must pass: Go lint, migration up/down check, tests, web lint and build, Docker builds.
+3. CI must pass: Go lint, known-vulnerability scans (`govulncheck`, `npm audit`), migration up/down check, tests, web lint and build, Docker builds.
 4. Once CI is green, an independent AI reviewer reviews the PR (see below, how deep depends on the kind of PR), and its findings are fixed or answered.
 5. The PR body opens with a **plain-language summary** for the human reviewer: what happened, the decisions made and why, and what the AI review found and how it was resolved.
 6. The owner (Art) reads the summary and merges. Merging a spec PR approves the spec.
-7. Squash merge. The PR title becomes the commit on `main`, so write it as a [conventional commit](https://www.conventionalcommits.org/), e.g. `feat(search): filter hotels by price`.
+7. Squash merge. The PR title becomes the commit on `main`, so write it as a [conventional commit](https://www.conventionalcommits.org/), e.g. `feat(search): filter hotels by price`. The `PR title` check fails on any other title.
 
 `main` is protected: no direct pushes, and the CI checks are required.
 
