@@ -13,12 +13,16 @@ pattern it belongs to. A row is an error when:
     lower-case kebab-case name (a bare `other` is an error);
   * its rule isn't `-` or a rule defined in CONTRIBUTING.md (`P1`, `P1, P3`).
 
-Pattern warnings never fail the build. They warn when:
-  1. a category shows up in 2 or more PRs and some of those findings have no
-     prevention rule yet (a pattern worth a rule);
-  2. a blocker has no prevention rule;
-  3. the same `other: <name>` shows up in 2 or more PRs (promote it to the list);
-  4. more than 20% of findings are `other` (the list is too narrow).
+A repeating pattern also fails the build, until someone decides what to do
+about it. A pattern is:
+  1. a category in 2 or more PRs where some findings have no prevention rule
+     (key `category: <name>`);
+  2. a blocker with no prevention rule (key `blocker: #123`);
+  3. the same `other: <name>` in 2 or more PRs (key `other: <name>`);
+  4. more than 20% of findings being `other` (key `other-share`).
+The decision is a prevention rule, or a row in CONTRIBUTING.md's triage table
+(`<!-- triage:start -->`) naming the key and the last PR it covers. A triaged
+pattern fails again when a newer PR adds to it, so every repeat gets a decision.
 
 Pass a repository root to check another tree, as test_review_patterns.py does.
 """
@@ -47,6 +51,18 @@ def categories():
     if block is None:
         return None
     return set(re.findall(r"^\|\s*`([a-z-]+)`\s*\|", block, re.M))
+
+
+def triaged():
+    """Maps a pattern key to the last PR number its triage row covers."""
+    block = between(CONTRIBUTING.read_text(), "triage")
+    if block is None:
+        return None
+    return {key: int(pr) for key, pr in re.findall(r"^\|\s*`([^`]+)`\s*\|\s*#(\d+)\s*\|", block, re.M)}
+
+
+def number(pr):
+    return int(pr[1:]) if pr[1:].isdigit() else 0
 
 
 def rule_ids():
@@ -98,8 +114,8 @@ def schema_errors(found, known, rules):
     return errors
 
 
-def pattern_warnings(findings):
-    """Repeating patterns worth a prevention rule. Never fails the build."""
+def patterns(findings):
+    """Repeating patterns worth a prevention rule: (key, newest PR, message)."""
     warnings = []
     by_category = defaultdict(list)
     by_other = defaultdict(set)
@@ -112,24 +128,26 @@ def pattern_warnings(findings):
         else:
             by_category[cat].append(r)
         if r["severity"] == "blocker" and r["rule"] == "-":
-            warnings.append(f"{r['pr']}: blocker with no prevention rule yet: {r['summary']}")
+            warnings.append((f"blocker: {r['pr']}", number(r["pr"]), f"{r['pr']}: blocker with no prevention rule yet: {r['summary']}"))
 
     for cat, rs in sorted(by_category.items()):
         if cat == "other":
             continue
-        prs = sorted({r["pr"] for r in rs}, key=lambda p: int(p[1:]) if p[1:].isdigit() else 0)
+        prs = sorted({r["pr"] for r in rs}, key=number)
         unguarded = [r for r in rs if r["rule"] == "-"]
         if len(prs) >= 2 and unguarded:
-            warnings.append(f"'{cat}' found in {len(prs)} PRs ({', '.join(prs)}), {len(unguarded)} finding(s) with no prevention rule: consider one")
+            newest = max(number(r["pr"]) for r in unguarded)
+            warnings.append((f"category: {cat}", newest, f"'{cat}' found in {len(prs)} PRs ({', '.join(prs)}), {len(unguarded)} finding(s) with no prevention rule: consider one"))
 
     for name, prs in sorted(by_other.items()):
         if len(prs) >= 2:
-            warnings.append(f"'other: {name}' found in {len(prs)} PRs ({', '.join(sorted(prs))}): propose adding '{name}' to the category list")
+            warnings.append((f"other: {name}", max(map(number, prs)), f"'other: {name}' found in {len(prs)} PRs ({', '.join(sorted(prs, key=number))}): propose adding '{name}' to the category list"))
 
     if findings:
         share = len(by_category["other"]) / len(findings)
         if share > OTHER_SHARE_LIMIT:
-            warnings.append(f"{share:.0%} of findings are 'other' (limit {OTHER_SHARE_LIMIT:.0%}): the category list needs a refresh")
+            newest = max(number(r["pr"]) for r in findings)
+            warnings.append(("other-share", newest, f"{share:.0%} of findings are 'other' (limit {OTHER_SHARE_LIMIT:.0%}): the category list needs a refresh"))
     return warnings
 
 
@@ -144,8 +162,9 @@ def main():
 
     known = categories()
     found = rows()
-    if known is None or found is None:
-        report("error", "could not find the category list or the review-log table markers")
+    decided = triaged()
+    if known is None or found is None or decided is None:
+        report("error", "could not find the category list, the triage table or the review-log table markers")
         return 1
 
     errors = schema_errors(found, known, rule_ids())
@@ -153,13 +172,15 @@ def main():
         report("error", e)
 
     findings = [r for r in found if "bad" not in r and r["category"] != "none"]
-    warnings = pattern_warnings(findings)
-    for w in warnings:
-        report("warning", w)
+    found_patterns = patterns(findings)
+    untriaged = [(k, msg) for k, newest, msg in found_patterns if newest > decided.get(k, 0)]
+    for key, msg in untriaged:
+        report("error", f"untriaged pattern `{key}`: {msg}. Add a prevention rule, or a triage row for `{key}` in CONTRIBUTING.md")
 
     prs = {r["pr"] for r in found if "pr" in r}
-    print(f"review log: {len(findings)} findings across {len(prs)} PRs, {len(errors)} error(s), {len(warnings)} warning(s)")
-    return 1 if errors else 0
+    print(f"review log: {len(findings)} findings across {len(prs)} PRs, {len(errors)} error(s), "
+          f"{len(found_patterns) - len(untriaged)} triaged pattern(s), {len(untriaged)} untriaged")
+    return 1 if errors or untriaged else 0
 
 
 if __name__ == "__main__":
