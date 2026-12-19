@@ -15,14 +15,13 @@ A PR's kind comes from the files it changes (`gh pr diff --name-only`), never fr
 
 ## Who does what
 
-Two AI agents from different vendors work on Roomlock, so the one that reviews a piece of work never wrote it. Art is the only person who approves and merges. Claude is the project manager and the developer, and Antigravity only reviews. [ADR 0004](docs/adr/0004-agent-roles.md) records how the roles and the review depth got here.
+Claude is the only AI on Roomlock, working in three roles, each in its own thread on its own model, so the thread that reviews a piece of work never wrote it. Art is the only person who approves and merges. [ADR 0005](docs/adr/0005-claude-only-roles.md) records this split, and [ADR 0004](docs/adr/0004-agent-roles.md) how the roles and the review depth got here.
 
 | Area | Owner | Branches | What it covers |
 | --- | --- | --- | --- |
-| Specs, process and close-out | **Claude** (PM) | `claude/*` (its sessions can push nowhere else) | Drafts specs from the template (with the P1 seed queries), fixes spec review findings, commits their review-log rows on its branch. Owns this file, `CLAUDE.md`, `AGENTS.md`, `docs/adr/`, `docs/specs/BACKLOG.md`, the spec's milestone and `NNN PR n: …` issues, setting the spec's Status to `Approved` in its spec PR, and the final `docs(NNN): mark spec NNN Done …` PR, then closes the milestone. |
-| Implementation | **Claude** (dev) | `claude/*` | Implements one planned PR at a time from a merged spec: code, OpenAPI first (P6), tests named by requirement ID, review-log rows on its own branch, and the plain-language summary. Moves the spec to `Implementing` in its first PR and records measured numbers in the PR summary for the spec's Outcome. Also fixes CI and staging deploys. |
-| Antigravity's harness | **Antigravity** | `chore/antigravity-harness` | Its reviewer prompts, subagents and skills under `.agents/`. Rules for both agents stay in [CLAUDE.md](CLAUDE.md), which [AGENTS.md](AGENTS.md) points to. |
-| Independent review | **Antigravity reviewer subagents**, posting as `roomlock-reviewer[bot]` | none (comments only) | A fresh subagent with no shared conversation history, seeing only the PR diff, the repository and the spec. It reviews all of Claude's spec and code PRs. It comments; it never approves, merges or pushes to another agent's branch. |
+| Specs, process and close-out | **Claude director**: the project's coordinator and spec threads, on Opus 5.5 at high effort. Writes no application code. | `claude/*` (its sessions can push nowhere else) | Drafts specs from the template (with the P1 seed queries), fixes spec review findings, commits their review-log rows on its branch. Owns this file, `CLAUDE.md`, `docs/adr/`, `docs/specs/BACKLOG.md`, the spec's milestone and `NNN PR n: …` issues, setting the spec's Status to `Approved` in its spec PR, and the final `docs(NNN): mark spec NNN Done …` PR, then closes the milestone. Starts a developer thread for each planned PR, and a reviewer thread when a PR's `CI ok` is green. |
+| Implementation | **Claude developer**: one thread per planned PR, on Sonnet 5.5 at medium effort | `claude/*` | Implements one planned PR at a time from a merged spec: code, OpenAPI first (P6), tests named by requirement ID, review-log rows on its own branch, and the plain-language summary. Moves the spec to `Implementing` in its first PR and records measured numbers in the PR summary for the spec's Outcome. Also fixes CI and staging deploys. |
+| Independent review | **Claude reviewer**: a separate thread per review, on Opus 5.5 at medium effort | none (comments only) | A fresh thread with no shared conversation history with the author, seeing only the PR diff, the repository and the spec. It reviews every spec and code PR. It comments; it never approves, merges or pushes. |
 | Approval and merge | **Art** | `main` (squash merge) | Approves specs, prevention rules and categories by merging, and merges every PR. |
 
 ### Work queue
@@ -35,13 +34,12 @@ Claude starts a new spec, or `NNN PR k`, when Art asks. It starts `NNN PR k` onl
 
 ### Handoff signals
 
-- **Spec review.** When a spec PR's `CI ok` is green, Claude tells Art it is ready for review, and Art runs Antigravity on it by hand. Antigravity checks the PR's reviews for `<!-- agy-spec-review: <head_sha> -->` with the PR's current head commit. If there is none, it runs a fresh reviewer subagent (full review, below) and posts one review with `gh pr review --comment`, starting with `**[Independent AI Reviewer Subagent]**`. The review groups findings by `blocker`, `should-fix` and `nit`, gives ready-to-paste `docs/review-log.md` rows (fix column `TODO`, or one `none` row when clean), and ends with the marker. Claude fixes the findings and commits the rows with their fixes; the new head commit gets a new review, until one is clean.
-- **Spec approved.** Once a spec PR's review is clean, Claude sets its Status to `Approved` (in the spec and in BACKLOG.md) in the PR's last commit, so merging the spec PR approves it and no follow-up PR is needed. When Art asks for PR 1, Claude creates the `NNN Title` milestone and the `NNN PR k: …` issues from section 9 (see [Tracking on GitHub](#tracking-on-github)).
-- **Implementation review.** On Claude's PR, once `CI ok` is green, Claude tells Art, and when Art runs Antigravity by hand it runs a fresh reviewer subagent (light review, plus a security reviewer for risky specs) and posts its findings as one review with ready-to-paste review-log rows. Claude fixes or answers them (at most 2 rounds), commits the rows, updates the summary and stops for Art.
-- **Review-log conflicts.** `docs/review-log.md` is append-only, so a spec PR and an implementation PR merged near each other can conflict on its last lines. The author of the PR that is still open merges `main` into its own branch and keeps both sets of rows; nobody rewrites another agent's branch.
-- **Polling.** Claude does not poll GitHub: it works when Art asks, or when a PR it opened gets activity, so a `roomlock-reviewer[bot]` review on Claude's PR wakes it. Claude marks the spec Done in its last planned PR when every number the Outcome needs is already measured; otherwise it opens the Done PR after that PR merges, from the numbers in the PR summaries, when Art asks.
-- **GitHub identities.** Antigravity acts through its own GitHub Apps, so its work never appears as Art's: `roomlock-reviewer[bot]` (Contents read-only, Pull requests read and write) for reviews. Reviews still use `--comment` (never `--approve` or `--request-changes`) and carry the reviewer prefix.
-- **Manual runs only.** Antigravity never runs on a schedule, automation or trigger: since 2026-12-11 Art starts every review by hand. Each run does one unit of work, exits when there is nothing to do, and never runs past its plan's quota (AI Credit Overages: Never).
+- **Spec review.** When a spec PR's `CI ok` is green, the director starts a reviewer thread on it; Art does not start reviews by hand. The reviewer checks the PR's reviews for `<!-- claude-review: <head_sha> -->` with the PR's current head commit. If there is none, it does a full review (below) and posts one review with event `COMMENT`, starting with `**[Independent AI review, Claude reviewer]**`. The review groups findings by `blocker`, `should-fix` and `nit`, gives ready-to-paste `docs/review-log.md` rows (fix column `TODO`, or one `none` row when clean), and ends with the marker. The author fixes the findings and commits the rows with their fixes; the new head commit gets a new review, until one is clean.
+- **Spec approved.** Once a spec PR's review is clean, the director sets its Status to `Approved` (in the spec and in BACKLOG.md) in the PR's last commit, so merging the spec PR approves it and no follow-up PR is needed. When Art asks for PR 1, the director creates the `NNN Title` milestone and the `NNN PR k: …` issues from section 9 (see [Tracking on GitHub](#tracking-on-github)).
+- **Implementation review.** On a developer's PR, once `CI ok` is green, the director starts a reviewer thread. It does a light review, plus a security review for risky specs, and posts its findings as one review with ready-to-paste review-log rows and the same marker. The developer fixes or answers them (at most 2 rounds), commits the rows, updates the summary, and the director tells Art the PR is ready to merge.
+- **Review-log conflicts.** `docs/review-log.md` is append-only, so a spec PR and an implementation PR merged near each other can conflict on its last lines. The author of the PR that is still open merges `main` into its own branch and keeps both sets of rows; nobody rewrites another thread's branch.
+- **Polling.** No thread polls GitHub: a thread works when Art or the director asks, or when a PR it opened gets activity, so a review on its PR wakes it. Claude marks the spec Done in its last planned PR when every number the Outcome needs is already measured; otherwise it opens the Done PR after that PR merges, from the numbers in the PR summaries, when Art asks.
+- **GitHub identity.** Every Claude thread acts through Art's connected GitHub account, so reviews are told apart by their prefix and marker, not their author. Reviews use event `COMMENT`, never `APPROVE` or `REQUEST_CHANGES`.
 
 ## Branches
 
@@ -54,7 +52,7 @@ Claude starts a new spec, or `NNN PR k`, when Art asks. It starts `NNN PR k` onl
 | `spec/` | A new or changed spec, with no code |
 | `claude/` | A Claude session's branch, used for Claude's implementation and fix PRs. What kind of PR it is follows from its files, as above |
 
-AI sessions use fixed branches: Claude pushes only to `claude/*`, and Antigravity's harness changes go on `chore/antigravity-harness`. The other prefixes are for branches a person creates.
+Claude threads push only to `claude/*`. The other prefixes are for branches a person creates.
 
 Keep branches small and short-lived (ideally merged within a day or two).
 
@@ -72,7 +70,7 @@ Keep branches small and short-lived (ideally merged within a day or two).
 
 ## Independent AI review
 
-Specs and code are written by Claude and approved by Art, who reviews intent and decisions rather than every line of Go. To make up for that, PRs get a second, independent review before they are handed over, by a fresh Antigravity reviewer subagent that did not write the work and only sees the PR, the repository and the spec. Its review is posted as a PR comment (see [Handoff signals](#handoff-signals)).
+Specs and code are written by Claude and approved by Art, who reviews intent and decisions rather than every line of Go. To make up for that, PRs get a second, independent review before they are handed over, by a fresh Claude reviewer thread that did not write the work and only sees the PR, the repository and the spec. Its review is posted as a PR comment (see [Handoff signals](#handoff-signals)).
 
 The review effort goes where it pays off most: the spec. A spec is short, cheap to review, and a problem caught there never becomes code. (Spec 003's review caught a cursor bug that would have caused 500 errors before any code was written.)
 
@@ -80,14 +78,14 @@ The review effort goes where it pays off most: the spec. A spec is short, cheap 
 | --- | --- |
 | **Spec PR** | **Full review** against the rules in [docs/specs/README.md](docs/specs/README.md#rules): every requirement testable and consistent, numbers for non-functional ones, the design (SQL, API contract, edge cases) actually meeting the requirements, no `[BLOCKING]` questions. All findings reported, including small ones. |
 | **Code PR** | **Light review** of the diff only, posted as inline comments, reporting only high-confidence correctness problems and no nits. |
-| **Code PR for a risky spec** (auth, booking and holds, payment, production, and the pages that use them: specs 008, 009, 010, 011, 017 and 021) | The light review plus a security review by a second fresh subagent. Search and other read-only endpoints skip it. The numbers are also `RISKY_SPECS` in `.agents/skills/roomlock-pr-cycle/scripts/precheck.py`, which decides what Antigravity runs: a new risky spec is added to both in its spec PR. |
+| **Code PR for a risky spec** (auth, booking and holds, payment, production, and the pages that use them: specs 008, 009, 010, 011, 017 and 021) | The light review plus a security review, by the same reviewer thread. Search and other read-only endpoints skip it. This list is the only copy: a new risky spec is added here in its spec PR. |
 | **Docs-only PR** that changes no requirement (including a spec's close-out), or a dependency bump with green CI | No AI review. |
 
 "Every requirement has a test" is checked by CI, not by the AI reviewer: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) fails the build if a Done spec has a requirement with no row in its test plan, or names a test that doesn't exist (`make check-specs` runs it locally). The same script checks each spec's paperwork (rule P5): its Status matches [BACKLOG.md](docs/specs/BACKLOG.md), no `[BLOCKING]` question is left once it is Approved, and a Done spec lists its Implementation PRs and has a filled-in Outcome. The API contract is checked the same way: a Go test validates every handler response against `api/openapi.yaml` (rule P6).
 
 The author fixes every real finding in the same PR, and replies on the PR to explain any finding it disagrees with. Findings and their outcomes are listed in the PR summary. The AI review never approves or merges: only Art does.
 
-How the review depth and the agents' roles changed over time is recorded in [ADR 0004](docs/adr/0004-agent-roles.md).
+How the review depth and the roles changed over time is recorded in [ADR 0004](docs/adr/0004-agent-roles.md) and [ADR 0005](docs/adr/0005-claude-only-roles.md).
 
 ## Learning from review findings
 
@@ -133,7 +131,7 @@ Each rule names the category it guards and the PR that triggered it. A rule take
 
 1. **A CI check**: a script that fails or warns. Strongest, because it can't be forgotten.
 2. **A template item**: a checklist line in the spec or PR template.
-3. **A CLAUDE.md / AGENTS.md rule**: an instruction to the AI authors. Weakest, used only when the first two can't express it. The rule is written once, in [CLAUDE.md](CLAUDE.md); [AGENTS.md](AGENTS.md) points there, so both agents read the same rules.
+3. **A CLAUDE.md rule**: an instruction to the AI authors. Weakest, used only when the first two can't express it. The rule is written once, in [CLAUDE.md](CLAUDE.md), which every Claude thread reads.
 
 Rows in the review log name the rule that now guards against them (`P1`, …), so CI stops flagging a pattern once a rule covers it.
 
@@ -145,8 +143,8 @@ Rows in the review log name the rule that now guards against them (`P1`, …), s
 | P4 | `reproducibility` | #13, #18 | Spec template item (section 5) | Every performance requirement names the exact request, data, request count and warm-up. |
 | P5 | `docs-trail` | #15, #35 | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) | A spec's Status matches BACKLOG.md; an Approved, Implementing or Done spec has no `[BLOCKING]` question; a Done spec lists its Implementation PRs and has a filled-in "11. Outcome"; from In review on, section 1 ends with "At a glance" and its Key decision, plus its Result once Done. |
 | P6 | `api-contract` | #13, #18, #22, #27 | CI check ([`api/internal/httpapi/contract_test.go`](api/internal/httpapi/contract_test.go)) | Every handler response (status, error shape, nullable fields, no undocumented fields) validates against `api/openapi.yaml`, and every documented status has a case. Guards handler-vs-contract drift only, not the precision of the contract itself. |
-| P7 | `test-robustness` | #25, #42 | CLAUDE.md / AGENTS.md rule | A workflow step that pipes (`cmd \| tee`) runs with `shell: bash`, so `-o pipefail` makes a failure on the left fail the step. |
-| P8 | `timezone-handling` | #27 | CLAUDE.md / AGENTS.md rule | Only `YYYY-MM-DD` strings cross the server-to-client boundary in Next.js, never `Date` objects; date logic is tested in a timezone west of UTC. |
+| P7 | `test-robustness` | #25, #42 | CLAUDE.md rule | A workflow step that pipes (`cmd \| tee`) runs with `shell: bash`, so `-o pipefail` makes a failure on the left fail the step. |
+| P8 | `timezone-handling` | #27 | CLAUDE.md rule | Only `YYYY-MM-DD` strings cross the server-to-client boundary in Next.js, never `Date` objects; date logic is tested in a timezone west of UTC. |
 | P9 | `spec-accuracy` | #13, #15, #16, #18, #22, #27, #35, #57, #68, #78, #86, #93, #102 (64 findings, 6 blockers) | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) and spec template item | From spec 013 on, a spec's sections 1 to 10 hold at most 6,000 words outside code blocks (more than 4,000 warns); concepts, interview notes and further reading live in [`docs/learn/`](docs/learn/README.md). Each fact is written once, and other sections link to it instead of restating it. |
 | P10 | `missing-edge-test`, `test-robustness` | #15, #16, #18, #22, #24, #25, #27, #28, #35, #42, #66, #68, #84, #102, #108, #111 (48 findings) | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) and spec template item | From spec 013 on, every row of the section 8 test plan has a "Fails when" cell naming the wrong behaviour its test catches, and the author breaks the code once to watch the test fail before review. |
 

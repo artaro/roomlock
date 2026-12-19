@@ -1,6 +1,6 @@
 # 0004: Agent roles and review depth
 
-Date: 2026-12-19 · Status: accepted (records decisions made on 2026-12-05 and 2026-12-11)
+Date: 2026-12-19 · Status: superseded by [ADR 0005](0005-claude-only-roles.md) on 2026-12-19 (recorded decisions made on 2026-12-05 and 2026-12-11)
 
 ## Context
 
