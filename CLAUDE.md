@@ -2,7 +2,7 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full process (specs first, PR flow, review, the review log). This file keeps only the repository invariants that past reviews paid for, so a new session gets them without reading [docs/review-log.md](docs/review-log.md). Each rule names its ID in CONTRIBUTING.md's [prevention rules](CONTRIBUTING.md#prevention-rules); change one only through a PR that Art approves.
 
-These rules apply to every AI author. [AGENTS.md](AGENTS.md) points other agents (Antigravity) here, so keep rules in this file only. Who owns what (Claude: PM and dev, so specs, docs, milestones, code and close-out; Antigravity: independent review only; since 2026-12-11) is in CONTRIBUTING.md, [Who does what](CONTRIBUTING.md#who-does-what).
+These rules apply to every Claude thread, whatever its role. Since 2026-12-19 Claude is the only AI on Roomlock, in three roles ([ADR 0005](docs/adr/0005-claude-only-roles.md)): the **director** (Opus 5.5, high effort) writes specs, docs, milestones and close-outs but no code; the **reviewer** (Opus 5.5, medium effort) reviews PRs from a separate thread; the **developer** (Sonnet 5.5, medium effort) writes the code. What each role owns is in CONTRIBUTING.md, [Who does what](CONTRIBUTING.md#who-does-what).
 
 ## Before you start
 
@@ -30,7 +30,7 @@ These rules apply to every AI author. [AGENTS.md](AGENTS.md) points other agents
 
 ## Working style (ponytail, caveman)
 
-These are style defaults, not prevention rules. Both skills live in [.claude/skills/](.claude/skills/README.md); Antigravity reads the same `SKILL.md` files.
+These are style defaults, not prevention rules. Both skills live in [.claude/skills/](.claude/skills/README.md).
 
 - **ponytail** applies to code: take the smallest change that fully meets the Approved spec. Where it differs from this file, this file wins: every requirement still gets its named test (`make check-specs`), not just "one small test", and the Approved spec fixes the scope, so push back on scope in the spec PR, not in a code PR.
 - **caveman** applies to chat replies only. Everything that stays in the repository or on GitHub is written in full, plain English: specs, code, comments, commits, PR bodies, reviews, review-log rows and docs. Recruiters read them. Questions to Art, security warnings and steps that can't be undone are also full sentences (caveman's own "When to break the rules").
