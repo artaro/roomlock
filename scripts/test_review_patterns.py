@@ -2,7 +2,8 @@
 """Self-test for review_patterns.py.
 
 Builds a tiny repository in a temp dir and checks that malformed review-log
-rows fail the build (exit 1), while repeating patterns only warn (exit 0).
+rows fail the build (exit 1), that a repeating pattern fails it until the
+triage table covers it, and that a finding newer than its triage row fails it again.
 """
 import pathlib
 import subprocess
@@ -24,7 +25,18 @@ CONTRIBUTING = """# Contributing
 | --- | --- | --- | --- | --- |
 | P1 | `api-contract` | #1 | CI | A rule |
 | P2 | `docs-trail` | #2 | CI | Another |
+
+<!-- triage:start -->
+| Pattern | Covers up to | Decision |
+| --- | --- | --- |
+{triage}
+<!-- triage:end -->
 """
+
+ALL_TRIAGED = """| `blocker: #3` | #3 | One-off |
+| `category: api-contract` | #2 | Watch |
+| `other: timezone-handling` | #5 | Promote |
+| `other-share` | #5 | Refresh the list |"""
 
 HEADER = """| PR | spec | severity | category | summary | fix | rule? |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -52,11 +64,11 @@ BAD = {
 }
 
 
-def run(rows):
+def run(rows, triage=ALL_TRIAGED):
     with tempfile.TemporaryDirectory() as d:
         root = pathlib.Path(d)
         (root / "docs").mkdir()
-        (root / "CONTRIBUTING.md").write_text(CONTRIBUTING)
+        (root / "CONTRIBUTING.md").write_text(CONTRIBUTING.format(triage=triage))
         (root / "docs/review-log.md").write_text(
             "# Review log\n\n<!-- review-log:start -->\n" + HEADER + "\n".join(rows) + "\n<!-- review-log:end -->\n")
         return subprocess.run([sys.executable, str(SCRIPT), str(root)], capture_output=True, text=True,
@@ -67,14 +79,26 @@ def main():
     failures = []
 
     out = run(GOOD)
-    if out.returncode != 0:
-        failures.append(f"valid rows should exit 0, got {out.returncode}: {out.stdout}")
-    if "error:" in out.stdout:
-        failures.append(f"valid rows reported an error: {out.stdout}")
-    for want in ("#3: blocker with no prevention rule yet", "'api-contract' found in 2 PRs",
-                 "'other: timezone-handling' found in 2 PRs", "of findings are 'other'"):
-        if want not in out.stdout:
-            failures.append(f"missing warning '{want}': {out.stdout}")
+    if out.returncode != 0 or "error:" in out.stdout:
+        failures.append(f"valid rows with every pattern triaged should exit 0, got {out.returncode}: {out.stdout}")
+
+    out = run(GOOD, triage="")
+    if out.returncode != 1:
+        failures.append(f"untriaged patterns should exit 1, got {out.returncode}")
+    for key, want in (("blocker: #3", "#3: blocker with no prevention rule yet"),
+                      ("category: api-contract", "'api-contract' found in 2 PRs"),
+                      ("other: timezone-handling", "'other: timezone-handling' found in 2 PRs"),
+                      ("other-share", "of findings are 'other'")):
+        line = next((l for l in out.stdout.splitlines() if f"untriaged pattern `{key}`:" in l), "")
+        if want not in line:
+            failures.append(f"missing untriaged pattern `{key}`: {out.stdout}")
+
+    # A triage row covers its pattern only up to its PR: #2 is newer than #1.
+    out = run(GOOD, triage=ALL_TRIAGED.replace("| `category: api-contract` | #2 |", "| `category: api-contract` | #1 |"))
+    if out.returncode != 1 or "untriaged pattern `category: api-contract`" not in out.stdout:
+        failures.append(f"a finding newer than its triage row should fail: {out.stdout}")
+    if "untriaged pattern `blocker: #3`" in out.stdout:
+        failures.append(f"a triaged blocker was reported: {out.stdout}")
 
     for row, want in BAD.items():
         out = run(GOOD + [row])
