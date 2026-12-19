@@ -1,6 +1,7 @@
 package hotel
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -53,7 +54,8 @@ func TestParseSearchParams_R12_Validation(t *testing.T) {
 				}
 				return
 			}
-			v, ok := err.(*ValidationError)
+			var v *ValidationError
+			ok := errors.As(err, &v)
 			if !ok {
 				t.Fatalf("err = %v, want *ValidationError", err)
 			}

@@ -164,10 +164,10 @@ func (c *contract) check(path, method string, rec *httptest.ResponseRecorder) er
 	}
 	body, err := jsonschema.UnmarshalJSON(bytes.NewReader(rec.Body.Bytes()))
 	if err != nil {
-		return fmt.Errorf("body is not JSON: %v: %s", err, rec.Body)
+		return fmt.Errorf("body is not JSON: %w: %s", err, rec.Body)
 	}
 	if err := schema.Validate(body); err != nil {
-		return fmt.Errorf("body doesn't match openapi.yaml: %v\nbody: %s", err, rec.Body)
+		return fmt.Errorf("body doesn't match openapi.yaml: %w\nbody: %s", err, rec.Body)
 	}
 	return nil
 }
