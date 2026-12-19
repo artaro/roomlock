@@ -8,6 +8,9 @@ metadata:
 spec:
   replicas: 1
   progressDeadlineSeconds: 240
+  # No probe fits a process with no port, so the pod must stay up for 10 s to count as
+  # available: a worker that exits at startup (R16) then fails the rollout, not passes it.
+  minReadySeconds: 10
   strategy:
     type: RollingUpdate
     rollingUpdate:
