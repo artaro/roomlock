@@ -48,6 +48,8 @@ spec:
                   key: database-url
             - name: COOKIE_SECURE # spec 008 R9: Secure session cookie behind HTTPS
               value: "true"
+            - name: KAFKA_BROKERS # spec 012 R6: the outbox relay publishes here; the API works without the broker (R8)
+              value: redpanda:9092
           ports:
             - containerPort: 8080
           readinessProbe:

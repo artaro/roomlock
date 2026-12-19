@@ -1,0 +1,56 @@
+# The event worker (spec 012 R21): the API image running /worker, with the email and
+# analytics consumers. No Service: nothing connects to it. It exits at startup when
+# KAFKA_BROKERS is bad (R16), which fails the deploy's rollout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 240
+  # No probe fits a process with no port, so the pod must stay up for 10 s to count as
+  # available: a worker that exits at startup (R16) then fails the rollout, not passes it.
+  minReadySeconds: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # distroless nonroot
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/artaro/roomlock-api
+          command: ["/worker"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: database-url
+            - name: KAFKA_BROKERS
+              value: redpanda:9092
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
