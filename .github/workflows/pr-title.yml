@@ -1,8 +1,9 @@
-name: PR title
+name: PR title and body
 
 # Squash merge turns the PR title into the commit on main, so it must be a
-# conventional commit (CONTRIBUTING.md, Pull requests, step 7). Its own
-# workflow so that editing the title re-runs only this check, not all of CI.
+# conventional commit (CONTRIBUTING.md, Pull requests). The body must stay
+# short (ADR 0006). Its own workflow so that editing the title or body re-runs
+# only these checks, not all of CI.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
@@ -26,3 +27,17 @@ jobs:
             echo "::error::The PR title must be a conventional commit, for example 'feat(search): filter hotels by price'. Got: $TITLE"
             exit 1
           fi
+
+  body:
+    name: PR body length
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Summary at most 150 words, at most 300 outside <details>
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 scripts/check_pr_body.py && python3 scripts/test_check_pr_body.py

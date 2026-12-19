@@ -89,7 +89,7 @@ GLANCE = """**At a glance**
 
 
 def paperwork_spec(status, prs="#1", risks="No [BLOCKING] questions.", outcome="- It shipped.",
-                   decision="one table per night", result="p95 12 ms", glance=True, body="", plan=""):
+                   decision="one table per night", result="p95 12 ms", glance=True, body="", plan="", summary="A fixture."):
     at_a_glance = GLANCE.format(decision=decision, result=result) if glance else ""
     return f"""# 9xx: Paperwork
 
@@ -100,7 +100,7 @@ def paperwork_spec(status, prs="#1", risks="No [BLOCKING] questions.", outcome="
 
 ## 1. Summary
 
-A fixture.
+{summary}
 
 {at_a_glance}
 
@@ -157,7 +157,10 @@ def check_paperwork(failures):
         "916-long-code.md": (paperwork_spec("In review", body="```sql\n" + "word " * 7000 + "\n```\n"), "In review", None),
         "917-no-fails-when.md": (paperwork_spec("In review", plan=PLAN_WITHOUT_COLUMN), "In review", "has no 'Fails when' column (rule P10)"),
         "918-empty-fails-when.md": (paperwork_spec("In review", plan=PLAN_WITH_EMPTY_CELL), "In review", "R2's test plan row doesn't say when its test fails"),
-        "005-before-rules.md": (paperwork_spec("In review", body="word " * 7000, plan=PLAN_WITHOUT_COLUMN), "In review", None),
+        # Section 1 is the one-screen summary: at most 250 words with "At a glance" (ADR 0006).
+        "920-long-summary.md": (paperwork_spec("In review", summary="word " * 240), "In review", "section 1 has 263 words; the one-screen summary is at most 250 (rule P9)"),
+        "921-summary-at-limit.md": (paperwork_spec("In review", summary="word " * 227), "In review", None),
+        "005-before-rules.md": (paperwork_spec("In review", body="word " * 7000, plan=PLAN_WITHOUT_COLUMN, summary="word " * 400), "In review", None),
         "020-exempt.md": (paperwork_spec("In review", body="word " * 7000, plan=PLAN_WITHOUT_COLUMN), "In review", None),
     }
     with tempfile.TemporaryDirectory() as d:
