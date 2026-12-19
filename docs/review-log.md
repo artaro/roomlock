@@ -266,4 +266,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #118 | 021 | nit | spec-accuracy | Traefik's rateLimit delays up to 500 ms before refusing, so "the 11th is refused" holds only outside that window | Traefik's rateLimit is gone; the edge cases say the API refuses at once and never waits for a token | - |
 | #118 | 021 | nit | spec-accuracy | Assumptions credit bootstrap.sh with the k3s flags; bootstrap-server.sh sets them, and sets more than --tls-san | Assumptions name `deploy/bootstrap-server.sh` and all three flags | - |
 | #118 | 021 | nit | spec-accuracy | The trailing-slash edge case leaves out the 308 to /login, after which the POST is counted | The edge case names the 308 and says every route is counted, because the count is in the API | - |
+| #118 | 021 | nit | input-validation | R7's /64 grouping doesn't unmap IPv4-mapped IPv6 addresses, which would put every such client in one bucket | R7 and 6.2 unmap the address first; `TestAuthLimit_R7_KeyFromRealIP` gains an IPv4-mapped case | P2 |
+| #118 | 021 | nit | spec-accuracy | R10's "within 5 minutes" holds only when a call to Allow runs the sweep | R10 forgets a key on the next call after 5 minutes of full bucket; the test calls `Allow` to run the sweep | - |
+| #118 | 021 | nit | test-robustness | Stack tests each have to remember to send their own X-Real-Ip; a shared fixture would make it the default | A fixture in `e2e/helpers.ts` gives every stack test its own `X-Real-Ip` by default | P11 |
 <!-- review-log:end -->

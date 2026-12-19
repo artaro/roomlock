@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 007, 008, 011 |
 | Implementation PRs | (filled in later) |
 
@@ -53,10 +53,10 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 | R4 | WHEN the API receives `POST /auth/login`, THE API SHALL take one token from that client key's sign-in bucket (10 tokens, refilled at 1 per minute) before it reads the body, and WHEN the bucket is empty SHALL answer `429` with `{"error":"too_many_requests"}` and a `Retry-After` header in whole seconds, without reading the body or running Argon2id. |
 | R5 | WHEN the API receives `POST /auth/signup`, THE API SHALL do the same with a separate sign-up bucket (5 tokens, refilled at 1 per 12 minutes). |
 | R6 | WHEN one client key has emptied either bucket, THE API SHALL still serve that key's requests from its other bucket, every other key's requests from their own buckets, and every other endpoint, including `GET /auth/me` and `POST /auth/logout`, without counting them. |
-| R7 | WHEN the API picks a request's client key, IT SHALL use the `X-Real-Ip` header if it holds one valid IP address, and the connection's remote address otherwise; an IPv4 address is its own key and an IPv6 address is keyed on its `/64`. THE Next.js server SHALL send the `X-Real-Ip` it received, unchanged, on the sign-in and sign-up calls only, and never `X-Forwarded-For`. A client's own `X-Real-Ip` or `X-Forwarded-For` SHALL NOT change its key on staging. |
+| R7 | WHEN the API picks a request's client key, IT SHALL use the `X-Real-Ip` header if it holds one valid IP address, and the connection's remote address otherwise; an IPv4 address, including one written in IPv4-mapped IPv6 form (`::ffff:203.0.113.7`), is its own key, and any other IPv6 address is keyed on its `/64`. THE Next.js server SHALL send the `X-Real-Ip` it received, unchanged, on the sign-in and sign-up calls only, and never `X-Forwarded-For`. A client's own `X-Real-Ip` or `X-Forwarded-For` SHALL NOT change its key on staging. |
 | R8 | WHEN a sign-in or sign-up Server Action runs, by whatever page, path or encoding the request reached it (`POST /login`, `POST /` with a `Next-Action` header, a form posted before JavaScript loads), THE request SHALL count against R4 or R5. |
 | R9 | WHEN the API answers a sign-in or sign-up with `429`, THE form SHALL show "Too many attempts from your network. Wait a few minutes, then try again." in its error alert, keep the typed email and empty the password, both with JavaScript and before it loads. |
-| R10 | WHEN a key's bucket has refilled completely, THE API SHALL forget that key within 5 minutes, so memory grows with recent clients only. |
+| R10 | WHEN a key's bucket has been full for at least 5 minutes, THE API SHALL forget that key on the next call to either limiter, so memory grows with recent clients only. Without calls, nothing new is stored, so nothing needs forgetting. |
 
 ### Edge cases and failure modes
 
@@ -118,7 +118,7 @@ spec:
 func (l *Limiter) Allow(key string, now time.Time) (ok bool, retryAfter time.Duration)
 ```
 
-Two limiters, one per endpoint: sign-in `rate.Every(time.Minute)` with burst 10, sign-up `rate.Every(12 * time.Minute)` with burst 5. `Allow` also removes keys whose bucket has been full for a while, at most once a minute (R10). A middleware in `httpapi` wraps only the two routes:
+Two limiters, one per endpoint: sign-in `rate.Every(time.Minute)` with burst 10, sign-up `rate.Every(12 * time.Minute)` with burst 5. `Allow` also sweeps out keys whose bucket has been full for at least 5 minutes, at most once a minute (R10). The sweep runs only inside `Allow`, with no background goroutine, because memory can only grow when calls arrive. A middleware in `httpapi` wraps only the two routes:
 
 ```go
 r.With(limit(d.SignInLimit)).Post("/login", logIn(...))
@@ -127,7 +127,7 @@ r.With(limit(d.SignUpLimit)).Post("/signup", signUp(...))
 
 `limit` picks the key (R7), calls `Allow`, and on refusal writes `Retry-After` (seconds, rounded up, at least 1) and the `429` body before the handler reads anything. `Deps.SignInLimit` and `Deps.SignUpLimit` are `nil` in tests that build the router for other reasons, such as 008 R3's 20 concurrent sign-ins, and `nil` means no limit; `cmd/api` always sets both, which the stack test (R8) proves on the real binary.
 
-**The key (R7).** `netip.ParseAddr` on `X-Real-Ip`; a header that is missing, repeated or doesn't parse falls back to the host part of `r.RemoteAddr`. IPv6 keys are the `/64` prefix, because one subscriber usually holds a whole `/64` and could otherwise rotate through addresses.
+**The key (R7).** `netip.ParseAddr` on `X-Real-Ip`; a header that is missing, repeated or doesn't parse falls back to the host part of `r.RemoteAddr`. The address is unmapped first (`addr.Unmap()`), so an IPv4-mapped IPv6 address counts as its IPv4 address and never lands in the shared `::ffff:0:0/64`. Other IPv6 keys are the `/64` prefix, because one subscriber usually holds a whole `/64` and could otherwise rotate through addresses.
 
 **The contract (P6).** `api/openapi.yaml` gains `too_many_requests` in the `Error` enum, a shared `TooManyRequests` response with a `Retry-After` header, and `"429"` on `/auth/login` and `/auth/signup`, with a minor version bump. `contract_test.go` gets a `429` case for each.
 
@@ -189,15 +189,15 @@ PR 1 changes only how Traefik sees addresses, and the headers. Art runs `bootstr
 | R4, R5 | Contract test | `contract_test.go` `429` cases for `logIn` and `signUp` | The `429` body or header differs from `api/openapi.yaml` |
 | R5 | Go unit test with a fake clock | `TestAuthLimit_R5_SignUpBurstThenOnePer12Minutes` | The 6th sign-up is served, or a token comes back sooner than 12 minutes |
 | R6 | Go unit test | `TestAuthLimit_R6_BucketsAreSeparate` | Sign-in and sign-up share a bucket, two keys share one, or `GET /auth/me` or `POST /auth/logout` is counted or refused |
-| R7 | Go unit test | `TestAuthLimit_R7_KeyFromRealIP` (valid IPv4, IPv6 in one `/64`, missing, repeated and malformed header) | The key ignores `X-Real-Ip`, reads `X-Forwarded-For`, or a missing header gives no limit |
+| R7 | Go unit test | `TestAuthLimit_R7_KeyFromRealIP` (valid IPv4, IPv4-mapped IPv6, IPv6 in one `/64`, missing, repeated and malformed header) | The key ignores `X-Real-Ip`, reads `X-Forwarded-For`, puts two IPv4-mapped clients in one bucket, or a missing header gives no limit |
 | R7 | Web unit test (Vitest, fake `fetch`) | `'021 R7: sign-in and sign-up pass on X-Real-Ip only'` | The address is missing from the two calls, sent on other calls, or taken from `X-Forwarded-For` |
 | R7 | Infra check after every deploy | `021 R7: spoofed forwarding headers don't escape the sign-in limit` | Traefik trusts a client's `X-Real-Ip` or `X-Forwarded-For`, or the limit isn't live on staging |
 | R8 | Playwright against the real stack: the test sends its own `X-Real-Ip`, as Traefik would, reroutes the form's action `POST` from `/login` to `/`, and reads R9's text in the action's response | `'021 R8: the sign-in action sent to another page is still limited'` | The 11th sign-in through `/` is not refused, or a second address is refused too (the address was lost on the way) |
 | R8, R9 | Playwright against the real stack with JavaScript off | `'021 R8: forms posted before JavaScript loads are limited'` | The 11th no-JS sign-in is not refused, or the refusal isn't shown in the form |
 | R9 | Playwright against the fake API (it answers `429`) | `'021 R9: a refused sign-in shows the message in the form'`, `'021 R9: a refused sign-up shows the message in the form'` | The message is missing, the page shows an error screen, the email is lost or the password kept |
-| R10 | Go unit test with a fake clock | `TestAuthLimit_R10_ForgetsRefilledKeys` | A key whose bucket refilled is still held after 5 more minutes |
+| R10 | Go unit test with a fake clock | `TestAuthLimit_R10_ForgetsRefilledKeys` (moves the fake clock past 5 minutes of full bucket, then calls `Allow` for another key to run the sweep) | The key is still held after that call |
 
-The stack tests in `e2e/stack.spec.ts` that sign up or sign in each send their own `X-Real-Ip`, so they never share the localhost bucket with each other. The R8 tests finish their 11 attempts within a few seconds, far inside one refill.
+Every stack test gets its own `X-Real-Ip` by default: a fixture in `e2e/helpers.ts`, used by `e2e/stack.spec.ts` in place of Playwright's own `test`, sets a unique address per test with `extraHTTPHeaders`. A new stack test can't forget it, so stack tests never share the Next.js server's fallback bucket with each other. The R8 tests finish their 11 attempts within a few seconds, far inside one refill.
 
 ## 9. Tasks
 
@@ -216,7 +216,7 @@ No [BLOCKING] questions.
 
 - [x] P9: sections 1 to 10 are under 4,000 words outside code blocks, and each fact is written once.
 - [x] P10: every row of the section 8 test plan says when its test fails. The implementation PRs break the code once per new test.
-- [x] P11: Go tests each build their own limiter and clock; stack tests each send their own `X-Real-Ip`; the one staging check spends only the sign-in bucket, which a deploy has just reset, so nothing depends on order (6.5, section 8).
+- [x] P11: Go tests each build their own limiter and clock; a shared fixture gives every stack test its own `X-Real-Ip`; the one staging check spends only the sign-in bucket, which a deploy has just reset, so nothing depends on order (6.5, section 8).
 
 ## 11. Outcome (filled in when Done)
 
@@ -234,3 +234,4 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 
 - 2026-12-19: Draft created, from the project review's finding that staging is public with sign-in, sign-up and checkout but no rate limits or framing protection. Spec 017 keeps production limits.
 - 2026-12-19: After review (#118): the limits move from a Traefik path rule to the Go API, because Next.js runs a Server Action sent to any page (blocker). The retry screen becomes a message inside the form, which also works before JavaScript loads. The staging limit check spends only the sign-in bucket and has its own pass rule for spoofed headers; exact numbers move to Go tests. The `IngressRoute` and its deployer permission are gone, so R8 to R10 have new meanings.
+- 2026-12-19: After the second review (#118): IPv4-mapped addresses are unmapped before keying (R7), R10 says the sweep runs on the next call, and a shared fixture gives every stack test its own address. Status set to Approved.
