@@ -6,8 +6,10 @@ the checker reports a missing web test, accepts an exact and a template-string
 title (and an apostrophe inside a double-quoted one), and ignores test files under node_modules.
 
 A second tree checks the spec paperwork (rule P5): Status agrees with
-BACKLOG.md, no [BLOCKING] left once approved, and a Done spec has its
-Implementation PRs and Outcome.
+BACKLOG.md, no [BLOCKING] left once approved, a Done spec has its
+Implementation PRs and Outcome, and "At a glance" is filled in. It also
+checks rules P9 (contract length, outside code blocks) and P10 (a "Fails
+when" cell on every test plan row), which apply from spec 013 on.
 """
 import pathlib
 import subprocess
@@ -23,6 +25,20 @@ SPEC = """# 999: Fixture
 | Status | Done |
 | Implementation PRs | #1 |
 
+## 1. Summary
+
+A fixture.
+
+**At a glance**
+
+- **Key decision:** fixtures over mocks.
+- **Result:** every check reports.
+- **Read first:** section 8.
+
+## 2. Why
+
+To test the checker.
+
 ## 5. Requirements
 
 | ID | Requirement |
@@ -37,15 +53,15 @@ SPEC = """# 999: Fixture
 
 ## 8. Test plan
 
-| Requirement | How | Test |
-| --- | --- | --- |
-| R1 | Unit | `999 R1: exact title matches` |
-| R2 | e2e | `999 R2: no axe violations` |
-| R3 | Unit | `999 R3: nobody wrote this test` |
-| R4 | e2e | `999 R2: no axe violations with a modal open` |
-| R5 | Unit | `999 R5: keeps the URL's dates` |
-| R6 | Shell check | `999 R6: certificate is trusted` |
-| R7 | Shell check | `999 R7: no such check` |
+| Requirement | How | Test | Fails when |
+| --- | --- | --- | --- |
+| R1 | Unit | `999 R1: exact title matches` | x |
+| R2 | e2e | `999 R2: no axe violations` | x |
+| R3 | Unit | `999 R3: nobody wrote this test` | x |
+| R4 | e2e | `999 R2: no axe violations with a modal open` | x |
+| R5 | Unit | `999 R5: keeps the URL's dates` | x |
+| R6 | Shell check | `999 R6: certificate is trusted` | x |
+| R7 | Shell check | `999 R7: no such check` | x |
 
 ## 9. Tasks
 
@@ -65,7 +81,16 @@ BACKLOG = """| # | Spec | Delivers | Main concepts learned | Depends on | Status
 """
 
 
-def paperwork_spec(status, prs="#1", risks="No [BLOCKING] questions.", outcome="- It shipped."):
+GLANCE = """**At a glance**
+
+- **Key decision:** {decision}
+- **Result:** {result}
+- **Read first:** section 6."""
+
+
+def paperwork_spec(status, prs="#1", risks="No [BLOCKING] questions.", outcome="- It shipped.",
+                   decision="one table per night", result="p95 12 ms", glance=True, body="", plan=""):
+    at_a_glance = GLANCE.format(decision=decision, result=result) if glance else ""
     return f"""# 9xx: Paperwork
 
 | | |
@@ -73,9 +98,21 @@ def paperwork_spec(status, prs="#1", risks="No [BLOCKING] questions.", outcome="
 | Status | {status} |
 | Implementation PRs | {prs} |
 
+## 1. Summary
+
+A fixture.
+
+{at_a_glance}
+
+## 2. Why
+
+{body}
+
 ## 5. Requirements
 
 ## 8. Test plan
+
+{plan}
 
 ## 9. Tasks
 
@@ -91,6 +128,16 @@ def paperwork_spec(status, prs="#1", risks="No [BLOCKING] questions.", outcome="
 """
 
 
+PLAN_WITHOUT_COLUMN = """| Requirement | How | Test |
+| --- | --- | --- |
+| R1 | Unit | `TestA_R1_B` |"""
+
+PLAN_WITH_EMPTY_CELL = """| Requirement | How | Test | Fails when |
+| --- | --- | --- | --- |
+| R1 | Unit | `TestA_R1_B` | the total is off by one night |
+| R2 | Unit | `TestA_R2_B` | |"""
+
+
 def check_paperwork(failures):
     specs = {
         # name: (spec text, BACKLOG status, expected message or None)
@@ -102,6 +149,16 @@ def check_paperwork(failures):
         "906-template-outcome.md": (paperwork_spec("Done", outcome="What shipped, measured results, what surprised us, and what we would do differently."), "Done", "'## 11. Outcome' is missing or still the template text"),
         "907-empty-outcome.md": (paperwork_spec("Done", outcome=""), "Done", "'## 11. Outcome' is missing or still the template text"),
         "908-unlisted.md": (paperwork_spec("Draft"), None, "is not listed in BACKLOG.md"),
+        "911-no-glance.md": (paperwork_spec("Approved", glance=False), "Approved", 'has no "At a glance" block'),
+        "912-template-decision.md": (paperwork_spec("In review", decision="the one choice that shaped the design, ..."), "In review", '"At a glance" has no Key decision'),
+        "913-done-no-result.md": (paperwork_spec("Done", result="Filled in when the spec is Done."), "Done", 'is Done but "At a glance" has no Result'),
+        "914-draft-no-glance.md": (paperwork_spec("Draft", glance=False), "Draft", None),
+        "915-too-long.md": (paperwork_spec("In review", body="word " * 6100), "In review", "the limit is 6,000 (rule P9)"),
+        "916-long-code.md": (paperwork_spec("In review", body="```sql\n" + "word " * 7000 + "\n```\n"), "In review", None),
+        "917-no-fails-when.md": (paperwork_spec("In review", plan=PLAN_WITHOUT_COLUMN), "In review", "has no 'Fails when' column (rule P10)"),
+        "918-empty-fails-when.md": (paperwork_spec("In review", plan=PLAN_WITH_EMPTY_CELL), "In review", "R2's test plan row doesn't say when its test fails"),
+        "005-before-rules.md": (paperwork_spec("In review", body="word " * 7000, plan=PLAN_WITHOUT_COLUMN), "In review", None),
+        "020-exempt.md": (paperwork_spec("In review", body="word " * 7000, plan=PLAN_WITHOUT_COLUMN), "In review", None),
     }
     with tempfile.TemporaryDirectory() as d:
         root = pathlib.Path(d)
@@ -129,6 +186,15 @@ def check_paperwork(failures):
             failures.append("paperwork: a BACKLOG link to a missing spec was not reported")
         if "910" in out.stdout:
             failures.append("paperwork: a Not started row with no file was reported")
+
+        (root / "docs/specs/919-warn-long.md").write_text(paperwork_spec("In review", body="word " * 4500))
+        with open(root / "docs/specs/BACKLOG.md", "a") as f:
+            f.write("| 919 | [x](919-warn-long.md) | x | x | none | In review |\n")
+        out = run(root)
+        if not any(l.startswith("warning: 919") and "aim for 4,000" in l for l in out.stdout.splitlines()):
+            failures.append(f"P9: a 4,500-word contract should warn, got {out.stdout}")
+        if "error: 919" in out.stdout:
+            failures.append("P9: a 4,500-word contract should warn, not fail")
 
 
 def run(root):
