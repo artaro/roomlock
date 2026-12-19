@@ -1,13 +1,19 @@
 # Roomlock: rules for AI authors
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full process (specs first, PR flow, review, the review log). This file keeps only the repository invariants that past reviews paid for, so a new session gets them without reading [docs/review-log.md](docs/review-log.md). Each rule names its ID in CONTRIBUTING.md's [prevention rules](CONTRIBUTING.md#prevention-rules); change one only through a PR that Art approves.
+The repository rules every Claude thread follows, whatever its role. Process: [CONTRIBUTING.md](CONTRIBUTING.md). Reasons: the [ADRs](docs/adr/). Each rule's ID is defined in CONTRIBUTING.md's [prevention rules](CONTRIBUTING.md#prevention-rules); change one only through a PR Art approves.
 
-These rules apply to every Claude thread, whatever its role. Since 2026-12-19 Claude is the only AI on Roomlock, in three roles ([ADR 0005](docs/adr/0005-claude-only-roles.md)): the **director** (Opus 5.5, high effort) writes specs, docs, milestones and close-outs but no code; the **reviewer** (Opus 5.5, medium effort) reviews PRs from a separate thread; the **developer** (Sonnet 5.5, medium effort) writes the code. What each role owns is in CONTRIBUTING.md, [Who does what](CONTRIBUTING.md#who-does-what).
+Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), [Who does what](CONTRIBUTING.md#who-does-what)): **director** (Opus 5.5, high) writes specs, docs, milestones and close-outs, no code; **reviewer** (Opus 5.5, medium) reviews PRs from a separate thread; **developer** (Sonnet 5.5, medium) writes the code.
 
 ## Before you start
 
 - No code without an Approved spec in [docs/specs/](docs/specs/README.md), in [BACKLOG.md](docs/specs/BACKLOG.md) order. Tests name their requirement: `TestX_R3_...` in Go, `'NNN R3: ...'` in web tests.
 - Run `make check-specs` and `make review-patterns` before pushing. CI fails on what they fail on.
+
+## Writing short ([ADR 0006](docs/adr/0006-short-prs-and-docs.md))
+
+- **PR bodies** follow [the template](.github/pull_request_template.md): Summary (What, Why, For Art) at most 150 words, at most 300 words outside `<details>`. Each finding, benchmarks and screenshots go in `<details>`. CI checks both (`scripts/check_pr_body.py`).
+- **Specs:** section 1 is the one-screen summary (rule P9).
+- **Docs:** rules here and in CONTRIBUTING.md, reasons in ADRs. Write each fact once and link to it.
 
 ## Writing a spec (P1 to P4, P9 to P11; the template has the checklist)
 
@@ -15,7 +21,7 @@ These rules apply to every Claude thread, whatever its role. Since 2026-12-19 Cl
 - **P2:** for every input, state what happens when it is repeated, empty, malformed, too long or at a boundary, and the order of checks when several fail.
 - **P3:** for every value that can be NULL or missing, say what Go scans it into and what the JSON shows (`null`, `[]`, or absent).
 - **P4:** every performance requirement names the exact request, data, request count and warm-up.
-- **P9:** from spec 013 on, sections 1 to 10 stay under 4,000 words outside code blocks; CI fails above 6,000. Concepts, interview notes and further reading go in `docs/learn/NNN-slug.md`. Write each fact once and link to it from other sections.
+- **P9:** from spec 013 on, section 1 is at most 250 words, and sections 1 to 10 stay under 4,000 words outside code blocks; CI fails above 250 and 6,000. Concepts, interview notes and further reading go in `docs/learn/NNN-slug.md`. Write each fact once and link to it from other sections.
 - **P10:** from spec 013 on, every test plan row fills in "Fails when": the wrong behaviour its test catches. Break the code once and watch each new test fail before review.
 - **P11:** from spec 021 on, where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated, or the order they must run in and what enforces it.
 
@@ -31,11 +37,11 @@ These rules apply to every Claude thread, whatever its role. Since 2026-12-19 Cl
 
 ## Working style (ponytail, caveman)
 
-These are style defaults, not prevention rules. Both skills live in [.claude/skills/](.claude/skills/README.md).
+Style defaults from [.claude/skills/](.claude/skills/README.md), not prevention rules.
 
-- **ponytail** applies to code: take the smallest change that fully meets the Approved spec. Where it differs from this file, this file wins: every requirement still gets its named test (`make check-specs`), not just "one small test", and the Approved spec fixes the scope, so push back on scope in the spec PR, not in a code PR.
-- **caveman** applies to chat replies only. Everything that stays in the repository or on GitHub is written in full, plain English: specs, code, comments, commits, PR bodies, reviews, review-log rows and docs. Recruiters read them. Questions to Art, security warnings and steps that can't be undone are also full sentences (caveman's own "When to break the rules").
+- **ponytail** (code): the smallest change that fully meets the Approved spec. This file wins: every requirement still gets its named test, and scope is argued in the spec PR, not a code PR.
+- **caveman** (chat replies only): everything kept in the repository or on GitHub (specs, code, comments, commits, PR bodies, reviews, review-log rows, docs) is full, plain English, because recruiters read it. So are questions to Art, security warnings and steps that can't be undone.
 
 ## Review log
 
-After a review, append one row per finding to docs/review-log.md. The category must be on the list in CONTRIBUTING.md, or `other: <kebab-case-name>`; a bare `other` fails CI. A repeating pattern also fails CI until the same PR adds a prevention rule, a category, or a row to CONTRIBUTING.md's [triage table](CONTRIBUTING.md#triaged-patterns), for Art to approve by merging.
+After a review, append one row per finding to docs/review-log.md. The category is on CONTRIBUTING.md's list, or `other: <kebab-case-name>`; a bare `other` fails CI. A repeating pattern fails CI until the same PR adds a prevention rule, a category, or a [triage](CONTRIBUTING.md#triaged-patterns) row, for Art to approve by merging.
