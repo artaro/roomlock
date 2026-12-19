@@ -61,7 +61,8 @@ func TestServe_R10_GracefulShutdownFinishesInFlightRequests(t *testing.T) {
 	}
 
 	client := http.Client{Timeout: time.Second}
-	if _, err := client.Get(addr); err == nil {
+	if resp, err := client.Get(addr); err == nil {
+		_ = resp.Body.Close()
 		t.Fatal("new request after shutdown succeeded, want connection refused")
 	}
 }
@@ -86,7 +87,11 @@ func TestServe_R10_ShutdownRespectsTimeout(t *testing.T) {
 	go func() {
 		served <- Serve(ctx, ln, handler, 200*time.Millisecond, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	}()
-	go func() { _, _ = http.Get("http://" + ln.Addr().String()) }()
+	go func() {
+		if resp, err := http.Get("http://" + ln.Addr().String()); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
 
 	<-started
 	begin := time.Now()
