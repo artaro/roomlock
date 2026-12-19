@@ -23,13 +23,14 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | 011 | [Checkout and account pages](011-checkout-and-account-pages.md) | Sign-in, checkout with hold timer, confirmation, My trips UI | Form state, optimistic UI vs server truth, auth in Next.js | 006, 008, 009, 010 | Done |
 | **M4** | **Reliability and scale** | | | | |
 | 012 | [Events with a transactional outbox](012-events-and-outbox.md) | Booking events published to Redpanda; email and analytics consumers | Dual-write problem, outbox pattern, at-least-once delivery, idempotent consumers | 007, 010 | Implementing |
+| 021 | [Sign-in limits and security headers](021-sign-in-limits-and-security-headers.md) | Per-address limits on sign-in and sign-up at Traefik, the visitor's real address at Traefik, and security headers on every page, pulled forward from 017 because staging is public | Token buckets, losing and keeping the client's address behind a load balancer, clickjacking and other browser defaults | 007, 008, 011 | In review |
 | 013 | Search caching | Redis cache-aside for search, invalidated on availability changes | Caching strategies, TTLs, cache invalidation, stampede protection | 003, 012 | Not started |
 | 014 | Observability | Prometheus metrics, Grafana dashboards, structured logs with request IDs, tracing | RED metrics, SLOs, logs vs metrics vs traces, OpenTelemetry | 007 | Not started |
 | **M5** | **Experimentation** | | | | |
 | 015 | Experiment service | Deterministic variant assignment, exposure and conversion events, results with significance | A/B testing, hashing for assignment, two-proportion z-test, sample size and peeking | 012 | Not started |
 | 016 | Experiments in the product | Admin screens to create and stop experiments, a results dashboard, and one live experiment on price display | Feature flags, admin authorization, presenting statistics honestly | 011, 015 | Not started |
 | **M6** | **Production and proof** | | | | |
-| 017 | Production release | Production environment promoted by release tags with approval, backups, rate limiting, security headers, runbook | Release management, backup and restore, rate limiting, OWASP basics | 007, 014 | Not started |
+| 017 | Production release | Production environment promoted by release tags with approval, backups, production rate limits and a full Content-Security-Policy (building on 021's), runbook | Release management, backup and restore, rate limiting, OWASP basics | 007, 014, 021 | Not started |
 | 018 | Load testing and performance | k6 scenarios for search and booking rush, measured p50/p95 against targets set in the spec, bottlenecks fixed until targets are met | Load testing, latency percentiles, indexes and `EXPLAIN ANALYZE`, profiling Go | 013, 017 | Not started |
 | 019 | Case study and handoff | README case study with architecture, decisions and measured results, demo video, interview cheat sheet | Technical writing, telling the story of a system | all | Not started |
 
