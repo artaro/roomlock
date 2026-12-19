@@ -8,6 +8,9 @@ updates:
     directory: /api
     schedule:
       interval: weekly
+    commit-message: # chore(deps): / chore(deps-dev): passes the PR title check
+      prefix: chore
+      include: scope
     groups:
       go-minor-and-patch:
         patterns: ["*"]
@@ -17,6 +20,9 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    commit-message: # chore(deps): / chore(deps-dev): passes the PR title check
+      prefix: chore
+      include: scope
     groups:
       npm-minor-and-patch:
         patterns: ["*"]
@@ -31,6 +37,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message: # chore(deps): / chore(deps-dev): passes the PR title check
+      prefix: chore
+      include: scope
     groups:
       actions:
         patterns: ["*"]
@@ -39,8 +48,14 @@ updates:
     directory: /api
     schedule:
       interval: weekly
+    commit-message: # chore(deps): / chore(deps-dev): passes the PR title check
+      prefix: chore
+      include: scope
 
   - package-ecosystem: docker
     directory: /web
     schedule:
       interval: weekly
+    commit-message: # chore(deps): / chore(deps-dev): passes the PR title check
+      prefix: chore
+      include: scope
