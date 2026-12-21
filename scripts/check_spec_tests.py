@@ -34,7 +34,8 @@ the build at any status, because `spec-accuracy`, `missing-edge-test` and
 `test-robustness` were the biggest categories with no rule:
   * P9: sections 1 to 10 hold at most 6,000 words outside fenced code
     blocks, and more than 4,000 warns (the teaching material lives in
-    docs/learn/);
+    docs/learn/); section 1, the one-screen summary, holds at most 250
+    (ADR 0006);
   * P10: every requirement's row in the section 8 test plan fills in a
     "Fails when" column.
 
@@ -107,6 +108,7 @@ def backlog():
 NEW_RULES_FROM = 13
 NEW_RULES_EXEMPT = {"020"}  # Done before P9 and P10 existed
 LENGTH_WARN, LENGTH_FAIL = 4000, 6000
+SUMMARY_FAIL = 250  # section 1 fits on one screen (ADR 0006)
 CODE_BLOCK = re.compile(r"^```.*?^```[^\n]*\n", re.S | re.M)
 # Lines still holding the template's text count as empty.
 GLANCE_TEMPLATE = ("the one choice that shaped the design", "the headline measured number",
@@ -144,6 +146,9 @@ def new_rules(spec, text):
         errors.append(f"sections 1 to 10 have {words:,} words outside code blocks; the limit is {LENGTH_FAIL:,} (rule P9)")
     elif words > LENGTH_WARN:
         warnings.append(f"sections 1 to 10 have {words:,} words outside code blocks; aim for {LENGTH_WARN:,} (rule P9)")
+    summary = len(CODE_BLOCK.sub("", section(text, 1)).split())
+    if summary > SUMMARY_FAIL:
+        errors.append(f"section 1 has {summary} words; the one-screen summary is at most {SUMMARY_FAIL} (rule P9)")
 
     plan = section(text, 8).splitlines()
     rows = [line for line in plan if re.match(r"^\| R\d+ \|", line)]

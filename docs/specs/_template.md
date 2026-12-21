@@ -8,7 +8,15 @@
 
 ## 1. Summary
 
-Two or three sentences: what this delivers, for whom.
+The one screen a reader needs: at most 250 words (rule P9). Everything after it is detail they can stop before.
+
+**Goal:** one or two sentences: what this delivers, for whom.
+
+**Ships:**
+
+- One line per user-visible result, with the requirement IDs that pin it down, e.g. "Sign-in is limited per address (R4 to R8)". At most five lines; section 5 holds the exact wording.
+
+**Not in this spec:** one line naming the biggest exclusions; section 4 has the full list.
 
 **At a glance**
 
@@ -100,7 +108,7 @@ Mark any question that affects a requirement with **[BLOCKING]**. The spec canno
 
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P9, P10, P11):
 
-- [ ] P9: sections 1 to 10 are under 4,000 words outside code blocks (CI fails above 6,000), and each fact is written once; other sections link to it instead of restating it.
+- [ ] P9: section 1 is at most 250 words and sections 1 to 10 are under 4,000 words outside code blocks (CI fails above 250 and 6,000), and each fact is written once; other sections link to it instead of restating it.
 - [ ] P10: every row of the section 8 test plan says when its test fails, and you broke the code once to watch each new test fail.
 - [ ] P11: where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated from the others, or the order they must run in and what enforces it.
 

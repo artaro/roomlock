@@ -157,7 +157,7 @@ say "- migrated"
 run_job seed-if-empty.yaml "seed-$short-$RUN" "$REG/roomlock-api:$sha" 320 || fail "the seed-if-empty Job failed (R24)"
 
 # --- 6. Apply and 7. wait for the rollout -----------------------------------------
-rollout() { timeout 240 bash -c "kubectl -n $NS rollout status deploy/api && kubectl -n $NS rollout status deploy/web"; }
+rollout() { timeout 240 bash -c "kubectl -n $NS rollout status deploy/api && kubectl -n $NS rollout status deploy/worker && kubectl -n $NS rollout status deploy/web"; }
 
 rollback() {
   say "- **rolling back** to \`${live:-nothing}\`: $*"
