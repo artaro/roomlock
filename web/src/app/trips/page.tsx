@@ -47,7 +47,7 @@ export default async function TripsPage() {
             help="Something went wrong on our side."
             action={
               <Button asChild>
-                <a href={TRIPS}>Try again</a>
+                <Link href={TRIPS}>Try again</Link>
               </Button>
             }
           />

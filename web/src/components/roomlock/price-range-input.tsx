@@ -37,7 +37,9 @@ export function PriceRangeInput({
   );
   const ref = useRef<HTMLFieldSetElement>(null);
   const values = useRef({ min, max });
-  values.current = { min, max };
+  useEffect(() => {
+    values.current = { min, max };
+  }, [min, max]);
 
   const check = useCallback(() => {
     const e = validatePriceRange(values.current.min, values.current.max);
