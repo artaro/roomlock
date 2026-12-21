@@ -36,12 +36,12 @@ Not started ──► Draft ──► In review ──► Approved ──► Imp
 7. **API contract first.** Every spec that adds or changes an HTTP endpoint includes the OpenAPI change, starting with 002. The web client is generated from it (spec 006).
 8. **Numbers, not adjectives.** Non-functional requirements state a target and the conditions it is measured under. "Fast" or "heavy load" is not a requirement; "p95 under 200 ms at 100 requests/s" is.
 9. **No open questions at approval.** A question that changes a requirement must be answered, and the requirement updated, before the spec PR is merged. Questions that don't affect requirements may stay in section 10.
-10. **Short contract.** From spec 013 on, sections 1 to 10 stay under 4,000 words outside code blocks, and CI fails above 6,000 (rule P9). Concepts, interview notes and further reading live in [docs/learn/](../learn/README.md), and every test plan row says when its test fails (rule P10).
+10. **Short contract.** From spec 013 on, section 1 is a one-screen summary of at most 250 words, sections 1 to 10 stay under 4,000 words outside code blocks, and CI fails above 250 and 6,000 (rule P9). Concepts, interview notes and further reading live in [docs/learn/](../learn/README.md), and every test plan row says when its test fails (rule P10).
 11. **Independent review before handover.** Spec PRs get a full review by a fresh AI reviewer; implementation PRs get a light one, plus a security review for risky specs. CI checks that every requirement's tests exist. See [CONTRIBUTING.md](../../CONTRIBUTING.md#independent-ai-review).
 
 ## How to read a spec for learning
 
-Each spec opens with **At a glance** at the end of its summary: the key decision, the measured result, and the section to read first. Read that to know in a minute what a spec did and where its hard part is.
+Each spec opens with a one-screen summary: its goal, what ships, what is left out, and **At a glance** (the key decision, the measured result, and the section to read first). Read that to know in a minute what a spec did and where its hard part is.
 
 Each spec follows the same order, so you can read them like chapters:
 

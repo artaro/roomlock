@@ -1,4 +1,4 @@
-.PHONY: up down logs seed test lint lint-api check-specs review-patterns ci-timings
+.PHONY: up down logs seed test lint lint-api check-specs check-pr-body review-patterns ci-timings
 
 up:      ## Start the full local stack
 	docker compose up --build
@@ -25,6 +25,11 @@ check-specs:
 	python3 scripts/check_spec_tests.py
 	python3 scripts/test_check_spec_tests.py
 	python3 scripts/test_ci_changes.py
+
+# Checks a PR body's word limits (ADR 0006): make check-pr-body < body.md
+check-pr-body:
+	python3 scripts/check_pr_body.py
+	python3 scripts/test_check_pr_body.py
 
 # CI wall times by kind of PR (spec 007 R1, R2). Needs the gh CLI.
 ci-timings:
