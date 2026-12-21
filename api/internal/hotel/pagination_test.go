@@ -3,6 +3,7 @@ package hotel
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,7 +29,7 @@ func TestParseSearchParams_R7_LimitDefaultAndBounds(t *testing.T) {
 		t.Run("limit="+tc.limit, func(t *testing.T) {
 			p, err := ParseSearchParams(valid(RawQuery{Limit: tc.limit}), today)
 			if tc.wantError {
-				if v, ok := err.(*ValidationError); !ok || v.Field != "limit" {
+				if v := (*ValidationError)(nil); !errors.As(err, &v) || v.Field != "limit" {
 					t.Fatalf("err = %v, want ValidationError on limit", err)
 				}
 				return
@@ -66,7 +67,7 @@ func TestDecodeCursor_R11_RejectsMalformed(t *testing.T) {
 				t.Fatalf("decodeCursor(%q) ok, want rejected", c)
 			}
 			_, err := ParseSearchParams(valid(RawQuery{Cursor: c}), today)
-			if v, ok := err.(*ValidationError); !ok || v.Field != "cursor" {
+			if v := (*ValidationError)(nil); !errors.As(err, &v) || v.Field != "cursor" {
 				t.Fatalf("err = %v, want ValidationError on cursor", err)
 			}
 		})
@@ -107,7 +108,7 @@ func TestParseSearchParams_R10_CursorBoundToSearch(t *testing.T) {
 			r.Cursor = cursor
 			mutate(&r)
 			_, err := ParseSearchParams(r, today)
-			if v, ok := err.(*ValidationError); !ok || v.Field != "cursor" {
+			if v := (*ValidationError)(nil); !errors.As(err, &v) || v.Field != "cursor" {
 				t.Fatalf("err = %v, want ValidationError on cursor", err)
 			}
 		})
