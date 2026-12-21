@@ -4,7 +4,9 @@ kind: Kustomization
 namespace: roomlock-staging
 resources:
   - postgres.yaml
+  - redpanda.yaml
   - api.yaml
+  - worker.yaml
   - web.yaml
   - ingress.yaml
   - reseed.yaml

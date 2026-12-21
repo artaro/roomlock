@@ -77,3 +77,30 @@ Actions → **Staging fire drill** → *Run workflow* on `main`, then pick a dri
 
 - `missing-image`: the web image points at a tag that doesn't exist. The rollout times out after 4 minutes, the deploy re-applies the live commit, and the summary says "rolled back" with the probe's counts.
 - `failing-migration`: the migration Job asks for a version that doesn't exist. The deploy stops before any rollout.
+
+## 6. Read the fake mailbox
+
+Roomlock sends no real email (spec 012). The worker writes each confirmation and cancellation into the `sent_emails` table. On the server:
+
+```sh
+sudo k3s kubectl -n roomlock-staging exec postgres-0 -- psql -U roomlock -c \
+  "SELECT id, to_address, subject, created_at FROM sent_emails ORDER BY id DESC LIMIT 10"
+```
+
+If a booking has no email after a minute, check the pipeline in order: `kubectl -n roomlock-staging get pods` (is `redpanda-0` ready?), `logs deploy/worker` (an `error` line names the topic, partition and offset of a bad message), and `SELECT count(*) FROM outbox_events WHERE published_at IS NULL` (rows that the API's relay hasn't published yet).
+
+## 7. Drill: broker down
+
+This is spec 012 R22: bookings keep working while Redpanda is off, and the emails arrive once it is back. Run it on the server, with a signed-in test account on the site.
+
+```sh
+k="sudo k3s kubectl -n roomlock-staging"
+$k scale statefulset/redpanda --replicas=0
+# On the site: book a room, then cancel that booking. Both must succeed.
+$k exec postgres-0 -- psql -U roomlock -c "SELECT event_type, published_at FROM outbox_events ORDER BY id DESC LIMIT 2"   # published_at is empty
+$k scale statefulset/redpanda --replicas=1
+$k wait --for=condition=Ready pod/redpanda-0 --timeout=300s; date -u                                                      # note this time
+$k exec postgres-0 -- psql -U roomlock -c "SELECT kind, created_at FROM sent_emails ORDER BY id DESC LIMIT 2"             # both rows, once each
+```
+
+The drill passes when both `sent_emails` rows exist within 2 minutes of the pod becoming ready, with one row per kind. Record the time from ready to the second row in the spec's section 11.

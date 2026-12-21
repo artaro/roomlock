@@ -207,8 +207,15 @@ memory_budget() {
   limits=$(kubectl -n "$NS" get deploy,statefulset -o jsonpath='{range .items[*]}{range .spec.template.spec.containers[*]}{.resources.limits.memory}{"\n"}{end}{end}' |
     awk '/Mi$/{s+=$1} /Gi$/{s+=$1*1024} END{print s}')
   used=$(kubectl top node --no-headers | awk '{v=$4; if (v ~ /Gi$/) v=v*1024; sub(/Mi$/,"",v); s+=v} END{print int(s)}')
-  echo "limits ${limits} Mi (max 1536), node in use ${used} Mi (max 3072)"
-  [ "$limits" -le 1536 ] && [ "$used" -le 3072 ]
+  echo "limits ${limits} Mi (max 2560), node in use ${used} Mi (max 4608)"
+  [ "$limits" -le 2560 ] && [ "$used" -le 4608 ]
+}
+
+topic_has_3_partitions() {
+  local out
+  out=$(kubectl -n "$NS" exec redpanda-0 -- rpk topic describe booking-events -p) || return 1
+  echo "$out"
+  [ "$(printf '%s\n' "$out" | awk '$1 ~ /^[0-9]+$/' | wc -l)" -eq 3 ]
 }
 
 admin() {
@@ -217,7 +224,8 @@ admin() {
   check "007 R18: secrets are encrypted at rest" secrets_encrypted
   check "007 R20: inventory covers today to today plus 89" inventory_window
   check "007 R20: hotel ids survive a reseed" ids_survive_reseed
-  check "007 R21: memory limits and node usage fit the budget" memory_budget
+  check "012 R21: memory limits and node usage fit the budget" memory_budget
+  check "012 R21: booking-events exists with 3 partitions" topic_has_3_partitions
 }
 
 case "${1:-}" in
