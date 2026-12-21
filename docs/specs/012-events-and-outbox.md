@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 007, 010 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#108](https://github.com/artaro/roomlock/pull/108), [#110](https://github.com/artaro/roomlock/pull/110), [#111](https://github.com/artaro/roomlock/pull/111), [#129](https://github.com/artaro/roomlock/pull/129) |
 
 ## 1. Summary
 
@@ -13,7 +13,7 @@ When a booking is confirmed or cancelled, the API writes a `booking.confirmed` o
 **At a glance**
 
 - **Key decision:** A transactional outbox: the event is written in the same transaction as the booking and published by a polling relay, instead of publishing after commit (which can lose an event) or inside the transaction (which can publish one for a booking that rolls back). Consumers get at-least-once delivery and deduplicate, instead of using Kafka's exactly-once, which can't cover their Postgres writes.
-- **Result:** Filled in when the spec is Done.
+- **Result:** Booking and cancellation events reach Redpanda through the outbox and become fake emails and daily stats within p95 494 ms in CI (target 2 s); the booking path costs no more than before (p95 3.27 ms and 2.25 ms); on staging, bookings kept working with the broker off and both emails arrived 11 s after it came back. Details in section 11.
 - **Read first:** 6.4 The relay (`internal/outbox`).
 
 ## 2. Why
@@ -660,7 +660,7 @@ Each PR leaves `main` deployable: no PR requires the next one to be safe.
 - [x] PR 1: Migration `000006_events`; `api/events/booking-event.v1.schema.json`; the outbox INSERT in `confirm` and `Cancel`; `cmd/seed` reset test; R18 measured in the summary (R1 to R5, R17, R18, R20 payload).
 - [x] PR 2: `internal/outbox` (relay, `KafkaPublisher`, topic, cleanup); `KAFKA_BROKERS` in `internal/config`; relay wiring in `cmd/api`; Redpanda in Docker Compose; franz-go, kadm and kfake dependencies (R6 to R9, R14, R15 relay, R16 API, R17, R20 message value).
 - [x] PR 3: `cmd/worker` and `internal/consumer` (email with the fake mailer, analytics, offsets, poison handling, cleanup); the worker in Docker Compose and the Dockerfile; the CI Redpanda step and `TestEndToEnd_R19_*` (R9 to R13, R15 worker, R16 worker, R19, R20 logs).
-- [ ] PR 4: Staging: `redpanda.yaml`, `worker.yaml`, `KAFKA_BROKERS` on the API, `verify-staging.sh` checks and budget, spec 007 R21 pointer, runbook sections; R21 and R22 recorded from Art's runs (R21, R22).
+- [x] PR 4: Staging: `redpanda.yaml`, `worker.yaml`, `KAFKA_BROKERS` on the API, `verify-staging.sh` checks and budget, spec 007 R21 pointer, runbook sections; R21 and R22 recorded from Art's runs (R21, R22).
 
 ## 10. Risks and open questions
 
@@ -673,7 +673,24 @@ Each PR leaves `main` deployable: no PR requires the next one to be safe.
 
 No [BLOCKING] questions.
 
-## 11. Outcome (filled in when Done)
+## 11. Outcome
+
+Shipped in four PRs: [#108](https://github.com/artaro/roomlock/pull/108) (migration `000006`, the event schema and the outbox INSERT), [#110](https://github.com/artaro/roomlock/pull/110) (the single-leader relay, `KafkaPublisher` and Redpanda in Compose), [#111](https://github.com/artaro/roomlock/pull/111) (the worker with the email and analytics consumers, and the CI Redpanda step) and [#129](https://github.com/artaro/roomlock/pull/129) (Redpanda and the worker on staging).
+
+**Reviews:** every code PR had the light review. #129 had one should-fix: the worker Deployment had no readiness probe, so a worker that exits at startup could pass the rollout. Fixed with `minReadySeconds: 10`. The review log has the rows.
+
+**Measurements:**
+
+- **R18 (booking path, PR 1):** 010 R18's data and requests, `KAFKA_BROKERS` unset, local API and Postgres 16. `POST /bookings` p95 3.27 ms (50 requests, target 50 ms; 2.76 ms on `main`). `POST /bookings/{id}/cancel` p95 2.25 ms (50 requests, target 50 ms; 2.08 ms on `main`).
+- **R19 (booking to email, PR 3):** CI, real Redpanda v26.3.2, 50 bookings after 5 warm-up bookings: p50 305 ms, p95 494 ms, max 503 ms (target p95 under 2 s). Most of the delay is the relay's 500 ms poll interval.
+- **R21 (staging budget, PR 4, Art's run on 2026-12-21):** `verify-staging.sh admin` on the server passed all 7 checks, including `012 R21: memory limits and node usage fit the budget` (limits add up to 2,496 MiB, under 2,560) and `012 R21: booking-events exists with 3 partitions`.
+- **R22 (broker down, PR 4, Art's drill on 2026-12-21):** with Redpanda scaled to 0, a booking and its cancellation both succeeded and both `outbox_events` rows had no `published_at`. The broker pod was Ready at 04:08:25 UTC; the `booking_confirmed` and `booking_cancelled` rows in `sent_emails` appeared at 04:08:36.774 and 04:08:36.781, 11 s later (limit 2 minutes), once each.
+
+**What to know:**
+
+- **Dev-container mode and fsync.** `--mode dev-container` turns on `unsafe_bypass_fsync` and write caching. After a hard crash or power loss of the VM (not a clean reboot), messages that Redpanda had acknowledged can be lost, and the relay has already marked their rows published, so those emails would never be sent. R8's "none lost" holds for a broker that is down, not for one that loses acknowledged writes. Accepted for staging; a real deployment would set `redpanda.unsafe_bypass_fsync=false`.
+- **No authentication on the broker.** The Kafka listener and Redpanda's admin API (port 9644) accept any pod in the cluster, and the namespace has no NetworkPolicy, so another pod could publish a forged `booking-events` message. Fine for a single-tenant staging node. Spec 017 should add SASL or a NetworkPolicy that lets only the API and the worker reach port 9092.
+- **Rollout.** The worker needs `minReadySeconds` because a process with no port has no readiness probe; without it, a startup crash (R16) can race the rollout check.
 
 ## 12. Interview notes
 
@@ -696,3 +713,4 @@ No [BLOCKING] questions.
 - 2026-12-18: Approved (#102 merged after a clean round 2 review). Round 2 nits fixed in the Approved PR: the P3 checklist's user-lookup line, R20 added to PR 2's scope, bounded IDs and amounts in the property table, and `jsonschema.UnmarshalJSON` for the 64-bit maximum.
 - 2026-12-18: Review round 1 (#102): the consumer commits only the records it handled (`CommitRecords`), stops a batch on shutdown and always allows rebalancing; the relay unlocks on a fresh context and closes, never pools, a connection that may hold the lock; staging Redpanda flags and security context made explicit; the schema lives in an `api/events` Go package with `go:embed`, is compiled with `AssertFormat()` and `Decode` checks values Postgres would refuse; a missing user is skipped; R19 names hold timing, stay, warm-up drain, test lock and CI readiness wait; R16 states whitespace, port syntax, repeats, the count error and the order with `DATABASE_URL`; cross-references, the `processed_events` cleanup SQL, template details, `Relay` defaults and the worker rollout wait fixed.
 - 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
+- 2026-12-21: Done. R21 and R22 recorded from Art's staging runs; section 11 filled in.
