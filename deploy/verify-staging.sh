@@ -218,6 +218,21 @@ topic_has_3_partitions() {
   [ "$(printf '%s\n' "$out" | awk '$1 ~ /^[0-9]+$/' | wc -l)" -eq 3 ]
 }
 
+redis_cli() { kubectl -n "$NS" exec deploy/redis -- redis-cli "$@"; }
+
+# Redis runs with spec 013's flags, and a search on the site stores a page. The highest
+# price is the time in seconds, so no earlier search can have stored the same page.
+search_is_cached() {
+  local flags before after
+  flags=$(for f in maxmemory maxmemory-policy save appendonly; do redis_cli CONFIG GET "$f" | tail -n +2; done | paste -sd, -)
+  echo "maxmemory, policy, save, appendonly: $flags"
+  [ "$flags" = "33554432,volatile-ttl,,no" ] || return 1
+  before=$(redis_cli --scan --pattern 'search:page:v1:*') || return 1
+  curl -fsS -o /dev/null --max-time 15 "$BASE/search?city=Bangkok&checkIn=$(utc_date 7)&checkOut=$(utc_date 9)&guests=2&maxPrice=$(date +%s)" || return 1
+  after=$(redis_cli --scan --pattern 'search:page:v1:*') || return 1
+  printf '%s\n' "$after" | grep -vxF -e "" -f <(printf '%s\n' "$before") || { echo "the search stored no new page"; return 1; }
+}
+
 admin() {
   check "007 R17: a privileged pod is refused" privileged_refused
   check "007 R18: postgres secret exists and is not in git" secret_not_in_git
@@ -226,6 +241,7 @@ admin() {
   check "007 R20: hotel ids survive a reseed" ids_survive_reseed
   check "012 R21: memory limits and node usage fit the budget" memory_budget
   check "012 R21: booking-events exists with 3 partitions" topic_has_3_partitions
+  check "013 R13: search pages are cached in Redis" search_is_cached
 }
 
 case "${1:-}" in

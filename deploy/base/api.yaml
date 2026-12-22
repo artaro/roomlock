@@ -50,6 +50,8 @@ spec:
               value: "true"
             - name: KAFKA_BROKERS # spec 012 R6: the outbox relay publishes here; the API works without the broker (R8)
               value: redpanda:9092
+            - name: REDIS_ADDR # spec 013 R13: repeated searches are answered from here; the API works without it (R8)
+              value: redis:6379
           ports:
             - containerPort: 8080
           readinessProbe:
