@@ -285,4 +285,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #136 | 013 | nit | spec-accuracy | PR 1 claims all of R8, but holds and bookings make no Redis call until PR 2 | Section 9 splits R8 between PR 1 (search) and PR 2 (writes and lost changes) | - |
 | #136 | 013 | nit | spec-accuracy | 6.5 says GitHub services can't take a command; they have accepted `command` and `entrypoint` since April 2026 | CI's services use Compose's flags through `command` | - |
 | #136 | 013 | nit | reproducibility | Page size and memory were measured on Redis 7.0, but the spec ships 8.12.2 with a 64 MiB limit | 6.5 names the version, and PR 3 measures 8.12.2 with the cache full before setting the limit | - |
+| #136 | 013 | should-fix | design-gap | The second read in 6.1 says "if it is still missing" and not that it compares versions, so a page from before a version change would count as found and show a sold room | 6.1 step 3 compares the page's version with step 1's; a new R5 test in PR 1 changes the version between two searches | - |
+| #136 | 013 | nit | design-gap | Raising `v1` renames the city version keys too, so new pods miss version changes made by old pods during that deploy | `v1` is in the page key only (6.1) | - |
+| #136 | 013 | nit | missing-edge-test | CI's Go cache tests skip when `TEST_REDIS_ADDR` is unset, and nothing fails if the `api` job forgets it | `REDIS_REQUIRED=1` in CI, as 012 does for Kafka (R12, section 8) | P10 |
 <!-- review-log:end -->
