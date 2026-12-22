@@ -52,6 +52,14 @@ services:
       timeout: 5s
       retries: 30
 
+  # Spec 013: the search cache. The API works without it (R8). Nothing is
+  # stored on disk, and pages are evicted before city versions.
+  redis:
+    image: redis:8.12.2-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl
+    ports:
+      - "6379:6379"
+
   api:
     build: ./api
     environment:
@@ -59,6 +67,7 @@ services:
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
       COOKIE_SECURE: "false" # spec 008 R9: local stack is plain HTTP
       KAFKA_BROKERS: redpanda:9092 # spec 012 R6: the outbox relay publishes here
+      REDIS_ADDR: redis:6379 # spec 013 R12: repeated searches are answered from here
     ports:
       - "8080:8080"
     depends_on:

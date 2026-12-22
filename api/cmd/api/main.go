@@ -23,25 +23,26 @@ import (
 	"github.com/artaro/roomlock/api/internal/httpapi"
 	"github.com/artaro/roomlock/api/internal/outbox"
 	"github.com/artaro/roomlock/api/internal/payment"
+	"github.com/artaro/roomlock/api/internal/searchcache"
 	"github.com/artaro/roomlock/api/internal/server"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(logger); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, logger); err != nil {
 		logger.Error("api stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+// run serves the API until ctx is done.
+func run(ctx context.Context, logger *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	// Wait up to 20 s for the database: less than the liveness probe's 30 s,
 	// so a slow Postgres after a reboot doesn't get this pod killed.
@@ -89,6 +90,9 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	hotels, closeHotels := newHotels(pool, cfg.RedisAddr, logger)
+	defer closeHotels()
+
 	ln, err := net.Listen("tcp", ":"+cfg.Port) //nolint:gosec // G102: in its container the API must listen on every interface
 	if err != nil {
 		return err
@@ -96,7 +100,7 @@ func run(logger *slog.Logger) error {
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Logger: logger,
 		DB:     pool,
-		Hotels: hotel.NewRepository(pool),
+		Hotels: hotels,
 
 		Auth:         auth.Service{Repository: accounts, Hasher: hasher},
 		CookieSecure: cfg.CookieSecure,
@@ -105,6 +109,18 @@ func run(logger *slog.Logger) error {
 		Bookings: bookings,
 	})
 	return server.Serve(ctx, ln, handler, cfg.ShutdownTimeout, logger)
+}
+
+// newHotels returns hotel search and detail on pool, with spec 013's search
+// cache in front when addr (REDIS_ADDR) is set. It never waits for Redis (R10).
+func newHotels(pool *pgxpool.Pool, addr string, logger *slog.Logger) (httpapi.Hotels, func()) {
+	repo := hotel.NewRepository(pool)
+	if addr == "" {
+		logger.Warn("search cache disabled")
+		return repo, func() {}
+	}
+	cache := searchcache.New(addr, repo, logger)
+	return cache, func() { _ = cache.Close() }
 }
 
 // startRelay runs spec 012's outbox relay on wg until ctx is done. Without

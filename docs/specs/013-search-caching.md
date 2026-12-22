@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 002, 003, 007, 009, 010, 012 |
 | Implementation PRs | (filled in later) |
 
@@ -340,3 +340,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: After review (#136): a second read inside `singleflight` makes R7's one query exact; a refused hold never changes the version; a page without `rows` counts as missing; 6.3 says where the city comes from and that `Cancel` reports before the refund.
 - 2026-12-22: After the second review (#136): the second read compares versions; `v1` is in the page key only; CI fails without `TEST_REDIS_ADDR`.
 - 2026-12-22: Status Approved after a clean third review (#136).
+- 2026-12-22: Implementing (PR 1). No requirement changed.
