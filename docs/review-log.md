@@ -295,4 +295,8 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #137 | - | nit | spec-accuracy | Step 2's check of every requirement and test conflicts with the light review's scope for code PRs | Step 2 follows the review table's depth and says what each kind of PR is checked against | - |
 | #137 | - | nit | spec-accuracy | ADR 0008 compares spec 013's code PRs with spec PRs, though 012's code PRs took one review each | The ADR compares spec PRs with spec PRs and code PRs with code PRs, and counts alarms | - |
 | #137 | - | nit | spec-accuracy | ADR 0008's Context says every new head got a review, but code PRs already had a limit of 2 rounds | The Context says this was the spec PR rule | - |
+| #137 | - | nit | spec-accuracy | Step 3 says review 2 runs only if review 1 had a `blocker` or `should-fix`, but step 4 also starts one for a later change after a clean review 1 | Step 3 adds "or step 4 asks for it" | - |
+| #137 | - | nit | design-gap | The text doesn't say whether checking the fix for a finding from an uncounted review counts, so a change Art asks for after review 2 can raise a false alarm | That check doesn't count either | - |
+| #137 | - | nit | spec-accuracy | ADR 0008 counts alarms only as second reviews with a `blocker` or `should-fix`, though step 5 now has a second trigger | The ADR counts each third review needed, and names the later changes step 4 covers | - |
+| #137 | - | nit | spec-accuracy | The `spec-accuracy` triage row says two of #137's nits were about older lines, but it was one nit about two lines | Row reworded, with the new total of seven | - |
 <!-- review-log:end -->

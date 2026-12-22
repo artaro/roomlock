@@ -21,6 +21,6 @@ The second review stays because it caught a real bug that a fix had introduced.
 ## Consequences
 
 - Authors spend more time before the first review, and reviewers write down what they covered, so a gap can be traced to the step that missed it.
-- Fixes to nits are no longer reviewed. The self-check and CI are what guard them. Any other change after the last review still gets one.
+- Fixes to nits are no longer reviewed. The self-check and CI are what guard them. Any other later change to a requirement, the design or behaviour still gets a review.
 - No CI check enforces the self-check. If it gets skipped, that is the first rule to strengthen.
-- **How we'll know it works:** the four spec PRs before #136 (#86, #93, #102, #118) took two reviews each, and #136 took three; compare the next spec PRs with those. Spec 012's four code PRs took one each; compare spec 013's with that. Count the alarms too: each second review with a `blocker` or `should-fix`.
+- **How we'll know it works:** the four spec PRs before #136 (#86, #93, #102, #118) took two reviews each, and #136 took three; compare the next spec PRs with those. Spec 012's four code PRs took one each; compare spec 013's with that. Count the alarms too: each third review needed.
