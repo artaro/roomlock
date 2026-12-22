@@ -6,22 +6,28 @@ on:
 jobs:
   measure:
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        limit: [64m, 1g]
+        entry: [modules, plain]
     steps:
       - uses: actions/checkout@v7
       - shell: bash
         run: |
+          set -x
           img=redis:8.12.2-alpine
           docker pull -q $img; getconf PAGESIZE
-          docker run --rm --entrypoint sh $img -c 'id redis; cat /usr/local/bin/docker-entrypoint.sh; ls -la /usr/local/lib/redis/modules /data'
-          for limit in 64m 1g; do
+          for limit in ${{ matrix.limit }}; do
+            ep=; [ ${{ matrix.entry }} = plain ] && ep='--entrypoint redis-server' && set --  || set -- redis-server
             echo "=== limit $limit"
-            docker run -d --name r --user 999:1000 --read-only --cap-drop ALL --security-opt no-new-privileges \
-              --memory $limit --memory-swap $limit $img redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl
-            sleep 2; docker logs r; docker exec r redis-cli ping; docker exec r redis-cli MODULE LIST
-            cg=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' r).scope
+            docker run -d --name rds --user 999:1000 --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --memory $limit --memory-swap $limit $ep $img "$@" --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl
+            sleep 2; docker logs rds; docker exec rds redis-cli ping; docker exec rds redis-cli MODULE LIST
+            cg=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' rds).scope
             peak() { echo "$1: peak $(cat $cg/memory.peak), now $(cat $cg/memory.current), $(grep -E '^(anon|file|kernel) ' $cg/memory.stat | paste -sd' ')"; }
             peak idle
-            b() { docker run --rm --network container:r $img redis-benchmark -q -c 50 -r 1000000 "$@" | tail -1; }
+            b() { docker run --rm --network container:rds --entrypoint redis-benchmark $img -q -c 50 -r 1000000 "$@" | tail -1; }
             # 50 clients; pages of 300 bytes (few rows) to 15 KB (50 rows), 6 KB being the usual 20-row page
             for round in 1 2 3; do
               for size in 6000 300 15000 6000; do
@@ -32,8 +38,8 @@ jobs:
               b -n 60000 SET search:city:__rand_int__ abcdefghijklmnopqrstuvwxyz EX 3600
               peak "round $round"
             done
-            docker exec r redis-cli INFO memory | grep -E '^(used_memory|used_memory_peak|used_memory_rss|maxmemory|mem_fragmentation_ratio|allocator_frag_ratio):'
-            docker exec r redis-cli INFO stats | grep evicted_keys; docker exec r redis-cli INFO keyspace
-            cat $cg/memory.events | paste -sd' '; docker inspect -f 'running={{.State.Running}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' r
-            docker rm -f r >/dev/null
+            docker exec rds redis-cli INFO memory | grep -E '^(used_memory|used_memory_peak|used_memory_rss|maxmemory|mem_fragmentation_ratio|allocator_frag_ratio):'
+            docker exec rds redis-cli INFO stats | grep evicted_keys; docker exec rds redis-cli INFO keyspace
+            cat $cg/memory.events | paste -sd' '; docker inspect -f 'running={{.State.Running}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' rds
+            docker rm -f rds >/dev/null
           done
