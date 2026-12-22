@@ -27,7 +27,7 @@ Claude works in three roles, each in its own thread, so the thread that reviews 
 | --- | --- | --- | --- |
 | Specs, process, close-out | **Claude director**: coordinator and spec threads, Opus 5.6, high effort. No application code. | `claude/*` | Specs from the template (with P1 queries), spec review fixes and their review-log rows. This file, `CLAUDE.md`, `docs/adr/`, BACKLOG.md. Sets Status `Approved` in the spec PR; creates the milestone and `NNN PR n: …` issues; writes the `docs(NNN): mark spec NNN Done …` PR and closes the milestone. Starts a developer thread per planned PR, and a reviewer thread when a PR's `CI ok` is green. |
 | Implementation | **Claude developer**: one thread per planned PR, Opus 5.6, medium effort | `claude/*` | One planned PR at a time from a merged spec: OpenAPI first (P6), code, tests named by requirement ID, review-log rows, the PR summary with measured numbers for the Outcome. Moves the spec to `Implementing` in its first PR. Fixes CI and staging deploys. |
-| Independent review | **Claude reviewer**: a fresh thread per review, Opus 5.6, medium effort | none | Sees only the diff, the repository and the spec, with no shared history with the author. Reviews every spec and code PR. Comments only: never approves, merges or pushes. |
+| Independent review | **Claude reviewer**: a fresh thread per review, Opus 5.6, medium effort | none | Sees only the PR, the repository and the spec, with no shared history with the author. Reviews every spec and code PR. Comments only: never approves, merges or pushes. |
 | Approval and merge | **Art** | `main` (squash) | Approves specs, prevention rules and categories by merging; merges every PR. |
 
 ### Work queue
@@ -40,11 +40,11 @@ Claude starts a new spec, or `NNN PR k`, when Art asks, and `NNN PR k` only when
 
 ### Handoff signals
 
-**TL;DR:** green CI starts the review; each new head commit gets one review comment, marked with its SHA.
+**TL;DR:** the author self-checks, green CI starts the review, and a PR gets [at most two](#two-reviews-at-most), each marked with the SHA it covers.
 
-- **Spec review.** When a spec PR's `CI ok` is green, the director starts a reviewer thread (Art doesn't). If no review carries `<!-- claude-review: <head_sha> -->` for the current head, the reviewer does a full review and posts one review, event `COMMENT`, starting `**[Independent AI review, Claude reviewer]**`: findings grouped as `blocker`, `should-fix`, `nit`; ready-to-paste review-log rows (fix column `TODO`, or one `none` row when clean); the marker last. The author fixes and commits the rows; each new head gets a new review until one is clean.
-- **Spec approved.** Once the review is clean, the director sets Status `Approved` (spec and BACKLOG.md) in the PR's last commit, so merging approves it. When Art asks for PR 1, the director creates the milestone and issues from section 9 ([Tracking on GitHub](#tracking-on-github)).
-- **Implementation review.** When a developer PR's `CI ok` is green, the director starts a reviewer thread: a light review, plus security for risky specs, posted the same way. The developer fixes or answers (at most 2 rounds), commits the rows and updates the summary; the director tells Art it's ready to merge.
+- **Spec review.** When a spec PR's `CI ok` is green, the director starts a reviewer thread (Art doesn't). The reviewer does a full review and posts one review, event `COMMENT`, starting `**[Independent AI review, Claude reviewer]**`: findings grouped as `blocker`, `should-fix`, `nit`; ready-to-paste review-log rows (fix column `TODO`, or one `none` row when there are no findings); last, the marker `<!-- claude-review: <head_sha> -->`. The author fixes and commits the rows. A new push alone doesn't start another review; [Two reviews at most](#two-reviews-at-most) says what does.
+- **Spec approved.** Once the last review is clean and its nits are fixed, the director sets Status `Approved` (spec and BACKLOG.md) in the PR's last commit, so merging approves it. That commit needs no review or marker. When Art asks for PR 1, the director creates the milestone and issues from section 9 ([Tracking on GitHub](#tracking-on-github)).
+- **Implementation review.** When a developer PR's `CI ok` is green, the director starts a reviewer thread: a light review, plus security for risky specs, posted the same way. The developer fixes or answers under the same two-review limit, commits the rows and updates the summary; the director tells Art it's ready to merge.
 - **Review-log conflicts.** `docs/review-log.md` is append-only. The still-open PR merges `main` into its own branch and keeps both sets of rows; nobody rewrites another thread's branch.
 - **No polling.** A thread works when Art or the director asks, or when its own PR gets activity. The last planned PR marks the spec Done if every Outcome number is measured; otherwise a Done PR follows, from the PR summaries, when Art asks.
 - **GitHub identity.** Every thread acts through Art's account, so reviews are told apart by prefix and marker. Reviews use event `COMMENT`, never `APPROVE` or `REQUEST_CHANGES`.
@@ -91,6 +91,18 @@ A fresh Claude reviewer thread reviews each PR before Art sees it, and posts its
 CI, not the reviewer, checks that every requirement has a test: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) (`make check-specs`) fails if a Done spec has a requirement with no test plan row or names a test that doesn't exist. It also checks the spec paperwork (P5), length (P9) and the "Fails when" cells (P10). A Go test checks every handler response against `api/openapi.yaml` (P6).
 
 The author fixes every real finding in the same PR and replies on the PR to any it disagrees with. The AI review never approves or merges.
+
+### Two reviews at most
+
+**TL;DR:** one complete review, then at most one check of the fixes. Needing a third means the process failed ([ADR 0008](docs/adr/0008-two-reviews-at-most.md)).
+
+1. **The author checks first.** Before asking for review, ask of every design step (in a code PR, every changed step): what if this is empty, old, repeated, or fails halfway? Write the answers under "Self-check" in the PR's `<details>`. Do the same for every fix before pushing it.
+2. **Review 1 covers everything once.** The reviewer checks every requirement in the PR against its design (or code) and its test, and the review includes a "Checked" list of what was covered and what wasn't.
+3. **Review 2 covers only the fixes** and what they affect: the diff since review 1's marker. It runs only if review 1 had a `blocker` or `should-fix`. It still reports an older problem it happens to see.
+4. **Nits never start a review.** A review with nothing above a nit is clean: the author fixes the nits, and the PR moves on.
+5. **A third review is an alarm, not a round.** It is needed when review 2 has a `blocker` or `should-fix`. Before it starts, the director tells Art, writes in the PR's "For Art" line which step above failed and why, and changes the rule that failed in the same PR, for Art to approve by merging.
+
+A change Art asks for after a review is reviewed too, but doesn't count towards the two.
 
 ## Learning from review findings
 

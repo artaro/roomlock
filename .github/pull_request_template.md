@@ -26,8 +26,13 @@
 
 <!-- Everything a reader may want but doesn't need first: each review finding and how it was resolved, benchmarks, screenshots, decisions and alternatives. Delete what doesn't apply. The whole body outside this block stays under 300 words (CI). -->
 
+**Self-check**
+
+<!-- Before review: for each design step (code PR: each changed step), what if it is empty, old, repeated, or fails halfway? One line each. Add a line for every review fix. Docs-only PRs: delete this. -->
+
 **Author checklist**
 
+- [ ] Self-check above is filled in, for every fix too
 - [ ] CI is green
 - [ ] AI review done at the level CONTRIBUTING.md sets for this kind of PR; findings fixed or answered
 - [ ] Findings logged in `docs/review-log.md` with a category
