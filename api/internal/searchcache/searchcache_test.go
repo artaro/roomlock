@@ -228,7 +228,7 @@ func TestSearchCache_R2_OddCitiesBypassRedis(t *testing.T) {
 	c.rdb.AddHook(commands)
 
 	unique := randomCity()
-	long := unique + strings.Repeat("x", maxCityBytes-len(unique)) // exactly 100 bytes
+	long := unique + strings.Repeat("x", 100-len(unique)) // the longest cached city
 	for i, city := range []string{"Bang\u212Ao\u212A", "\u00D6rebro", "Bangkok\xff", long + "x"} {
 		for range 2 {
 			mustSearch(t, c, search(city))
@@ -601,6 +601,7 @@ func TestSearchCache_R10_LogsChangesOfState(t *testing.T) {
 	p := newProxy(t)
 	fake := &fakeHotels{search: alwaysOneHotel}
 	c, logs := testCache(t, p.addr, fake, opTimeout)
+	c.quietTime = 200 * time.Millisecond // so the test needn't wait 5 s
 	p.down()
 	var wg sync.WaitGroup
 	for range 50 {
@@ -613,10 +614,28 @@ func TestSearchCache_R10_LogsChangesOfState(t *testing.T) {
 	p.up()
 	waitFor(t, "Redis to work again", func() bool {
 		mustSearch(t, c, search(randomCity()))
-		return !c.failing.Load()
+		return len(logs.levels(t)) > 1
 	})
 	if got := logs.levels(t); !slices.Equal(got, []string{"WARN", "INFO"}) {
 		t.Errorf("after Redis came back the log is %q, want WARN then INFO", got)
+	}
+
+	// Redis answers reads and refuses writes, as when its memory is full.
+	halfBroken := brokenRedis(t, func(name string) string {
+		switch name {
+		case "mget":
+			return "*2\r\n$-1\r\n$-1\r\n"
+		case "get":
+			return "$-1\r\n"
+		}
+		return "-OOM command not allowed\r\n"
+	})
+	c, logs = testCache(t, halfBroken, fake, slow)
+	for range 50 {
+		mustSearch(t, c, search(randomCity()))
+	}
+	if got := logs.levels(t); !slices.Equal(got, []string{"WARN"}) {
+		t.Errorf("50 searches with only writes failing logged %q, want one WARN", got)
 	}
 
 	silent := brokenRedis(t, func(string) string { return "" })

@@ -299,4 +299,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #137 | - | nit | design-gap | The text doesn't say whether checking the fix for a finding from an uncounted review counts, so a change Art asks for after review 2 can raise a false alarm | That check doesn't count either | - |
 | #137 | - | nit | spec-accuracy | ADR 0008 counts alarms only as second reviews with a `blocker` or `should-fix`, though step 5 now has a second trigger | The ADR counts each third review needed, and names the later changes step 4 covers | - |
 | #137 | - | nit | spec-accuracy | The `spec-accuracy` triage row says two of #137's nits were about older lines, but it was one nit about two lines | Row reworded, with the new total of seven | - |
+| #141 | 013 | should-fix | design-gap | When only some Redis calls fail, the last call's result flips the state several times per search, so the API logs about two lines per search instead of one per change of state (R10) | "Works again" needs 5 seconds without a failed call; a test where only writes fail expects one line; new rule P12 | P12 |
 <!-- review-log:end -->

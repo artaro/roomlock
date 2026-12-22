@@ -15,7 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -30,6 +30,7 @@ const (
 	versionTTL   = time.Hour             // outlives every page stored before it
 	opTimeout    = 50 * time.Millisecond // R8: the limit of one Redis call
 	queryTimeout = 5 * time.Second       // the shared second read, query and store
+	quietTime    = 5 * time.Second       // R10: Redis works again after this long without a failed call
 	maxCityBytes = 100                   // R2
 	cityPrefix   = "search:city:"        // + city: its version
 	pagePrefix   = "search:page:v1:"     // + hash: a page; raise v1 when page or row changes shape
@@ -50,7 +51,11 @@ type Cache struct {
 	logger    *slog.Logger
 	opTimeout time.Duration
 	flight    singleflight.Group
-	failing   atomic.Bool // the last Redis call failed (R10)
+	quietTime time.Duration // see note
+
+	mu          sync.Mutex // guards the state behind R10's log lines
+	failing     bool
+	lastFailure time.Time
 }
 
 type page struct {
@@ -82,6 +87,7 @@ func newCache(addr string, hotels Hotels, logger *slog.Logger, opTimeout time.Du
 		Hotels:    hotels,
 		logger:    logger,
 		opTimeout: opTimeout,
+		quietTime: quietTime,
 		rdb: redis.NewClient(&redis.Options{
 			Addr:        addr,
 			DialTimeout: opTimeout, ReadTimeout: opTimeout, WriteTimeout: opTimeout,
@@ -208,23 +214,35 @@ func (c *Cache) store(ctx context.Context, key, version string, results []hotel.
 	})
 }
 
-// call runs one Redis call with its time limit and logs when Redis starts
-// failing and when it works again (R10).
+// call runs one Redis call with its time limit.
 func (c *Cache) call(ctx context.Context, do func(context.Context) error) error {
 	opCtx, cancel := context.WithTimeout(ctx, c.opTimeout)
 	defer cancel()
 	err := do(opCtx)
-	switch {
-	case err == nil:
-		if c.failing.CompareAndSwap(true, false) {
-			c.logger.Info("search cache works again")
-		}
-	case ctx.Err() != nil:
-		// The client left; that says nothing about Redis.
-	case c.failing.CompareAndSwap(false, true):
-		c.logger.Warn("search cache failing, searching Postgres instead", "err", err)
+	if err == nil || ctx.Err() == nil { // else the client left, which says nothing about Redis
+		c.note(err)
 	}
 	return err
+}
+
+// note logs when Redis calls start failing and when they work again (R10).
+// One success isn't enough for "again": when only some calls fail, such as
+// every write to a full Redis, each search has both kinds, and would log both
+// lines.
+func (c *Cache) note(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case err != nil:
+		c.lastFailure = time.Now()
+		if !c.failing {
+			c.failing = true
+			c.logger.Warn("search cache failing, searching Postgres instead", "err", err)
+		}
+	case c.failing && time.Since(c.lastFailure) >= c.quietTime:
+		c.failing = false
+		c.logger.Info("search cache works again")
+	}
 }
 
 // decodePage returns the rows of a stored page, or false when it is missing,
