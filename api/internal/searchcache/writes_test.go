@@ -278,37 +278,45 @@ func TestSearchCache_R4_NextSearchShowsTheWrite(t *testing.T) {
 	shows("two holds expired", two, 1)
 }
 
-// afterCommit is the pool, but a transaction that has just committed runs then,
-// if set, and returns its error.
-type afterCommit struct {
+// commitHooks is the pool, with hooks around COMMIT when they are set.
+type commitHooks struct {
 	*pgxpool.Pool
-	then func() error
+	before func()       // runs as COMMIT starts
+	after  func() error // runs once it worked, and gives the caller its error
+	err    error        // what the last real COMMIT returned
+	timed  bool         // whether that COMMIT had a time limit
 }
 
-func (db *afterCommit) Begin(ctx context.Context) (pgx.Tx, error) {
+func (db *commitHooks) Begin(ctx context.Context) (pgx.Tx, error) {
 	tx, err := db.Pool.Begin(ctx)
 	return committedTx{tx, db}, err
 }
 
 type committedTx struct {
 	pgx.Tx
-	db *afterCommit
+	db *commitHooks
 }
 
 func (tx committedTx) Commit(ctx context.Context) error {
-	if err := tx.Tx.Commit(ctx); err != nil || tx.db.then == nil {
-		return err
+	if tx.db.before != nil {
+		tx.db.before()
 	}
-	return tx.db.then()
+	_, tx.db.timed = ctx.Deadline()
+	if tx.db.err = tx.Tx.Commit(ctx); tx.db.err != nil || tx.db.after == nil {
+		return tx.db.err
+	}
+	return tx.db.after()
 }
 
 // Spec 013 R4: the version changes when the client leaves right after the
-// commit, and when COMMIT worked but its answer was lost.
+// commit, and when COMMIT worked but its answer was lost. When the client
+// leaves during COMMIT, the write waits for it to finish. Otherwise the version
+// would change first, and a search in between would store the old rooms under it.
 func TestSearchCache_R4_VersionChangesWhateverHappensToTheCall(t *testing.T) {
 	addr := redisAddr(t)
 	d := newDatabase(t, true)
 	c, _ := testCache(t, addr, hotel.NewRepository(d.pool), slow)
-	db := &afterCommit{Pool: d.pool}
+	db := &commitHooks{Pool: d.pool}
 	g := d.guest(db, payment.NewFake(d.pool), pinned, c.SearchChanged)
 	lost := errors.New("connection lost")
 
@@ -341,24 +349,31 @@ func TestSearchCache_R4_VersionChangesWhateverHappensToTheCall(t *testing.T) {
 			}
 		},
 	} {
-		for _, clientLeaves := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s, client leaves %v", name, clientLeaves), func(t *testing.T) {
+		for _, event := range []string{"client leaves during COMMIT", "client leaves after COMMIT", "answer lost"} {
+			t.Run(name+", "+event, func(t *testing.T) {
 				city := randomCity()
 				write := prepare(d.roomType(city, 1, 1))
 				before := version(t, c, city)
 				ctx, leave := context.WithCancel(context.Background())
 				defer leave()
-				db.then = func() error {
-					if clientLeaves {
-						leave()
-						return nil
-					}
-					return lost
+				switch event {
+				case "client leaves during COMMIT":
+					db.before = leave
+				case "client leaves after COMMIT":
+					db.after = func() error { leave(); return nil }
+				case "answer lost":
+					db.after = func() error { return lost }
 				}
 				err := write(ctx)
-				db.then = nil
-				if !clientLeaves && !errors.Is(err, lost) {
+				db.before, db.after = nil, nil
+				if event == "answer lost" && !errors.Is(err, lost) {
 					t.Errorf("the write returned %v, want the lost COMMIT", err)
+				}
+				if db.err != nil {
+					t.Errorf("COMMIT stopped with the client: %v", db.err)
+				}
+				if !db.timed {
+					t.Error("COMMIT has no time limit")
 				}
 				if version(t, c, city) == before {
 					t.Error("the city kept its version")

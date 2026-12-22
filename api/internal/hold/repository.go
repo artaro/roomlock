@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/artaro/roomlock/api/internal/db"
 )
 
 // DB is the subset of pgx used here; *pgxpool.Pool satisfies it.
@@ -41,7 +43,7 @@ func (r *Repository) searchChanged(ctx context.Context, cities []string) {
 // stopped being full, and nothing when no night did (spec 013 section 6.3).
 // free holds each night's free rooms while there is one more than when it is
 // taken: before a hold, or after a release or a cancellation. So 1 means the
-// night's last room. It takes no lock.
+// night's last room. It takes no row lock.
 func CitiesChanged(ctx context.Context, tx pgx.Tx, roomTypeID int64, free []int) ([]string, error) {
 	if !slices.Contains(free, 1) {
 		return nil, nil
@@ -84,7 +86,7 @@ func (r *Repository) CreateHold(ctx context.Context, in CreateInput, now time.Ti
 	now = now.UTC()
 	var res CreateResult
 	var changed []string
-	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, r.db, func(tx pgx.Tx) error {
 		// 1. One user at a time: closes the same-key replay race on the last
 		// room (R8) and parallel requests that would bypass the cap (R15),
 		// without blocking other users.
@@ -281,7 +283,7 @@ func (r *Repository) ExpireHolds(ctx context.Context, now time.Time, batchSize i
 	}
 	var expired, nights int
 	var changed []string
-	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, r.db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, expireSQL, now.UTC(), batchSize).Scan(&expired, &nights, &changed)
 	})
 	r.searchChanged(ctx, changed) // even on an error: COMMIT may have worked

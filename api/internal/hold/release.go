@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/artaro/roomlock/api/internal/db"
 )
 
 // ReleaseHold gives up the caller's active hold and puts its room back on
@@ -16,7 +18,7 @@ import (
 func (r *Repository) ReleaseHold(ctx context.Context, id, userID int64, now time.Time) (Hold, error) {
 	now = now.UTC()
 	var changed []string
-	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, r.db, func(tx pgx.Tx) error {
 		var status string
 		var expiresAt time.Time
 		var roomTypeID int64

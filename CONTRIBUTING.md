@@ -160,6 +160,7 @@ A rule takes the strongest form that works: **a CI check** (can't be forgotten),
 | P10 | `missing-edge-test`, `test-robustness` | #15, #16, #18, #22, #24, #25, #27, #28, #35, #42, #66, #68, #84, #102, #108, #111 (48 findings) | CI check ([`scripts/check_spec_tests.py`](scripts/check_spec_tests.py)) and spec template item | From spec 013 on, every row of the section 8 test plan has a "Fails when" cell naming the wrong behaviour its test catches, and the author breaks the code once to watch the test fail before review. |
 | P11 | `test-robustness` | #108, #111, #118 | Spec template item (section 10) | From spec 021 on, where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated from the others, or the order they must run in and what enforces it. |
 | P12 | `design-gap` | #141 | PR template item (Self-check) | For every outside service that one request calls more than once (Redis, the broker, the payment provider), the self-check says what happens when some of those calls fail and the others work, and a test covers that mix. All calls failing is a different case. |
+| P13 | `concurrency` | #102 (blocker), #142 | CLAUDE.md rule | A step that must finish once it has started (`COMMIT`, cleanup, telling another system about a change) runs on a context detached from its caller, with a time limit, and a test cancels the caller at that step. |
 
 ### Triaged patterns
 
@@ -181,7 +182,7 @@ A repeating pattern with no prevention rule fails CI until it is decided here (s
 | `blocker: #35` | #35 | Five deploy-design blockers in spec 007 (RBAC scope, first-deploy seeding, reseed window, rollback target, run order). Fixed before code; 007's fire drills and staging checks exercise those paths. |
 | `blocker: #57` | #57 | A rollout plan changed `api/openapi.yaml` without regenerating the web schema. CI's generated-types check (006 R1) already fails that. |
 | `blocker: #86` | #86 | `seed -reset` restarted booking IDs that payment keys were built from. Fixed in spec 010 with a random `payment_key`, covered by its seed reset test. |
-| `blocker: #102` | #102 | Two shutdown paths ran cleanup on a cancelled context. Fixed in spec 012's design. Now category `concurrency`: if it repeats, the PR that logs it proposes a CLAUDE.md rule that cleanup after cancellation runs on a fresh context with a timeout. |
+| `blocker: #102` | #102 | Two shutdown paths ran cleanup on a cancelled context. Fixed in spec 012's design. Now category `concurrency`. #142 repeated it with a `COMMIT` that stopped waiting when the client left: rule P13. |
 | `blocker: #118` | #118 | A Traefik rule on `POST /login` missed Server Actions sent to other pages (Next.js routes actions by ID, not URL). Fixed in spec 021 by limiting in the API; lesson in `docs/learn/021-sign-in-limits-and-security-headers.md`. If a guard in front of the app is bypassed again, the PR that logs it proposes a spec template item listing every route into the guarded code. |
 | `other: concurrency` | #99 | Promoted to the category `concurrency`. |
 | `other: design-gap` | #68 | Promoted to the category `design-gap`. |

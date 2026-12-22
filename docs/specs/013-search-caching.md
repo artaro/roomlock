@@ -189,7 +189,7 @@ SearchChanged func(ctx context.Context, cities []string)
 
 - **`CreateHold`** already reads each night's free rooms under lock. Any `1` counts, once every night has passed the check: a refused `[1, 0]` stay doesn't (R6).
 - **`ReleaseHold` and `Cancel`** add `RETURNING total - held - booked` to the inventory `UPDATE`; any `1` counts. `confirm` shares `moveNights` with `Cancel` but reports nothing (R6).
-- **The city**, for these three, comes from its own `SELECT` in the same transaction, only when a night counts, and takes no lock. A join in the existing `FOR UPDATE` queries would lock hotel rows.
+- **The city**, for these three, comes from its own `SELECT` in the same transaction, only when a night counts, and takes no row lock. A join in the existing `FOR UPDATE` queries would lock hotel rows.
 - **`ExpireHolds`** gains one column:
 
 ```sql
@@ -211,7 +211,7 @@ SELECT (SELECT COUNT(*)::int FROM marked)   AS expired_holds,
 
 On the seed: `{}` when a room was still free, `{Bangkok}` for both holds of a full 2-room type, `{}` for an empty sweep.
 
-`SearchChanged` runs after `pgx.BeginFunc` returns, even with an error: a connection lost during `COMMIT` can hide a success, and an extra version change only costs misses. `Cancel` calls it before the refund, which can take 5 seconds. The call sends one pipeline (`SET key <random> EX 3600` per city) on a detached context.
+`COMMIT` runs on a detached context with a 5-second limit, because pgx abandons a cancelled `COMMIT` that Postgres may still finish, and the version would then change first. `SearchChanged` runs after the transaction returns, even with an error: a connection lost during `COMMIT` can hide a success, and an extra version change only costs misses. `Cancel` calls it before the refund, which can take 5 seconds. The call sends one pipeline (`SET key <random> EX 3600` per city) on a detached context.
 
 **Missing values (P3).** `MGET` returns `nil` for a missing key: a missing version becomes `""`, a missing page is a miss. `photo` and `rating` are pointers, so `null` and `0` both survive the JSON round trip. `changed_cities` scans into `[]string` and is never NULL. An empty result is stored and returned as `[]` (002 R8).
 
@@ -274,7 +274,7 @@ Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`. In CI, 
 | R2 | Kelvin-sign Bangkok, `Ö`, 101 bytes | `TestSearchCache_R2_OddCitiesBypassRedis` | A non-ASCII city writes or reads any key |
 | R3 | TTL of a page, of an empty page, and after a failing query | `TestSearchCache_R3_StoresOnlySuccess` | The TTL is missing or over 60 s, or an error is stored |
 | R4 | Search, write, search: the last room held, released, expired and cancelled through the real services | `TestSearchCache_R4_NextSearchShowsTheWrite` | One of the four writes doesn't report its city |
-| R4 | Client gone right after commit; `COMMIT` that succeeds but returns an error | `TestSearchCache_R4_VersionChangesWhateverHappensToTheCall` | The version change uses the client's context, or is skipped on an error |
+| R4 | Client gone during and right after `COMMIT`; `COMMIT` that succeeds but returns an error | `TestSearchCache_R4_VersionChangesWhateverHappensToTheCall` | `COMMIT` or the version change uses the client's context, or is skipped on an error |
 | R4, R5 | 6.2's race of 600 writes and 8 readers, with `-race` | `TestSearchCache_R4_RacingSearches` | The version changes before the commit |
 | R4 | The whole API on its own database: a hold and a cancellation | `TestAPI_R4_WritesReachTheCache` | `cmd/api` doesn't connect holds or bookings to the cache |
 | R5 | Fake repository paused in 6.2's three steps | `TestSearchCache_R5_SlowSearchCantStoreOldRooms` | Pages are deleted instead of versioned, or the version is read after the query |
@@ -343,4 +343,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: After the second review (#136): the second read compares versions; `v1` is in the page key only; CI fails without `TEST_REDIS_ADDR`.
 - 2026-12-22: Status Approved after a clean third review (#136).
 - 2026-12-22: Implementing (PR 1). No requirement changed; after review (#141), 6.4 says when R10's "work again" line is logged.
-- 2026-12-22: PR 2. No requirement changed. Section 8 gains two tests: `cmd/api` connects both writers to the cache (R4), and a sweep whose second city loses its version (R8, rule P12).
+- 2026-12-22: PR 2. No requirement changed. Section 8 gains two tests: `cmd/api` connects both writers to the cache (R4), and a sweep whose second city loses its version (R8, rule P12). After review (#142), 6.3 says that `COMMIT` no longer stops with the client.

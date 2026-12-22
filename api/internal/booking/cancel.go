@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/artaro/roomlock/api/internal/db"
 	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/payment"
 )
@@ -26,7 +27,7 @@ func (s *Service) Cancel(ctx context.Context, id, userID int64, now time.Time) (
 	now = now.UTC()
 	var job *refundJob
 	var changed []string
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		var owned bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bookings WHERE id = $1 AND user_id = $2)`,
 			id, userID).Scan(&owned); err != nil {
