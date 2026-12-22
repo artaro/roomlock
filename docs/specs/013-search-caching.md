@@ -49,13 +49,13 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md): cache-a
 
 - `api/internal/searchcache`: a cache in front of `hotel.Repository.Search`, and the version change after writes.
 - `internal/hold` and `internal/booking` report the cities a transaction changed.
-- `REDIS_ADDR` in `internal/config`; Redis in Compose, CI and staging; a runbook drill.
+- `REDIS_ADDR`; Redis in Compose, CI and staging; a runbook drill.
 - A pointer to R4 and R8 in 002 (R2) and 004 (R10), because search may now briefly lag Postgres.
 
 **Out of scope**
 
 - `GET /hotels/{id}`: p95 is already 1.2 ms (004), and it shows the live room count.
-- Caching in Next.js, a CDN or the browser: a hold can't invalidate them. The web keeps `no-store` (006).
+- Caching in Next.js, a CDN or the browser: a hold can't invalidate them.
 - Hit-rate metrics: spec 014. Load tests: spec 018.
 - 021's rate-limit buckets in Redis, Redis authentication and high availability: spec 017.
 
@@ -72,9 +72,9 @@ A "cached page" is one stored search result. "City" means the search's trimmed `
 | R5 | R4 SHALL hold even when a search that read Postgres before the commit stores its result later, or is still running when the new search starts. |
 | R6 | WHEN a write leaves every night as it was, free or full (a hold that leaves a room, a confirmation, a declined payment, a replayed or refused request), THE city's version SHALL stay the same. |
 | R7 | WHEN 200 identical searches with no cached page arrive at one API process at once, THE API SHALL run exactly 1 Postgres query and answer all 200 from it. WHEN the client whose request started the query disconnects, THE others SHALL still get their answer. |
-| R8 | WHEN Redis refuses connections, never answers, or returns an error, `GET /hotels`, `/holds` and `/bookings` SHALL return the same statuses and bodies as without a cache, and `GET /readyz` SHALL NOT depend on Redis. Each Redis call SHALL end within 50 ms; a search SHALL make at most 2 and a write at most 1. WHEN a version change is lost, this way or because the process died, search SHALL show the change at most 65 seconds after its commit. WHEN Redis is back, THE API SHALL use it again within 5 seconds, without a restart. |
-| R9 | WHEN a cached page can't be decoded, THE API SHALL treat it as missing and replace it. |
-| R10 | `REDIS_ADDR` SHALL be read at startup, after `KAFKA_BROKERS`. Unset or empty: no cache, and one `warn` line `search cache disabled`. Otherwise it SHALL be one `host:port`, checked as 012 R16 checks a broker (whitespace first, then the entry); anything else stops the API with an error naming `REDIS_ADDR`. THE API SHALL start even when Redis is unreachable. It SHALL log one `warn` line when Redis calls start failing and one `info` line when they work again, not one per request. |
+| R8 | WHEN Redis refuses connections, never answers, or returns an error, `GET /hotels`, `/holds` and `/bookings` SHALL return the same statuses and bodies as without a cache, and `GET /readyz` SHALL NOT depend on Redis. Each Redis call SHALL end within 50 ms; a search SHALL make at most 3 and a write at most 1. WHEN a version change is lost, this way or because the process died, search SHALL show the change within 65 seconds of its commit. WHEN Redis is back, THE API SHALL use it again within 5 seconds, without a restart. |
+| R9 | WHEN a cached page can't be decoded or has no `rows` array (`null`, `{}`), THE API SHALL treat it as missing and replace it. |
+| R10 | `REDIS_ADDR` SHALL be read at startup, after `KAFKA_BROKERS`. Unset or empty: no cache, and one `warn` line `search cache disabled`. Otherwise it SHALL be one `host:port`, checked as 012 R16 checks a broker (whitespace first, then the entry); anything else stops the API with an error naming `REDIS_ADDR`. THE API SHALL start even when Redis is unreachable. It SHALL log one `warn` line when Redis calls start failing and one `info` line when they work again; a call ended by its client leaving is not a failure. |
 | R11 | Measured as in section 6.6: (a) a cached search SHALL have p95 under 5 ms; (b) an uncached one p95 under 100 ms (002 R15's limit); (c) a hold that takes the last room and a release that returns it SHALL each have p95 under 25 ms (009 R14's limit). |
 | R12 | `docker compose up`, CI's Go tests and CI's stack tests SHALL run with the cache on. |
 | R13 | Staging SHALL run one Redis pod with no persistence, 32 MB of `maxmemory` and a 64 MiB memory limit, keeping all limits within 012 R21's 2,560 MiB. WHEN that pod is scaled to 0, a search and a hold on the site SHALL still work. |
@@ -83,35 +83,37 @@ A "cached page" is one stored search result. "City" means the search's trimmed `
 
 - **Order of checks:** validation runs first (002 R10, 003 R12), so a `400` never touches Redis.
 - **Repeated, empty and malformed parameters** keep 003's rules. An empty optional parameter equals an omitted one, `stars=5,4,4` equals `4,5`, and `minPrice=4000` equals `4000.00`, so each pair shares a page.
-- **City boundary:** 100 bytes is cached and 101 is not. `BANGKOK` and `bangkok` share a page. Every seeded city is ASCII (6.1).
+- **City:** 100 bytes is cached and 101 is not. `BANGKOK` and `bangkok` share a page. See 6.1.
 - **Made-up searches:** a script can fill Redis with junk. At 32 MB Redis evicts the pages closest to expiry, so real searches miss more often.
 - **A version key is missing** (never set, expired, evicted, or Redis restarted): it counts as the empty string, which is safe (6.2).
 - **A stale page can't oversell:** the hotel page shows live numbers, and `POST /holds` checks Postgres under a lock (009 R3).
-- **Redis is down during a rush:** searches are not grouped, so Postgres sees today's load.
+- **Redis is down in a rush:** nothing is grouped, so Postgres sees today's load.
 - **Reseeding** (nightly on staging), hand-written SQL, and an old API pod in the deploy that turns the cache on don't change versions: right again within 65 seconds.
-- **Two API pods during a deploy** share Redis but group searches separately, so a herd costs at most 2 queries.
+- **Two API pods during a deploy** group searches separately, so a herd costs at most 2 queries.
 
 ### Assumptions
 
 - Only `CreateHold`, `ReleaseHold`, `ExpireHolds` and `Cancel` change free rooms. Only the seed changes prices or hotels.
-- One Redis instance: a replica could return an old version.
+- One Redis instance; a replica could return an old version.
 
 ## 6. Design
 
 ### 6.1 Reading
 
-`searchcache.Cache` implements the handler's `Hotels` interface; `Detail` passes straight to the repository. With `REDIS_ADDR` unset, `cmd/api` passes the repository itself, as today.
+`searchcache.Cache` implements the handler's `Hotels` interface; `Detail` passes straight to the repository. Without `REDIS_ADDR`, `cmd/api` passes the repository itself.
 
 | Key | Value | TTL |
 | --- | --- | --- |
 | `search:v1:city:<city>` | the city's version, a random string | 1 hour, restarted by each change |
-| `search:v1:page:<sha256>` | JSON: the version the page was read under, and up to `limit + 1` rows | 60 seconds |
+| `search:v1:page:<sha256>` | JSON: `version`, the one the page was read under, and `rows`, up to `limit + 1` | 60 seconds |
 
 1. `MGET` the version and the page in one round trip, **before** any query.
 2. If the page's version equals the city's version, answer from it.
-3. Otherwise run the query through `singleflight`, then store the result with the version from step 1.
+3. Otherwise enter `singleflight`, read the page once more, and if it is still missing run the query and store the result with the version from step 1.
 
 The hash covers a JSON array of every field in R2. The cursor's `fingerprint` (003 R10) won't do: it leaves out `limit` and the cursor position, lowercases Unicode, and keeps only 48 bits.
+
+**`v1` is the stored shape.** Any change to it, such as a new `hotel.Result` field, raises it, because old and new pods share Redis during a deploy.
 
 **Rows need their sort key.** `hotel.Result.SortKey` is tagged `json:"-"`, so plain JSON would drop it and the next page's cursor would fail. The stored row wraps it:
 
@@ -122,7 +124,7 @@ type row struct {
 }
 ```
 
-**Why only ASCII cities.** The query compares `lower(city)`, which depends on the database's locale. Go lowercases `U+212A` (the Kelvin sign, which looks like K) to `k`:
+**Why only ASCII cities.** `lower(city)` in the query depends on the database's locale. Go lowercases `U+212A`, the Kelvin sign, to `k`:
 
 ```sql
 SELECT lower(U&'BANG\212AO\212A') = 'bangkok' AS c_utf8,
@@ -131,9 +133,9 @@ SELECT lower(U&'BANG\212AO\212A') = 'bangkok' AS c_utf8,
 --  t      | f
 ```
 
-With Go's rules in the key and a `C` locale in Postgres, one search for Bangkok spelled with Kelvin signs would store "no hotels" as Bangkok's page. ASCII letters are safe in both.
+With Go's rules in the key and a `C` locale in Postgres, one search with Kelvin signs would store "no hotels" as Bangkok's page. ASCII letters are safe in both.
 
-**One query for a herd (R7).** `singleflight.Do` with the key `version + "|" + page key`. The query runs on a context detached from the client, with a 5-second limit covering the query and the store. `Do`, not `DoChan`, so a panic reaches the router's `Recoverer`. Callers share one slice, so they must not modify it.
+**One query for a herd (R7).** `singleflight.Do` with the key `version + "|" + page key`. Without the second read, a search that missed but arrived after the first query finished would run another: 152 of 200 prototype herds did with a 1 ms query, and none with it. The query runs on a context detached from the client, with a 5-second limit covering the second read, the query and the store. `Do`, not `DoChan`, so a panic reaches the router's `Recoverer`. Callers share one slice, so they must not modify it.
 
 ### 6.2 Versions
 
@@ -143,7 +145,7 @@ With Go's rules in the key and a `C` locale in Postgres, one search for Bangkok 
 2. A hold takes the room, commits, and deletes the cached page.
 3. The search wakes up and stores "1 room left" for 60 seconds.
 
-With versions, step 3 stores the page under the old version, so nobody reads it. The reader gets its version before its query and the writer changes it after its commit, so a search that sees the new version also sees the new rooms. The prototype replayed this order:
+With versions, step 3 stores the page under the old version, so nobody reads it. The reader gets its version before its query and the writer changes it after its commit, so a search that sees the new version also sees the new rooms. Replayed in the prototype:
 
 ```
 delete the entry:   a new search after the hold shows 1 hotels (the truth is 0)
@@ -152,28 +154,30 @@ change the version: a new search after the hold shows 0 hotels (the truth is 0)
 
 It also raced 600 holds and releases of a hotel's only room against 8 constant readers:
 
-| Design | Wrong right after the write | Still wrong 10 ms later |
-| --- | --- | --- |
-| Version changed after commit, grouped by version (this spec) | 0 of 600 | 0 of about 300 |
-| Version changed before commit | 445 of 600 | 215 of about 300 |
-| Grouped without the version | 2 of 600 | 0 of about 300 |
+```
+design                                   | wrong right after | still wrong 10 ms later
+this spec                                |   0 of 600        |   0 of about 300
+version changed before the commit        | 445 of 600        | 215 of about 300
+singleflight's key without the version   |   2 of 600        |   0 of about 300
+```
 
-So `singleflight`'s key holds the version: otherwise a search can join a query that started before the hold.
+In the last row, a search joined a query that had started before the hold.
 
 **The version is random (`crypto/rand.Text`), not a counter.** A counter that expired would restart at 1 and could match an old page. A version outlives every page stored before it (1 hour against 65 seconds), so when it expires no old page is left to match the empty version. Eviction uses `volatile-ttl`, which drops the keys closest to expiry first: pages before versions.
 
 ### 6.3 Which writes change search
 
-Search shows a room type when `total - held - booked > 0` on every night, and never shows how many are left. So only a change between 0 and 1 or more matters. Checked on the default seed by taking one room for 898 random 3-night stays and comparing the city's results before and after:
+Search shows a room type when `total - held - booked > 0` on every night, but not how many are left, so only a change between 0 and 1 or more matters. Checked on the default seed: take one room for 898 random 3-night stays, and compare the city's results:
 
-| A night went from 1 free room to 0 | The city's search changed | Stays |
-| --- | --- | --- |
-| no | no | 801 |
-| no | yes | 0 |
-| yes | no | 64 |
-| yes | yes | 33 |
+```
+a night went from 1 to 0 | the city's search changed | stays
+no                       | no                        | 801
+no                       | yes                       |   0
+yes                      | no                        |  64
+yes                      | yes                       |  33
+```
 
-The rule never misses a change, and it spares most of the cache: only 10.1% of the seed's 108,264 bookable 3-night stays have a night with exactly one free room.
+No change was missed. Only 10.1% of the seed's 108,264 bookable 3-night stays have a night with exactly one free room.
 
 `hold.Repository` and `booking.Service` each get one field, `nil` when there is no cache:
 
@@ -183,8 +187,9 @@ The rule never misses a change, and it spares most of the cache: only 10.1% of t
 SearchChanged func(ctx context.Context, cities []string)
 ```
 
-- **`CreateHold`** already reads each night's free rooms under lock; any `1` counts.
+- **`CreateHold`** already reads each night's free rooms under lock. Any `1` counts, once every night has passed the check: a refused `[1, 0]` stay doesn't (R6).
 - **`ReleaseHold` and `Cancel`** add `RETURNING total - held - booked` to the inventory `UPDATE`; any `1` counts. `confirm` shares `moveNights` with `Cancel` but reports nothing (R6).
+- **The city**, for these three, comes from its own `SELECT` in the same transaction, only when a night counts, and takes no lock. A join in the existing `FOR UPDATE` queries would lock hotel rows.
 - **`ExpireHolds`** gains one column:
 
 ```sql
@@ -204,9 +209,9 @@ SELECT (SELECT COUNT(*)::int FROM marked)   AS expired_holds,
              WHERE r.was_full) AS changed_cities
 ```
 
-Run on the seed: expiring a hold where a room was still free returned `{}`, expiring both holds of a full 2-room type returned `{Bangkok}`, and an empty sweep returned `{}`.
+On the seed: `{}` when a room was still free, `{Bangkok}` for both holds of a full 2-room type, `{}` for an empty sweep.
 
-`SearchChanged` runs after `pgx.BeginFunc` returns, even with an error: a connection lost during `COMMIT` can hide a successful commit, and an extra version change only costs misses. It sends one pipeline, `SET key <random> EX 3600` per city, on a detached context.
+`SearchChanged` runs after `pgx.BeginFunc` returns, even with an error: a connection lost during `COMMIT` can hide a success, and an extra version change only costs misses. `Cancel` calls it before the refund, which can take 5 seconds. The call sends one pipeline (`SET key <random> EX 3600` per city) on a detached context.
 
 **Missing values (P3).** `MGET` returns `nil` for a missing key: a missing version becomes `""`, a missing page is a miss. `photo` and `rating` are pointers, so `null` and `0` both survive the JSON round trip. `changed_cities` scans into `[]string` and is never NULL. An empty result is stored and returned as `[]` (002 R8).
 
@@ -230,14 +235,13 @@ redis.Options{
 }
 ```
 
-Every call also gets a 50 ms context. If the `MGET` fails, the search goes to Postgres and stores nothing, because it has no version. After 200 failed calls the client worked again 1 second after Redis started. go-redis prints each failed dial to stderr, so `redis.SetLogger` gets a logger that drops them.
+Every call also gets a 50 ms context. If the `MGET` fails, the search has no version, so it goes to Postgres and stores nothing. After 200 failed calls the client worked again 1 second after Redis started. go-redis prints each failed dial to stderr; a no-op `redis.SetLogger` stops that.
 
 ### 6.5 Running it
 
-- **Compose:** image `redis:8.12.2-alpine`, with `redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl`.
-- **CI:** the `api` and `stack` jobs run the same image as a service with its default flags, because GitHub services can't take a command.
-- **Staging:** `deploy/base/redis.yaml`, a Service and a one-replica Deployment with Compose's flags, running as the image's `redis` user (999:1000) with a read-only root filesystem and no volume. The strategy is `Recreate`, because with two pods a version could be written to one and read from the other. The API gets `REDIS_ADDR=redis:6379`. A deploy doesn't wait for it.
-- **Memory:** a 20-row page takes about 6 KB in Redis, so 32 MB holds about 5,000. Limits today add up to 2,496 MiB (012 section 11), so 64 more is exactly 2,560. Spec 014 will need a new budget.
+- **Compose and CI:** image `redis:8.12.2-alpine`, with `redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl`. In CI's `api` and `stack` jobs it is a service with that `command`.
+- **Staging:** `deploy/base/redis.yaml`, a Service and a one-replica Deployment with Compose's flags, running as the image's `redis` user (999:1000) with a read-only root filesystem and no volume. The strategy is `Recreate`, because with two pods a version could be written to one and read from the other. The API gets `REDIS_ADDR=redis:6379`; a deploy doesn't wait for Redis.
+- **Memory:** a 20-row page took about 6 KB in Redis 7.0, so 32 MB holds about 5,000. PR 3 fills 8.12.2 past 32 MB and records its peak before setting the pod's 64 MiB. Limits today add up to 2,496 MiB (012 section 11), so this reaches exactly 2,560, and spec 014 will need a new budget.
 - **Contract:** the response doesn't change. `GET /hotels` in `api/openapi.yaml` says results can lag by up to 65 seconds, with a patch version bump and regenerated web types.
 
 ### 6.6 Measurements (R11)
@@ -254,14 +258,14 @@ Local API, Postgres and Redis, default seed after `ANALYZE`, sequential requests
 | --- | --- | --- | --- |
 | Version per city (chosen) vs deleting pages | Safe against slow searches | One hotel's change drops its whole city | Version (6.2) |
 | Change the version directly after commit (chosen) vs an event through 012's outbox | Visible before the guest's response; no `hold.*` events | A crash or a Redis failure at that moment loses it | Direct. The outbox takes 305 ms at p50 (012 R19), so a guest could hold the last room and still see it |
-| TTL only | Simplest | A sold-out room shows for up to a minute | Only as the safety net |
+| TTL only | Simplest | A sold-out room shows for a minute | Only as the safety net |
 | Version in Postgres, changed in the transaction | Can't be lost | Holds in one city lock the same row, and hits still query Postgres | Redis |
 | Version per city and night | January stays cached when a December night sells out | Up to 30 more keys per search | Per city, until 014's hit rate says otherwise |
-| `REDIS_ADDR` (chosen) vs `REDIS_URL` | One `host:port` with a check we already have | No password or TLS | `REDIS_ADDR`. go-redis reads `redis:6379`, a URL missing its scheme, as `localhost:6379` with no error |
+| `REDIS_ADDR` (chosen) vs `REDIS_URL` | A check we already have | No password or TLS | `REDIS_ADDR`. As a URL, go-redis silently reads `redis:6379` as `localhost:6379` |
 
 ## 8. Test plan
 
-Go tests use real Redis and Postgres, and skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`.
+Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`.
 
 | Requirement | How it is proven | Test name or measurement | Fails when |
 | --- | --- | --- | --- |
@@ -269,44 +273,44 @@ Go tests use real Redis and Postgres, and skip locally without `TEST_REDIS_ADDR`
 | R2 | Table: change one field at a time; equal spellings | `TestSearchCache_R2_KeySeparatesSearches` | A field is missing from the key, or equal searches get two pages |
 | R2 | Kelvin-sign Bangkok, `Ö`, 101 bytes | `TestSearchCache_R2_OddCitiesBypassRedis` | A non-ASCII city writes or reads any key |
 | R3 | TTL of a page, of an empty page, and after a failing query | `TestSearchCache_R3_StoresOnlySuccess` | The TTL is missing or over 60 s, or an error is stored |
-| R4 | Search, write, search, for the last room held, released, expired and cancelled through the real services | `TestSearchCache_R4_NextSearchShowsTheWrite` | One of the four writes doesn't report its city |
-| R4 | Client context cancelled right after commit; `COMMIT` that succeeds but returns an error | `TestSearchCache_R4_VersionChangesWhateverHappensToTheCall` | The version change uses the client's context, or is skipped on an error |
+| R4 | Search, write, search: the last room held, released, expired and cancelled through the real services | `TestSearchCache_R4_NextSearchShowsTheWrite` | One of the four writes doesn't report its city |
+| R4 | Client gone right after commit; `COMMIT` that succeeds but returns an error | `TestSearchCache_R4_VersionChangesWhateverHappensToTheCall` | The version change uses the client's context, or is skipped on an error |
 | R4, R5 | 6.2's race of 600 writes and 8 readers, with `-race` | `TestSearchCache_R4_RacingSearches` | The version changes before the commit |
 | R5 | Fake repository paused in 6.2's three steps | `TestSearchCache_R5_SlowSearchCantStoreOldRooms` | Pages are deleted instead of versioned, or the version is read after the query |
 | R5 | A search starts after the version changed, while an old query is paused | `TestSearchCache_R5_NewSearchDoesNotJoinOldQuery` | `singleflight`'s key leaves out the version |
-| R6 | Each write in R6 | `TestSearchCache_R6_VersionStaysTheSame` | A confirmation, or a hold that leaves a room, changes the version |
-| R7 | 200 goroutines; a counting fake that waits until all have started | `TestSearchCache_R7_HerdRunsOneQuery` | More than 1 query runs |
+| R6 | Each write in R6, and a refused stay with nights `[1, 0]` | `TestSearchCache_R6_VersionStaysTheSame` | A confirmation, a refusal, or a hold that leaves a room changes the version |
+| R7 | 50 herds of 200 goroutines released together, each herd in its own city; a counting fake that answers after 1 ms | `TestSearchCache_R7_HerdRunsOneQuery` | Any herd runs more than 1 query: no `singleflight`, or no second read |
 | R7 | The first caller's context is cancelled | `TestSearchCache_R7_FirstClientLeaves` | The others get `context canceled` |
-| R8 | HTTP: a closed port, a listener that never answers, a server that returns errors; search, hold, release, booking, `/readyz` | `TestSearchCache_R8_RedisDown` | A status or body changes, or a search takes over 100 ms longer than its query |
+| R8 | HTTP: a closed port, a listener that never answers, a server that returns errors; search, hold, release, booking, `/readyz` | `TestSearchCache_R8_RedisDown` | A status or body changes, or a search takes over 150 ms longer than its query |
 | R8 | A lost version change, with the page's TTL read back; then a proxy to Redis closed and reopened | `TestSearchCache_R8_LostChangeAndRecovery` | A page can outlive 60 s, or the client stays broken for over 5 s |
-| R9 | A page overwritten with `{` and with `null` | `TestSearchCache_R9_BrokenPageIsReplaced` | The search fails, or the broken page stays |
+| R9 | A page overwritten with `{`, `null` and `{}`, in a city with no version | `TestSearchCache_R9_BrokenPageIsReplaced` | The search fails, answers "no hotels", or the broken page stays |
 | R10 | Table: unset, empty, whitespace, no port, port 0 and 65536, two entries, valid | `TestLoad_R10_RedisAddr` | A bad value starts the API, or the error doesn't name `REDIS_ADDR` |
-| R10 | 50 searches with Redis down, then up | `TestSearchCache_R10_LogsChangesOfState` | One line per request, or none |
+| R10 | 50 searches with Redis down, then up; a client that leaves during `MGET` | `TestSearchCache_R10_LogsChangesOfState` | One line per request, none, or a `warn` for the client that left |
 | R10 | `cmd/api` with no `REDIS_ADDR`, and with an unreachable one | `TestAPI_R10_StartsWithoutRedis` | The API won't start, or the `warn` line is missing |
 | R11 | Measured as in 6.6 | PR 2's body and section 11 | A p95 is over its limit |
 | R12 | CI: both jobs with Redis; `stack` then fails if Redis holds no `search:v1:page:*` key | Existing `006 R27`, `011 R24` and `020 R19` tests | A page breaks with the cache on, or the cache was off |
-| R13 | Shell checks, admin mode | `013 R13: search pages are cached in Redis`, `012 R21: memory limits and node usage fit the budget` | No page is stored after a search on the site, a flag is missing, or limits pass 2,560 MiB |
+| R13 | Admin-mode shell checks | `013 R13: search pages are cached in Redis`, `012 R21: memory limits and node usage fit the budget` | No page is stored after a search on the site, a flag is missing, or limits pass 2,560 MiB |
 | R13 | Drill by Art, recorded in section 11 | Runbook "Drill: Redis down" | A search or a hold on the site fails |
 
 **Isolation (P11).** Packages run in parallel against one Redis and one Postgres.
 
-- Each test uses its own random city, so it owns that city's version and pages. No test runs `FLUSHDB` or counts keys it didn't write.
-- Tests that write inventory commit their own hotel and hold catalog lock `20091` shared, as in 009. Those that call `ExpireHolds` also take `20092`. Order: `20091`, then `20092`.
+- Each test uses its own random city, so it owns that city's version and pages. No test runs `FLUSHDB`.
+- Tests that write inventory commit their own hotel and hold catalog lock `20091` shared, as in 009. Those that call `ExpireHolds` then take `20092`.
 - The R8 and R10 tests use their own listeners and proxies, never stopping the shared Redis.
 - The 50 ms limit is a field of `Cache`, which R7's tests raise, so a slow CI machine can't turn a herd into fallbacks to Postgres.
 
 ## 9. Tasks
 
-- [ ] PR 1: `internal/searchcache`, `REDIS_ADDR`, wiring in `cmd/api`, Redis in Compose and CI's `api` job (R1 to R3, R5, R7 to R10, part of R12). Staging has no `REDIS_ADDR` yet, so nothing changes there.
-- [ ] PR 2: `SearchChanged` in `internal/hold` and `internal/booking`; the race test; Redis in the `stack` job; the OpenAPI sentence; the pointers in 002 and 004; measurements (R4 to R6, R11, rest of R12).
+- [ ] PR 1: `internal/searchcache`, `REDIS_ADDR`, wiring in `cmd/api`, Redis in Compose and CI's `api` job (R1 to R3, R5, R7, R9, R10, and R8 for search; part of R12). Staging has no `REDIS_ADDR` yet, so nothing changes there.
+- [ ] PR 2: `SearchChanged` in `internal/hold` and `internal/booking`; the race test; Redis in the `stack` job; the OpenAPI sentence; the pointers in 002 and 004; measurements (R4 to R6, R8 for writes and lost changes, R11, rest of R12).
 - [ ] PR 3: `deploy/base/redis.yaml`, `REDIS_ADDR` on staging, the admin check and the runbook drill (R13).
 
 ## 10. Risks and open questions
 
 - **A stalled Redis slows every search** by R8's limits, too little to need a circuit breaker.
-- **A new writer of inventory could forget to report its city.** The TTL limits the damage; a spec that adds a writer must add it to R4.
-- **No password on Redis.** Any pod in the namespace could change cached results, as with Redpanda. Spec 017 owns this.
-- **Not a risky spec,** like 012: no endpoint, no user data, and in hold and booking code only returned values and a call after the transaction.
+- **A new writer of inventory could forget to report its city.** The TTL limits the damage; its spec must add it to R4.
+- **No password on Redis.** Any pod in the namespace could change results, as with Redpanda. Spec 017 owns this.
+- **Not a risky spec,** like 012: no endpoint, no user data, and no change to what hold and booking code writes.
 
 No [BLOCKING] questions.
 
@@ -332,3 +336,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 ## Changelog
 
 - 2026-12-22: Draft created, with a throwaway prototype for the numbers in sections 2 and 6.
+- 2026-12-22: After review (#136): a second read inside `singleflight` makes R7's one query exact; a refused hold never changes the version; a page without `rows` counts as missing; 6.3 says where the city comes from and that `Cancel` reports before the refund.
