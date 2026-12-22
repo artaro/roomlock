@@ -4,7 +4,7 @@ Date: 2026-12-22 · Status: accepted (the roles in [ADR 0005](0005-claude-only-r
 
 ## Context
 
-Every new head commit got a new review until one was clean. Spec 013's PR (#136) took three:
+On a spec PR, every new head commit got a new review until one was clean; code PRs already stopped at two rounds. Spec 013's PR (#136) took three:
 
 - **Review 1:** 10 findings, 3 of them should-fix, mostly cases the author had not thought through, such as a cached page holding `null`.
 - **Review 2:** 3 findings. Two came from the wording of the fixes, and one of those could have shown a sold room. The third had been there from the start, and review 1 missed it.
@@ -21,6 +21,6 @@ The second review stays because it caught a real bug that a fix had introduced.
 ## Consequences
 
 - Authors spend more time before the first review, and reviewers write down what they covered, so a gap can be traced to the step that missed it.
-- Fixes to nits are no longer reviewed. The self-check and CI are what guard them.
+- Fixes to nits are no longer reviewed. The self-check and CI are what guard them. Any other change after the last review still gets one.
 - No CI check enforces the self-check. If it gets skipped, that is the first rule to strengthen.
-- **How we'll know it works:** the four spec PRs before #136 (#86, #93, #102, #118) took two reviews each, and #136 took three. Compare spec 013's code PRs and the next spec PR with that.
+- **How we'll know it works:** the four spec PRs before #136 (#86, #93, #102, #118) took two reviews each, and #136 took three; compare the next spec PRs with those. Spec 012's four code PRs took one each; compare spec 013's with that. Count the alarms too: each second review with a `blocker` or `should-fix`.
