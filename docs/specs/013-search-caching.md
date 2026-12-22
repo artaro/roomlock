@@ -37,7 +37,7 @@ A throwaway prototype (4 cores, default seed, Postgres 16, Redis 7.0, the search
 | Postgres | 11.8 ms | 14.4 ms | 211 searches/s |
 | Redis hit | 0.1 ms | 0.2 ms | 24,084 searches/s |
 
-The hard part is staying correct: every hold, expiry and cancellation can make a page wrong.
+The hard part is correctness: every hold, expiry and cancellation can make a page wrong.
 
 ## 3. Concepts
 
