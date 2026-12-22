@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/artaro/roomlock/api/internal/db"
 )
 
 // ReleaseHold gives up the caller's active hold and puts its room back on
@@ -15,7 +17,8 @@ import (
 // in (room_type_id, night) order, like every other writer (spec 010 R15).
 func (r *Repository) ReleaseHold(ctx context.Context, id, userID int64, now time.Time) (Hold, error) {
 	now = now.UTC()
-	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+	var changed []string
+	err := db.InTx(ctx, r.db, func(tx pgx.Tx) error {
 		var status string
 		var expiresAt time.Time
 		var roomTypeID int64
@@ -48,18 +51,27 @@ func (r *Repository) ReleaseHold(ctx context.Context, id, userID int64, now time
 			FOR UPDATE`, roomTypeID, checkIn, checkOut); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
+		rows, err := tx.Query(ctx, `
 			UPDATE inventory SET held = held - 1
-			WHERE room_type_id = $1 AND night >= $2 AND night < $3`, roomTypeID, checkIn, checkOut)
+			WHERE room_type_id = $1 AND night >= $2 AND night < $3
+			RETURNING total - held - booked AS free`, roomTypeID, checkIn, checkOut)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() != int64(nights) {
-			return fmt.Errorf("release hold: updated %d inventory rows, want %d", tag.RowsAffected(), nights)
+		free, err := pgx.CollectRows(rows, pgx.RowTo[int])
+		if err != nil {
+			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE holds SET status = 'released' WHERE id = $1`, id)
+		if len(free) != nights {
+			return fmt.Errorf("release hold: updated %d inventory rows, want %d", len(free), nights)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE holds SET status = 'released' WHERE id = $1`, id); err != nil {
+			return err
+		}
+		changed, err = CitiesChanged(ctx, tx, roomTypeID, free)
 		return err
 	})
+	r.searchChanged(ctx, changed) // even on an error: COMMIT may have worked
 	if err != nil {
 		return Hold{}, err
 	}

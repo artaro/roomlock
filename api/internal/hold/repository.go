@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/artaro/roomlock/api/internal/db"
 )
 
 // DB is the subset of pgx used here; *pgxpool.Pool satisfies it.
@@ -20,10 +23,40 @@ type DB interface {
 // Repository stores holds in Postgres.
 type Repository struct {
 	db DB
+
+	// SearchChanged is called with the cities whose search results a transaction
+	// may have changed, once the transaction has ended (spec 013 R4). nil means
+	// no search cache. Set it before the first call.
+	SearchChanged func(ctx context.Context, cities []string)
 }
 
 // NewRepository returns a Repository backed by db.
 func NewRepository(db DB) *Repository { return &Repository{db: db} }
+
+func (r *Repository) searchChanged(ctx context.Context, cities []string) {
+	if r.SearchChanged != nil && len(cities) > 0 {
+		r.SearchChanged(ctx, cities)
+	}
+}
+
+// CitiesChanged returns the city of a room type whose stay just went full or
+// stopped being full, and nothing when no night did (spec 013 section 6.3).
+// free holds each night's free rooms while there is one more than when it is
+// taken: before a hold, or after a release or a cancellation. So 1 means the
+// night's last room. It takes no row lock.
+func CitiesChanged(ctx context.Context, tx pgx.Tx, roomTypeID int64, free []int) ([]string, error) {
+	if !slices.Contains(free, 1) {
+		return nil, nil
+	}
+	var city string
+	err := tx.QueryRow(ctx, `
+		SELECT h.city FROM room_types rt JOIN hotels h ON h.id = rt.hotel_id
+		WHERE rt.id = $1`, roomTypeID).Scan(&city)
+	if err != nil {
+		return nil, err
+	}
+	return []string{city}, nil
+}
 
 // holdColumns is the shared projection for a hold. total_price is cast to
 // text under a new name (P1) so it never sorts or compares as text.
@@ -52,7 +85,8 @@ func scanHold(row pgx.Row) (Hold, error) {
 func (r *Repository) CreateHold(ctx context.Context, in CreateInput, now time.Time) (CreateResult, error) {
 	now = now.UTC()
 	var res CreateResult
-	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+	var changed []string
+	err := db.InTx(ctx, r.db, func(tx pgx.Tx) error {
 		// 1. One user at a time: closes the same-key replay race on the last
 		// room (R8) and parallel requests that would bypass the cap (R15),
 		// without blocking other users.
@@ -163,8 +197,10 @@ func (r *Repository) CreateHold(ctx context.Context, in CreateInput, now time.Ti
 		h.Status = Status(status)
 		h.CreatedAt, h.ExpiresAt = h.CreatedAt.UTC(), h.ExpiresAt.UTC()
 		res = CreateResult{Hold: h, Created: true}
-		return nil
+		changed, err = CitiesChanged(ctx, tx, in.RoomTypeID, free)
+		return err
 	})
+	r.searchChanged(ctx, changed) // even on an error: COMMIT may have worked
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -229,10 +265,15 @@ released AS (
     SET held = i.held - l.release_count
     FROM locked_inv l
     WHERE i.room_type_id = l.room_type_id AND i.night = l.night
-    RETURNING i.room_type_id
+    RETURNING i.room_type_id,
+              i.total - i.held - i.booked = l.release_count AS was_full
 )
-SELECT (SELECT COUNT(*)::int FROM marked) AS expired_holds,
-       (SELECT COUNT(*)::int FROM released) AS updated_nights`
+SELECT (SELECT COUNT(*)::int FROM marked)   AS expired_holds,
+       (SELECT COUNT(*)::int FROM released) AS updated_nights,
+       ARRAY(SELECT DISTINCT h.city FROM released r
+             JOIN room_types rt ON rt.id = r.room_type_id
+             JOIN hotels h ON h.id = rt.hotel_id
+             WHERE r.was_full) AS changed_cities`
 
 // ExpireHolds expires up to batchSize holds with expires_at <= now and
 // returns how many it expired (R10). batchSize <= 0 means ExpiryBatchSize.
@@ -241,9 +282,11 @@ func (r *Repository) ExpireHolds(ctx context.Context, now time.Time, batchSize i
 		batchSize = ExpiryBatchSize
 	}
 	var expired, nights int
-	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, expireSQL, now.UTC(), batchSize).Scan(&expired, &nights)
+	var changed []string
+	err := db.InTx(ctx, r.db, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, expireSQL, now.UTC(), batchSize).Scan(&expired, &nights, &changed)
 	})
+	r.searchChanged(ctx, changed) // even on an error: COMMIT may have worked
 	if err != nil {
 		return 0, err
 	}

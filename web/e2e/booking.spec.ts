@@ -160,8 +160,9 @@ test.describe("011 R8", () => {
 
   test("011 R8: taken room shows the notice and sold out", async ({ page }) => {
     await signIn(page, "taken");
-    // A check-in day of its own, so only this test's room is sold out.
-    const day = 20 + Math.floor(Math.random() * 300);
+    // A check-in day of its own, so only this test's room is sold out: the mock
+    // API is shared, and the other tests stay within 32 days.
+    const day = 40 + Math.floor(Math.random() * 280);
     const stay = `checkIn=${utcDay(day)}&checkOut=${utcDay(day + 2)}&guests=2`;
     await page.goto(`/hotels/1?${stay}`);
     await page.getByRole("button", { name: "Reserve Garden Double" }).click();

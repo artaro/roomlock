@@ -27,6 +27,11 @@ type Service struct {
 	provider       payment.Provider
 	paymentTimeout time.Duration
 
+	// SearchChanged is called with the cities whose search results a transaction
+	// may have changed, once the transaction has ended (spec 013 R4). nil means
+	// no search cache. Set it before the first call.
+	SearchChanged func(ctx context.Context, cities []string)
+
 	// eventHook, set only by tests, runs inside the transaction just before
 	// and just after the outbox INSERT (spec 012 R4, R17). An error rolls
 	// the transaction back.
@@ -223,24 +228,30 @@ func lockHoldOf(ctx context.Context, tx pgx.Tx, id int64) (stay, error) {
 }
 
 // moveNights locks the stay's inventory rows in (room_type_id, night) order
-// and applies set (an UPDATE ... SET clause) to every night.
-func moveNights(ctx context.Context, tx pgx.Tx, st stay, set string) error {
+// and applies set (an UPDATE ... SET clause) to every night. It returns each
+// night's free rooms after the update.
+func moveNights(ctx context.Context, tx pgx.Tx, st stay, set string) ([]int, error) {
 	if _, err := tx.Exec(ctx, `
 		SELECT 1 FROM inventory
 		WHERE room_type_id = $1 AND night >= $2 AND night < $3
 		ORDER BY room_type_id ASC, night ASC
 		FOR UPDATE`, st.roomTypeID, st.checkIn, st.checkOut); err != nil {
-		return err
+		return nil, err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE inventory SET `+set+`
-		WHERE room_type_id = $1 AND night >= $2 AND night < $3`, st.roomTypeID, st.checkIn, st.checkOut)
+	rows, err := tx.Query(ctx, `UPDATE inventory SET `+set+`
+		WHERE room_type_id = $1 AND night >= $2 AND night < $3
+		RETURNING total - held - booked AS free`, st.roomTypeID, st.checkIn, st.checkOut)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if tag.RowsAffected() != int64(st.nights()) {
-		return fmt.Errorf("updated %d inventory rows, want %d", tag.RowsAffected(), st.nights())
+	free, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if len(free) != st.nights() {
+		return nil, fmt.Errorf("updated %d inventory rows, want %d", len(free), st.nights())
+	}
+	return free, nil
 }
 
 // confirm moves a pending booking to confirmed and its room from held to
@@ -259,7 +270,8 @@ func (s *Service) confirm(ctx context.Context, id int64, chargeRef string, now t
 		if Status(status) != StatusPending {
 			return nil
 		}
-		if err := moveNights(ctx, tx, st, "held = held - 1, booked = booked + 1"); err != nil {
+		// Held or booked, the room is taken, so search doesn't change (spec 013 R6).
+		if _, err := moveNights(ctx, tx, st, "held = held - 1, booked = booked + 1"); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `

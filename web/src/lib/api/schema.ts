@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hotels with a room free on every night of the stay */
+        /**
+         * Hotels with a room free on every night of the stay
+         * @description Results can come from a cache (spec 013). A hold, release, expiry or cancellation shows in the next search, but if the cache misses that change, results can lag by up to 65 seconds. The hotel page and `POST /holds` always use the live number of free rooms.
+         */
         get: operations["searchHotels"];
         put?: never;
         post?: never;

@@ -59,8 +59,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	accounts := auth.NewRepository(pool)
+	hotels, searchChanged, closeHotels := newHotels(pool, cfg.RedisAddr, logger)
+	defer closeHotels() // after the wait below: the last expiry still reports to it
 	holds := hold.NewRepository(pool)
+	holds.SearchChanged = searchChanged
 	bookings := booking.NewService(pool, payment.NewFake(pool), booking.PaymentTimeout)
+	bookings.SearchChanged = searchChanged
 
 	// Spec 008 R13: hourly expired-session cleanup, spec 009 R10: hold
 	// expiry every 15 seconds, and spec 010 R8: the booking reconciler every
@@ -90,9 +94,6 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	hotels, closeHotels := newHotels(pool, cfg.RedisAddr, logger)
-	defer closeHotels()
-
 	ln, err := net.Listen("tcp", ":"+cfg.Port) //nolint:gosec // G102: in its container the API must listen on every interface
 	if err != nil {
 		return err
@@ -112,15 +113,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 }
 
 // newHotels returns hotel search and detail on pool, with spec 013's search
-// cache in front when addr (REDIS_ADDR) is set. It never waits for Redis (R10).
-func newHotels(pool *pgxpool.Pool, addr string, logger *slog.Logger) (httpapi.Hotels, func()) {
+// cache in front when addr (REDIS_ADDR) is set. searchChanged tells the cache
+// about a write; it is nil without a cache. newHotels never waits for Redis (R10).
+func newHotels(pool *pgxpool.Pool, addr string, logger *slog.Logger) (hotels httpapi.Hotels, searchChanged func(context.Context, []string), closeCache func()) {
 	repo := hotel.NewRepository(pool)
 	if addr == "" {
 		logger.Warn("search cache disabled")
-		return repo, func() {}
+		return repo, nil, func() {}
 	}
 	cache := searchcache.New(addr, repo, logger)
-	return cache, func() { _ = cache.Close() }
+	return cache, cache.SearchChanged, func() { _ = cache.Close() }
 }
 
 // startRelay runs spec 012's outbox relay on wg until ctx is done. Without

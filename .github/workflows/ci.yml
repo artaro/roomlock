@@ -243,8 +243,16 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U roomlock -d roomlock"
           --health-interval 2s --health-timeout 3s --health-retries 20
+      # Spec 013 R12: these pages run with the search cache on, as in the api job.
+      redis:
+        image: redis:8.12.2-alpine
+        command: redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
+      REDIS_ADDR: redis:6379
     steps:
       - uses: actions/checkout@v7
       - name: Trust the checkout (the container runs as root, the files belong to the runner)
@@ -281,6 +289,8 @@ jobs:
         env:
           API_URL: http://localhost:8080
         run: npm run e2e:stack
+      - name: The search cache was on (spec 013 R12)
+        run: node scripts/check_search_cache.mjs http://localhost:8080 "$REDIS_ADDR"
       - name: API log
         if: failure()
         run: cat /tmp/api.log

@@ -31,11 +31,12 @@ Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs
 - **P5:** a spec's Status matches its BACKLOG.md row in the same PR; no `[BLOCKING]` question once Approved; a Done spec lists its Implementation PRs and fills in "11. Outcome"; from In review on, section 1 ends with "At a glance" (its Key decision, and its Result once Done).
 - **P6:** change `api/openapi.yaml` first, then the handler. `contract_test.go` fails on any response field, status or null the contract doesn't describe, and on a documented status with no test case.
 
-## Code rules (P7, P8, P12)
+## Code rules (P7, P8, P12, P13)
 
 - **P7:** a GitHub Actions step that pipes (`cmd | tee file`) sets `shell: bash`. The default shell has no `pipefail`, so a failed `cmd` shows green.
 - **P8:** only `YYYY-MM-DD` strings cross the Next.js server-to-client boundary, never `Date` objects: a `Date` serialised on the server shifts the day for users west of UTC. Test date logic with a timezone like `America/Los_Angeles`.
 - **P12:** for every outside service one request calls more than once, the PR's self-check says what happens when some of those calls fail and others work, and a test covers that mix.
+- **P13:** a step that must finish once it has started, such as a `COMMIT` that a later step depends on, cleanup, or telling another system about a change, doesn't stop when the client or the process's context is cancelled: it runs on `context.WithoutCancel` with a time limit, and a test cancels the caller at that step.
 
 ## Working style (ponytail, caveman)
 
