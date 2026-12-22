@@ -2,7 +2,7 @@
 
 The repository rules every Claude thread follows, whatever its role. Process: [CONTRIBUTING.md](CONTRIBUTING.md). Reasons: the [ADRs](docs/adr/). Each rule's ID is defined in CONTRIBUTING.md's [prevention rules](CONTRIBUTING.md#prevention-rules); change one only through a PR Art approves.
 
-Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), [Who does what](CONTRIBUTING.md#who-does-what)): **director** (Opus 5.5, high) writes specs, docs, milestones and close-outs, no code; **reviewer** (Opus 5.5, medium) reviews PRs from a separate thread; **developer** (Sonnet 5.5, medium) writes the code.
+Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs/adr/0007-all-roles-on-opus.md), [Who does what](CONTRIBUTING.md#who-does-what)): **director** (Opus 5.6, high) writes specs, docs, milestones and close-outs, no code; **reviewer** (Opus 5.6, medium) reviews PRs from a separate thread; **developer** (Opus 5.6, medium) writes the code.
 
 ## Before you start
 
