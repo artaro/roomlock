@@ -1,6 +1,6 @@
 # 0005: Claude-only roles, split by model
 
-Date: 2026-12-19 · Status: accepted (supersedes [ADR 0004](0004-agent-roles.md))
+Date: 2026-12-19 · Status: accepted (supersedes [ADR 0004](0004-agent-roles.md)); model choices replaced by [ADR 0007](0007-all-roles-on-opus.md) on 2026-12-22
 
 ## Context
 

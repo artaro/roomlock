@@ -21,13 +21,13 @@ A PR's kind comes from the files it changes (`gh pr diff --name-only`), never it
 
 **TL;DR:** the director plans, the developer codes, a separate reviewer thread reviews, Art approves and merges.
 
-Claude works in three roles, each in its own thread and model, so the thread that reviews never wrote the work ([ADR 0005](docs/adr/0005-claude-only-roles.md); history in [ADR 0004](docs/adr/0004-agent-roles.md)).
+Claude works in three roles, each in its own thread, so the thread that reviews never wrote the work ([ADR 0005](docs/adr/0005-claude-only-roles.md); why all three share a model in [ADR 0007](docs/adr/0007-all-roles-on-opus.md); history in [ADR 0004](docs/adr/0004-agent-roles.md)).
 
 | Role | Who | Branches | Owns |
 | --- | --- | --- | --- |
-| Specs, process, close-out | **Claude director**: coordinator and spec threads, Opus 5.5, high effort. No application code. | `claude/*` | Specs from the template (with P1 queries), spec review fixes and their review-log rows. This file, `CLAUDE.md`, `docs/adr/`, BACKLOG.md. Sets Status `Approved` in the spec PR; creates the milestone and `NNN PR n: …` issues; writes the `docs(NNN): mark spec NNN Done …` PR and closes the milestone. Starts a developer thread per planned PR, and a reviewer thread when a PR's `CI ok` is green. |
-| Implementation | **Claude developer**: one thread per planned PR, Sonnet 5.5, medium effort | `claude/*` | One planned PR at a time from a merged spec: OpenAPI first (P6), code, tests named by requirement ID, review-log rows, the PR summary with measured numbers for the Outcome. Moves the spec to `Implementing` in its first PR. Fixes CI and staging deploys. |
-| Independent review | **Claude reviewer**: a fresh thread per review, Opus 5.5, medium effort | none | Sees only the diff, the repository and the spec, with no shared history with the author. Reviews every spec and code PR. Comments only: never approves, merges or pushes. |
+| Specs, process, close-out | **Claude director**: coordinator and spec threads, Opus 5.6, high effort. No application code. | `claude/*` | Specs from the template (with P1 queries), spec review fixes and their review-log rows. This file, `CLAUDE.md`, `docs/adr/`, BACKLOG.md. Sets Status `Approved` in the spec PR; creates the milestone and `NNN PR n: …` issues; writes the `docs(NNN): mark spec NNN Done …` PR and closes the milestone. Starts a developer thread per planned PR, and a reviewer thread when a PR's `CI ok` is green. |
+| Implementation | **Claude developer**: one thread per planned PR, Opus 5.6, medium effort | `claude/*` | One planned PR at a time from a merged spec: OpenAPI first (P6), code, tests named by requirement ID, review-log rows, the PR summary with measured numbers for the Outcome. Moves the spec to `Implementing` in its first PR. Fixes CI and staging deploys. |
+| Independent review | **Claude reviewer**: a fresh thread per review, Opus 5.6, medium effort | none | Sees only the diff, the repository and the spec, with no shared history with the author. Reviews every spec and code PR. Comments only: never approves, merges or pushes. |
 | Approval and merge | **Art** | `main` (squash) | Approves specs, prevention rules and categories by merging; merges every PR. |
 
 ### Work queue
