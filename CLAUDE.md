@@ -8,6 +8,7 @@ Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs
 
 - No code without an Approved spec in [docs/specs/](docs/specs/README.md), in [BACKLOG.md](docs/specs/BACKLOG.md) order. Tests name their requirement: `TestX_R3_...` in Go, `'NNN R3: ...'` in web tests.
 - Run `make check-specs` and `make review-patterns` before pushing. CI fails on what they fail on.
+- Before asking for review, and again for every fix, fill in the PR's "Self-check". A PR gets [at most two reviews](CONTRIBUTING.md#two-reviews-at-most); needing a third is a process failure to report to Art.
 
 ## Writing short ([ADR 0006](docs/adr/0006-short-prs-and-docs.md))
 

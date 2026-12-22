@@ -27,7 +27,7 @@ Claude works in three roles, each in its own thread, so the thread that reviews 
 | --- | --- | --- | --- |
 | Specs, process, close-out | **Claude director**: coordinator and spec threads, Opus 5.6, high effort. No application code. | `claude/*` | Specs from the template (with P1 queries), spec review fixes and their review-log rows. This file, `CLAUDE.md`, `docs/adr/`, BACKLOG.md. Sets Status `Approved` in the spec PR; creates the milestone and `NNN PR n: …` issues; writes the `docs(NNN): mark spec NNN Done …` PR and closes the milestone. Starts a developer thread per planned PR, and a reviewer thread when a PR's `CI ok` is green. |
 | Implementation | **Claude developer**: one thread per planned PR, Opus 5.6, medium effort | `claude/*` | One planned PR at a time from a merged spec: OpenAPI first (P6), code, tests named by requirement ID, review-log rows, the PR summary with measured numbers for the Outcome. Moves the spec to `Implementing` in its first PR. Fixes CI and staging deploys. |
-| Independent review | **Claude reviewer**: a fresh thread per review, Opus 5.6, medium effort | none | Sees only the diff, the repository and the spec, with no shared history with the author. Reviews every spec and code PR. Comments only: never approves, merges or pushes. |
+| Independent review | **Claude reviewer**: a fresh thread per review, Opus 5.6, medium effort | none | Sees only the PR, the repository and the spec, with no shared history with the author. Reviews every spec and code PR. Comments only: never approves, merges or pushes. |
 | Approval and merge | **Art** | `main` (squash) | Approves specs, prevention rules and categories by merging; merges every PR. |
 
 ### Work queue
@@ -40,11 +40,11 @@ Claude starts a new spec, or `NNN PR k`, when Art asks, and `NNN PR k` only when
 
 ### Handoff signals
 
-**TL;DR:** green CI starts the review; each new head commit gets one review comment, marked with its SHA.
+**TL;DR:** the author self-checks, green CI starts the review, and a PR gets [at most two](#two-reviews-at-most), each marked with the SHA it covers.
 
-- **Spec review.** When a spec PR's `CI ok` is green, the director starts a reviewer thread (Art doesn't). If no review carries `<!-- claude-review: <head_sha> -->` for the current head, the reviewer does a full review and posts one review, event `COMMENT`, starting `**[Independent AI review, Claude reviewer]**`: findings grouped as `blocker`, `should-fix`, `nit`; ready-to-paste review-log rows (fix column `TODO`, or one `none` row when clean); the marker last. The author fixes and commits the rows; each new head gets a new review until one is clean.
-- **Spec approved.** Once the review is clean, the director sets Status `Approved` (spec and BACKLOG.md) in the PR's last commit, so merging approves it. When Art asks for PR 1, the director creates the milestone and issues from section 9 ([Tracking on GitHub](#tracking-on-github)).
-- **Implementation review.** When a developer PR's `CI ok` is green, the director starts a reviewer thread: a light review, plus security for risky specs, posted the same way. The developer fixes or answers (at most 2 rounds), commits the rows and updates the summary; the director tells Art it's ready to merge.
+- **Spec review.** When a spec PR's `CI ok` is green, the director starts a reviewer thread (Art doesn't). The reviewer does a full review and posts one review, event `COMMENT`, starting `**[Independent AI review, Claude reviewer]**`: findings grouped as `blocker`, `should-fix`, `nit`; ready-to-paste review-log rows (fix column `TODO`, or one `none` row when there are no findings); last, the marker `<!-- claude-review: <head_sha> -->`. The author fixes and commits the rows. A new push alone doesn't start another review; [Two reviews at most](#two-reviews-at-most) says what does.
+- **Spec approved.** Once the last review is clean and its nits are fixed, the director sets Status `Approved` (spec and BACKLOG.md) in the PR's last commit, so merging approves it. That commit needs no review or marker. When Art asks for PR 1, the director creates the milestone and issues from section 9 ([Tracking on GitHub](#tracking-on-github)).
+- **Implementation review.** When a developer PR's `CI ok` is green, the director starts a reviewer thread: a light review, plus security for risky specs, posted the same way. The developer fixes or answers under the same two-review limit, commits the rows and updates the summary; the director tells Art it's ready to merge.
 - **Review-log conflicts.** `docs/review-log.md` is append-only. The still-open PR merges `main` into its own branch and keeps both sets of rows; nobody rewrites another thread's branch.
 - **No polling.** A thread works when Art or the director asks, or when its own PR gets activity. The last planned PR marks the spec Done if every Outcome number is measured; otherwise a Done PR follows, from the PR summaries, when Art asks.
 - **GitHub identity.** Every thread acts through Art's account, so reviews are told apart by prefix and marker. Reviews use event `COMMENT`, never `APPROVE` or `REQUEST_CHANGES`.
@@ -92,11 +92,23 @@ CI, not the reviewer, checks that every requirement has a test: [`scripts/check_
 
 The author fixes every real finding in the same PR and replies on the PR to any it disagrees with. The AI review never approves or merges.
 
+### Two reviews at most
+
+**TL;DR:** one complete review, then at most one check of the fixes. Needing a third means the process failed ([ADR 0008](docs/adr/0008-two-reviews-at-most.md)).
+
+1. **The author checks first.** Before asking for review, ask of every design step (in a code PR, every changed step): what if this is empty, old, repeated, or fails halfway? Write the answers under "Self-check" in the PR's `<details>`. Do the same for every fix before pushing it.
+2. **Review 1 covers everything once,** at the depth the table above sets: in a spec PR, every requirement against its design and its test; in a code PR, the whole diff against the requirements it covers. The review includes a "Checked" list of what was covered and what wasn't.
+3. **Review 2 covers only the fixes,** the author's answers to findings they disagree with, and what those affect: the diff since review 1's marker. It runs only if review 1 had a `blocker` or `should-fix`, or step 4 asks for it. It still reports an older problem it happens to see.
+4. **Nits never start a review.** A review with nothing above a nit is clean: the author fixes the nits, doing only what each one asks, and the PR moves on. Any other later change to a requirement, the design or behaviour gets a review of that change, and it counts.
+5. **A third review is an alarm, not a round.** It is needed when review 2 has a `blocker` or `should-fix`, or when step 4 asks for one after review 2. Before it starts, the director tells Art which step above failed and why, and words a change to the rule that failed. The PR's author adds both to the PR (the reason in its "For Art" line, the rule as a commit), for Art to approve by merging. Review 3 covers the diff since review 2's marker, that rule change included. If it isn't clean either, Art decides what happens next.
+
+A review counts once its marker is posted, so one that dies halfway is simply started again. A change Art asks for, or one made to resolve a conflict with `main`, is reviewed too, but doesn't count towards the two. The check of any fixes that review asks for doesn't count either.
+
 ## Learning from review findings
 
 **TL;DR:** log every finding with a category; CI fails on a repeat until the same PR adds a rule, a category or a triage row.
 
-1. **Log.** After every review, one row per finding in [`docs/review-log.md`](docs/review-log.md): PR, spec, severity (`blocker`, `should-fix`, `nit`), category, one-line summary, fix, and the prevention rule that covers it (`-` if none). A clean review gets one `none` row. The reviewer never pushes, so the PR's author commits the rows and fills in the fix column.
+1. **Log.** After every review, one row per finding in [`docs/review-log.md`](docs/review-log.md): PR, spec, severity (`blocker`, `should-fix`, `nit`), category, one-line summary, fix, and the prevention rule that covers it (`-` if none). A review with no findings gets one `none` row. The reviewer never pushes, so the PR's author commits the rows and fills in the fix column.
 2. **Tag.** The category comes from the list below. When none fits, write `other: <suggested-name>` (e.g. `other: timezone-handling`); never force a finding into a category that doesn't fit, because a wrong label hides the pattern.
 3. **Spot.** [`scripts/review_patterns.py`](scripts/review_patterns.py) (`make review-patterns`) **fails the build** on a malformed row: wrong column count, a PR not written `#123`, a spec not `NNN` or `-`, an unknown severity, a category not on the list (a bare `other` counts), or an undefined rule. It also **fails on an undecided repeating pattern**:
    - a category in 2 or more PRs where some findings have no prevention rule;
@@ -128,7 +140,7 @@ The author fixes every real finding in the same PR and replies on the PR to any 
 | `timezone-handling` | A date or time shifted by a timezone, or computed in the wrong one |
 <!-- categories:end -->
 
-Plus `other: <suggested-name>` when none fits, and `none` for a clean review.
+Plus `other: <suggested-name>` when none fits, and `none` for a review with no findings.
 
 ### Prevention rules
 
@@ -155,7 +167,7 @@ A repeating pattern with no prevention rule fails CI until it is decided here (s
 <!-- triage:start -->
 | Pattern | Covers up to | Decision |
 | --- | --- | --- |
-| `category: spec-accuracy` | #136 | New rule P9, from spec 013 on; earlier findings predate it. #118's three were nits about outside tools (Traefik's refusal delay, which script sets the k3s flags, a Next.js redirect) that no length rule prevents, caught in spec review. #130's two were wording nits in CONTRIBUTING.md after a trim, caught in review. #136's three were nits: an outdated claim about GitHub Actions services, a requirement listed under the wrong task, and 7 words over P9's target. No further rule. |
+| `category: spec-accuracy` | #137 | New rule P9, from spec 013 on; earlier findings predate it. #118's three were nits about outside tools (Traefik's refusal delay, which script sets the k3s flags, a Next.js redirect) that no length rule prevents, caught in spec review. #130's two were wording nits in CONTRIBUTING.md after a trim, caught in review. #136's three were nits: an outdated claim about GitHub Actions services, a requirement listed under the wrong task, and 7 words over P9's target. #137's seven were nits about process-doc wording, most of them lines that no longer matched a rule changed in the same PR. No further rule. |
 | `category: missing-edge-test` | #102 | New rule P10, from spec 013 on; these findings predate it. |
 | `category: test-robustness` | #130 | P10 covers tests that pass when the code is wrong. #108 and #111 were about isolation and timing (lock order, cleanup order, waiting for the wrong signal), which it doesn't; P11 now covers isolation from spec 021 on. #130's was a CI script that took a `<details>` mentioned in inline code for a real block, fixed with a self-test case. No further rule yet; if spec 013 repeats an isolation or timing finding, the PR that logs it proposes one. |
 | `category: api-contract` | #78 | P6 guards handler-vs-contract drift. These 10 were about the contract's own precision, all caught in spec review, which stays the guard. |
@@ -163,7 +175,7 @@ A repeating pattern with no prevention rule fails CI until it is decided here (s
 | `category: input-validation` | #53 | P2 covers 27 of 28. The other (#53) was in Antigravity's harness script, outside the spec process. |
 | `category: reproducibility` | #136 | P4 covers 7 of 10. Two (#22), no page, width or breakpoint for design checks, were a one-off in spec 005. #136's was a nit: a size measured on an older Redis than the one the spec ships. No further rule. |
 | `category: spec-sql-mismatch` | #136 | P1 guards ordering, equality and cross-endpoint claims. The 10 others (2 blockers) were design-vs-requirement gaps, each caught in spec review before code. Spec review stays the guard. |
-| `category: design-gap` | #136 | Eight findings (#118, #136), each a case the design left open: a retry screen, a race, a client that leaves, two API versions during a deploy. They share no cause that a template item could name, and spec review caught each before code. Spec review stays the guard. If one reaches a code PR, the PR that logs it proposes a rule. |
+| `category: design-gap` | #137 | Eleven findings (#118, #136, #137), each a case the design left open: a retry screen, a race, a client that leaves, two API versions during a deploy, a commit after the last review. They share no cause that a template item could name, and spec review caught each before code. The self-check in [Two reviews at most](#two-reviews-at-most) now asks for these cases before review, and review stays the guard. If one reaches a code PR, the PR that logs it proposes a rule. |
 | `blocker: #22` | #22 | Spec 005's `--accent` token clashed with shadcn/ui's. Fixed in review; token contrast tests cover every pair. |
 | `blocker: #35` | #35 | Five deploy-design blockers in spec 007 (RBAC scope, first-deploy seeding, reseed window, rollback target, run order). Fixed before code; 007's fire drills and staging checks exercise those paths. |
 | `blocker: #57` | #57 | A rollout plan changed `api/openapi.yaml` without regenerating the web schema. CI's generated-types check (006 R1) already fails that. |

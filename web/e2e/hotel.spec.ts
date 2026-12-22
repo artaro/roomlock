@@ -157,7 +157,7 @@ test("006 R19: Update without a check-out asks for it", async ({ page }) => {
   await page
     .getByRole("grid")
     .getByRole("button", { disabled: false })
-    .nth(10)
+    .first()
     .click(); // a check-in only
   await page.keyboard.press("Escape");
   await update(page).click();
