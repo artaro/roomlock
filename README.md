@@ -2,7 +2,7 @@
 
 A hotel booking platform built to show how real booking systems avoid the hard failures: **a room can never be double-booked**, search stays fast under load, booking events are never lost, and product changes ship behind **A/B experiments**.
 
-> Status: M1 to M3 are done (search, live staging, booking core); M4 (reliability and scale) is in progress with spec 012. **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
+> Status: M1 to M3 are done (search, live staging, booking core); M4 (reliability and scale) is in progress with spec 013. **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
 
 ## Stack
 
@@ -10,7 +10,7 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 | --- | --- |
 | Frontend | Next.js, React, TypeScript, Tailwind, shadcn/ui |
 | API and workers | Go, chi, pgx |
-| Data | Postgres (inventory and bookings); Redis search cache planned (spec 013) |
+| Data | Postgres (inventory and bookings); Redis (search cache, spec 013) |
 | Events | Redpanda (Kafka API) with a transactional outbox |
 | Infra | Docker, k3s on one Oracle Cloud ARM VM, cert-manager + Let's Encrypt, GitHub Actions |
 | Observability | Structured JSON logs; Prometheus and Grafana planned (spec 014) |
@@ -21,7 +21,7 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 Requires Docker.
 
 ```bash
-make up            # postgres + migrations + redpanda + api + worker + web
+make up            # postgres + migrations + redpanda + redis + api + worker + web
 make seed          # 500 hotels in 10 cities, 90 days of inventory
 curl "localhost:8080/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=2"
 curl localhost:8080/healthz
@@ -31,7 +31,7 @@ open http://localhost:3000
 docker compose exec postgres psql -U roomlock -c "SELECT to_address, subject FROM sent_emails ORDER BY id DESC LIMIT 5"
 ```
 
-Run tests with `make test`. Integration tests run against Postgres when `TEST_DATABASE_URL` is set (CI always sets it). The booking-to-email test (spec 012 R19) also needs a Kafka broker in `TEST_KAFKA_BROKERS`, for example `localhost:19092` from `make up`.
+Run tests with `make test`. Integration tests run against Postgres when `TEST_DATABASE_URL` is set, and the search cache's also need `TEST_REDIS_ADDR`, for example `localhost:6379` from `make up` (CI always sets both). The booking-to-email test (spec 012 R19) also needs a Kafka broker in `TEST_KAFKA_BROKERS`, for example `localhost:19092` from `make up`.
 
 ## Repository layout
 

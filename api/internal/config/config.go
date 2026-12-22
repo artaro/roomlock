@@ -21,10 +21,15 @@ type Config struct {
 	// KafkaBrokers are the seed brokers of spec 012 R16. Empty means unset:
 	// the API then runs no outbox relay.
 	KafkaBrokers []string
+	// RedisAddr is the search cache's host:port (spec 013 R10). Empty means
+	// unset: the API then searches Postgres every time.
+	RedisAddr string
 }
 
 // MaxKafkaBrokers is the most KAFKA_BROKERS entries accepted (spec 012 R16).
 const MaxKafkaBrokers = 10
+
+const asciiSpace = " \t\r\n\v\f"
 
 // Load reads configuration from the environment, applying defaults where sensible.
 func Load() (Config, error) {
@@ -41,6 +46,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.KafkaBrokers = brokers
+	if cfg.RedisAddr, err = parseRedisAddr(os.Getenv("REDIS_ADDR")); err != nil {
+		return Config{}, err
+	}
 	switch v := os.Getenv("COOKIE_SECURE"); v {
 	case "", "true":
 		cfg.CookieSecure = true
@@ -86,7 +94,7 @@ func ParseKafkaBrokers(v string) ([]string, error) {
 	if v == "" {
 		return nil, nil
 	}
-	if strings.ContainsAny(v, " \t\r\n\v\f") {
+	if strings.ContainsAny(v, asciiSpace) {
 		return nil, fmt.Errorf("KAFKA_BROKERS must not contain whitespace")
 	}
 	entries := strings.Split(v, ",")
@@ -94,14 +102,32 @@ func ParseKafkaBrokers(v string) ([]string, error) {
 		return nil, fmt.Errorf("KAFKA_BROKERS has %d entries, more than the limit of %d", len(entries), MaxKafkaBrokers)
 	}
 	for _, e := range entries {
-		if err := checkBroker(e); err != nil {
+		if err := checkHostPort(e); err != nil {
 			return nil, fmt.Errorf("KAFKA_BROKERS entry %q: %w", e, err)
 		}
 	}
 	return entries, nil
 }
 
-func checkBroker(e string) error {
+// parseRedisAddr checks a REDIS_ADDR value as spec 013 R10 says: empty means
+// unset, then any ASCII whitespace, then the one host:port.
+func parseRedisAddr(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(v, asciiSpace) {
+		return "", fmt.Errorf("REDIS_ADDR must not contain whitespace")
+	}
+	if strings.Contains(v, ",") {
+		return "", fmt.Errorf("REDIS_ADDR %q: must be one host:port, not a list", v)
+	}
+	if err := checkHostPort(v); err != nil {
+		return "", fmt.Errorf("REDIS_ADDR %q: %w", v, err)
+	}
+	return v, nil
+}
+
+func checkHostPort(e string) error {
 	if e == "" {
 		return fmt.Errorf("empty entry")
 	}

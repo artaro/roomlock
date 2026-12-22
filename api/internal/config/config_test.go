@@ -160,3 +160,52 @@ func TestConfig_R16_KafkaBrokers(t *testing.T) {
 		t.Errorf("both missing or bad: %v, want the DATABASE_URL error", err)
 	}
 }
+
+// Spec 013 R10: REDIS_ADDR is optional, one host:port, and checked after
+// KAFKA_BROKERS; the error names it.
+func TestLoad_R10_RedisAddr(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("KAFKA_BROKERS", "")
+	t.Setenv("REDIS_ADDR", "") // registers a restore, then unset below
+	if err := os.Unsetenv("REDIS_ADDR"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Load(); err != nil || cfg.RedisAddr != "" {
+		t.Errorf("unset: %q, %v; want no address and no error", cfg.RedisAddr, err)
+	}
+	for _, v := range []string{"", "redis:6379", "localhost:1", "[::1]:65535"} {
+		t.Setenv("REDIS_ADDR", v)
+		if cfg, err := Load(); err != nil || cfg.RedisAddr != v {
+			t.Errorf("REDIS_ADDR=%q: got %q, %v", v, cfg.RedisAddr, err)
+		}
+	}
+	for _, c := range []struct{ value, names string }{
+		{" ", "whitespace"},
+		{"redis:6379\n", "whitespace"},
+		{"redis :x", "whitespace"}, // before the port
+		{"redis", `"redis"`},
+		{":6379", "empty host"},
+		{"redis:", "port must be"},
+		{"redis:0", "port must be"},
+		{"redis:65536", "port must be"},
+		{"redis:06379", "port must be"},
+		{"a:6379,b:6379", "not a list"},
+		{"a,b:6379", "not a list"},
+		{"redis://redis:6379", "too many colons"},
+	} {
+		t.Setenv("REDIS_ADDR", c.value)
+		_, err := Load()
+		if err == nil {
+			t.Errorf("REDIS_ADDR=%q: expected a startup error", c.value)
+			continue
+		}
+		if !strings.Contains(err.Error(), "REDIS_ADDR") || !strings.Contains(err.Error(), c.names) {
+			t.Errorf("REDIS_ADDR=%q: error %q should name REDIS_ADDR and say %s", c.value, err, c.names)
+		}
+	}
+
+	t.Setenv("KAFKA_BROKERS", "bad")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "KAFKA_BROKERS") {
+		t.Errorf("both bad: %v, want the KAFKA_BROKERS error", err)
+	}
+}

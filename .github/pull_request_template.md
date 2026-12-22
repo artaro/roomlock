@@ -28,7 +28,7 @@
 
 **Self-check**
 
-<!-- Before review: for each design step (code PR: each changed step), what if it is empty, old, repeated, or fails halfway? One line each. Add a line for every review fix. Docs-only PRs: delete this. -->
+<!-- Before review: for each design step (code PR: each changed step), what if it is empty, old, repeated, or fails halfway? One line each. For a service one request calls more than once (Redis, a broker), also: what if only some of its calls fail (P12)? Add a line for every review fix. Docs-only PRs: delete this. -->
 
 **Author checklist**
 

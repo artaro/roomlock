@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 002, 003, 007, 009, 010, 012 |
 | Implementation PRs | (filled in later) |
 
@@ -235,7 +235,7 @@ redis.Options{
 }
 ```
 
-Every call also gets a 50 ms context. If the `MGET` fails, the search has no version, so it goes to Postgres and stores nothing. After 200 failed calls the client recovered 1 second after Redis started. go-redis prints each failed dial to stderr; a no-op `redis.SetLogger` stops that.
+Every call also gets a 50 ms context. If the `MGET` fails, the search has no version, goes to Postgres and stores nothing. After 200 failed calls, recovery took 1 second. A no-op `redis.SetLogger` stops go-redis printing each failed dial. "Works again" (R10) needs 5 seconds without a failure.
 
 ### 6.5 Running it
 
@@ -286,7 +286,7 @@ Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`. In CI, 
 | R8 | A lost version change, with the page's TTL read back; then a proxy to Redis closed and reopened | `TestSearchCache_R8_LostChangeAndRecovery` | A page can outlive 60 s, or the client stays broken for over 5 s |
 | R9 | A page overwritten with `{`, `null` and `{}`, in a city with no version | `TestSearchCache_R9_BrokenPageIsReplaced` | The search fails, answers "no hotels", or the broken page stays |
 | R10 | Table: unset, empty, whitespace, no port, port 0 and 65536, two entries, valid | `TestLoad_R10_RedisAddr` | A bad value starts the API, or the error doesn't name `REDIS_ADDR` |
-| R10 | 50 searches with Redis down, then up; a client that leaves during `MGET` | `TestSearchCache_R10_LogsChangesOfState` | One line per request, none, or a `warn` for the client that left |
+| R10 | 50 searches: Redis down, up, refusing writes; a client leaving during `MGET` | `TestSearchCache_R10_LogsChangesOfState` | One line per request, none, or a `warn` for the client that left |
 | R10 | `cmd/api` with no `REDIS_ADDR`, and with an unreachable one | `TestAPI_R10_StartsWithoutRedis` | The API won't start, or the `warn` line is missing |
 | R11 | Measured as in 6.6 | PR 2's body and section 11 | A p95 is over its limit |
 | R12 | CI: `api` sets `REDIS_REQUIRED=1`; `stack` fails if Redis holds no `search:page:v1:*` key | Existing `006 R27`, `011 R24` and `020 R19` tests | A page breaks with the cache on, or a job ran without it |
@@ -340,3 +340,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: After review (#136): a second read inside `singleflight` makes R7's one query exact; a refused hold never changes the version; a page without `rows` counts as missing; 6.3 says where the city comes from and that `Cancel` reports before the refund.
 - 2026-12-22: After the second review (#136): the second read compares versions; `v1` is in the page key only; CI fails without `TEST_REDIS_ADDR`.
 - 2026-12-22: Status Approved after a clean third review (#136).
+- 2026-12-22: Implementing (PR 1). No requirement changed; after review (#141), 6.4 says when R10's "work again" line is logged.
