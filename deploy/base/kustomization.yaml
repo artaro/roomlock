@@ -5,6 +5,7 @@ namespace: roomlock-staging
 resources:
   - postgres.yaml
   - redpanda.yaml
+  - redis.yaml
   - api.yaml
   - worker.yaml
   - web.yaml

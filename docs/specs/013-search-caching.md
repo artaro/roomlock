@@ -241,7 +241,7 @@ Every call also gets a 50 ms context. If the `MGET` fails, the search has no ver
 
 - **Compose and CI:** image `redis:8.12.2-alpine`, with `redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy volatile-ttl`. In CI's `api` and `stack` jobs it is a service with that `command`.
 - **Staging:** `deploy/base/redis.yaml`, a Service and a one-replica Deployment with Compose's flags, running as the image's `redis` user (999:1000) with a read-only root filesystem and no volume. The strategy is `Recreate`: with two pods, a version could be written to one and read from the other. The API gets `REDIS_ADDR=redis:6379`; a deploy doesn't wait for Redis.
-- **Memory:** a 20-row page took about 6 KB in Redis 7.0, so 32 MB holds about 5,000. PR 3 fills 8.12.2 past 32 MB and records its peak before setting the pod's 64 MiB. Limits today are 2,496 MiB (012 section 11), so this reaches exactly 2,560, and spec 014 needs a new budget.
+- **Memory:** a 20-row page took about 6 KB in Redis 7.0, so 32 MB holds about 5,000. PR 3 filled 8.12.2 past 32 MB on arm64, staging's architecture: at 300 new pages a second of mixed sizes, more than the 211 searches a second in section 2, the container peaked at 38 MiB. A script that changed every page's size twice within a minute, storing up to 3,000 pages a second in between, got past the pod's 64 MiB (74 MiB without a limit). Kubernetes then restarts Redis empty, and R8 covers the gap. Limits before this spec are 2,496 MiB (012 section 11), so Redis's 64 takes them to exactly 2,560, and spec 014 needs a new budget.
 - **Contract:** the response doesn't change. `GET /hotels` in `api/openapi.yaml` says results can lag by up to 65 seconds, with a patch version bump and regenerated web types.
 
 ### 6.6 Measurements (R11)
@@ -344,3 +344,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: Status Approved after a clean third review (#136).
 - 2026-12-22: Implementing (PR 1). No requirement changed; after review (#141), 6.4 says when R10's "work again" line is logged.
 - 2026-12-22: PR 2. No requirement changed. Section 8 gains two tests: `cmd/api` connects both writers to the cache (R4), and a sweep whose second city loses its version (R8, rule P12). After review (#142), 6.3 says that `COMMIT` no longer stops with the client.
+- 2026-12-22: PR 3. No requirement changed; 6.5 records Redis's measured peak.

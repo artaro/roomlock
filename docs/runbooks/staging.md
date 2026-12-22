@@ -27,7 +27,7 @@ Then, in GitHub:
 ## 3. Check it
 
 - From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC).
-- On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, and memory.
+- On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, and that a search on the site is stored in Redis.
 
 ## 4. Fix things
 
@@ -104,3 +104,21 @@ $k exec postgres-0 -- psql -U roomlock -c "SELECT kind, created_at FROM sent_ema
 ```
 
 The drill passes when both `sent_emails` rows exist within 2 minutes of the pod becoming ready, with one row per kind. Record the time from ready to the second row in the spec's section 11.
+
+## 8. Drill: Redis down
+
+This is spec 013 R13: search and holds keep working while the search cache is off. Run it on the server, with a signed-in test account on the site.
+
+```sh
+k="sudo k3s kubectl -n roomlock-staging"
+$k scale deploy/redis --replicas=0
+$k wait --for=delete pod -l app=redis --timeout=60s
+# On the site: search a city, open a hotel and reserve a room. The results and the checkout page must appear.
+$k logs deploy/api --since=5m | grep 'search cache'    # one "search cache failing" line, not one per search
+$k scale deploy/redis --replicas=1
+$k rollout status deploy/redis --timeout=120s
+```
+
+Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `013 R13: search pages are cached in Redis` passes once the API uses Redis again, which takes at most 5 seconds. The drill passes when the search, the hold and that check all work. Record the result in the spec's section 11.
+
+A deploy sets `replicas` back to 1, so don't merge during the drill. Redis restarting by itself is harmless: it comes back empty and fills again.
