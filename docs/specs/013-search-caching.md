@@ -28,7 +28,7 @@
 
 ## 2. Why
 
-Many guests search the same city and dates. Each search runs the full availability query, about 12 ms of work, in the database that also takes holds and payments. Many searches at once compete with bookings for the same CPU.
+Many guests search the same city and dates. Each search runs the full availability query, about 12 ms of work, in the database that also takes holds and payments. Together they compete with bookings for CPU.
 
 A throwaway prototype (4 cores, default seed, Postgres 16, Redis 7.0, the search in 6.6 (a), inside Go without HTTP):
 
@@ -94,7 +94,7 @@ A "cached page" is one stored search result. "City" means the search's trimmed `
 ### Assumptions
 
 - Only `CreateHold`, `ReleaseHold`, `ExpireHolds` and `Cancel` change free rooms. Only the seed changes prices or hotels.
-- One Redis instance, no replica. A replica could return an old version.
+- One Redis instance: a replica could return an old version.
 
 ## 6. Design
 
