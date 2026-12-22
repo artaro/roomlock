@@ -98,11 +98,11 @@ The author fixes every real finding in the same PR and replies on the PR to any 
 
 1. **The author checks first.** Before asking for review, ask of every design step (in a code PR, every changed step): what if this is empty, old, repeated, or fails halfway? Write the answers under "Self-check" in the PR's `<details>`. Do the same for every fix before pushing it.
 2. **Review 1 covers everything once.** The reviewer checks every requirement in the PR against its design (or code) and its test, and the review includes a "Checked" list of what was covered and what wasn't.
-3. **Review 2 covers only the fixes** and what they affect: the diff since review 1's marker. It runs only if review 1 had a `blocker` or `should-fix`. It still reports an older problem it happens to see.
+3. **Review 2 covers only the fixes**, the author's answers to findings they disagree with, and what those affect: the diff since review 1's marker. It runs only if review 1 had a `blocker` or `should-fix`. It still reports an older problem it happens to see.
 4. **Nits never start a review.** A review with nothing above a nit is clean: the author fixes the nits, and the PR moves on.
-5. **A third review is an alarm, not a round.** It is needed when review 2 has a `blocker` or `should-fix`. Before it starts, the director tells Art, writes in the PR's "For Art" line which step above failed and why, and changes the rule that failed in the same PR, for Art to approve by merging.
+5. **A third review is an alarm, not a round.** It is needed when review 2 has a `blocker` or `should-fix`. Before it starts, the director tells Art, writes in the PR's "For Art" line which step above failed and why, and changes the rule that failed in the same PR, for Art to approve by merging. If the third isn't clean either, Art decides what happens next.
 
-A change Art asks for after a review is reviewed too, but doesn't count towards the two.
+A review counts once its marker is posted, so one that dies halfway is simply started again. A change Art asks for after a review is reviewed too, but doesn't count towards the two.
 
 ## Learning from review findings
 
