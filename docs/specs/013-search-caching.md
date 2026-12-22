@@ -235,7 +235,7 @@ redis.Options{
 }
 ```
 
-Every call also gets a 50 ms context. If the `MGET` fails, the search has no version, so it goes to Postgres and stores nothing. After 200 failed calls the client recovered 1 second after Redis started. go-redis prints each failed dial to stderr; a no-op `redis.SetLogger` stops that. Redis counts as working again (R10) after 5 seconds without a failure.
+Every call also gets a 50 ms context. If the `MGET` fails, the search has no version, goes to Postgres and stores nothing. After 200 failed calls, recovery took 1 second. A no-op `redis.SetLogger` stops go-redis printing each failed dial. "Works again" (R10) needs 5 seconds without a failure.
 
 ### 6.5 Running it
 
