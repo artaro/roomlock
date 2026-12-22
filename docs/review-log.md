@@ -288,4 +288,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #136 | 013 | should-fix | design-gap | The second read in 6.1 says "if it is still missing" and not that it compares versions, so a page from before a version change would count as found and show a sold room | 6.1 step 3 compares the page's version with step 1's; a new R5 test in PR 1 changes the version between two searches | - |
 | #136 | 013 | nit | design-gap | Raising `v1` renames the city version keys too, so new pods miss version changes made by old pods during that deploy | `v1` is in the page key only (6.1) | - |
 | #136 | 013 | nit | missing-edge-test | CI's Go cache tests skip when `TEST_REDIS_ADDR` is unset, and nothing fails if the `api` job forgets it | `REDIS_REQUIRED=1` in CI, as 012 does for Kafka (R12, section 8) | P10 |
+| #136 | 013 | nit | spec-accuracy | Sections 1 to 10 hold 4,007 words outside code blocks, 7 over the 4,000 target, so `make check-specs` prints a new warning | Wording trimmed to under 4,000 | P9 |
 <!-- review-log:end -->

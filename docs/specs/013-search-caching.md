@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 002, 003, 007, 009, 010, 012 |
 | Implementation PRs | (filled in later) |
 
@@ -56,8 +56,8 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md): cache-a
 
 - `GET /hotels/{id}`: p95 is already 1.2 ms (004), and it shows the live room count.
 - Caching in Next.js, a CDN or the browser: a hold can't invalidate them.
-- Hit-rate metrics: spec 014. Load tests: spec 018.
-- 021's rate-limit buckets in Redis, Redis authentication and high availability: spec 017.
+- Hit-rate metrics (014) and load tests (018).
+- 021's rate-limit buckets in Redis, authentication and high availability: spec 017.
 
 ## 5. Requirements
 
@@ -87,14 +87,14 @@ A "cached page" is one stored search result. "City" means the search's trimmed `
 - **Made-up searches:** a script can fill Redis with junk. At 32 MB Redis evicts pages, so real searches miss more often.
 - **A version key is missing** (never set, expired, evicted, or Redis restarted): it counts as the empty string, which is safe (6.2).
 - **A stale page can't oversell:** the hotel page shows live numbers, and `POST /holds` checks Postgres under a lock (009 R3).
-- **Redis is down in a rush:** nothing is grouped, so Postgres sees today's load.
+- **Redis is down in a rush:** nothing is grouped; Postgres sees today's load.
 - **Reseeding** (nightly on staging), hand-written SQL, and an old API pod in the deploy that turns the cache on don't change versions: right again within 65 seconds.
 - **Two API pods in a deploy** group separately, so a herd costs at most 2 queries.
 
 ### Assumptions
 
 - Only `CreateHold`, `ReleaseHold`, `ExpireHolds` and `Cancel` change free rooms. Only the seed changes prices or hotels.
-- One Redis instance; a replica could return an old version.
+- One Redis; a replica could return an old version.
 
 ## 6. Design
 
@@ -246,7 +246,7 @@ Every call also gets a 50 ms context. If the `MGET` fails, the search has no ver
 
 ### 6.6 Measurements (R11)
 
-Local API, Postgres and Redis, default seed after `ANALYZE`, sequential requests over HTTP:
+Local API, Postgres and Redis; default seed after `ANALYZE`; sequential HTTP requests:
 
 - **(a) Cached:** `GET /hotels?city=Bangkok&checkIn=<today+7>&checkOut=<today+10>&guests=2`; 5 uncounted requests, then 100.
 - **(b) Uncached:** Redis emptied, then 100 different searches once each: the seed's 10 cities with `checkIn` from today + 1 to today + 10, 3 nights, `guests=2`. Before that, 5 uncounted searches with `checkIn` today + 20.
@@ -289,7 +289,7 @@ Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`. In CI, 
 | R10 | 50 searches with Redis down, then up; a client that leaves during `MGET` | `TestSearchCache_R10_LogsChangesOfState` | One line per request, none, or a `warn` for the client that left |
 | R10 | `cmd/api` with no `REDIS_ADDR`, and with an unreachable one | `TestAPI_R10_StartsWithoutRedis` | The API won't start, or the `warn` line is missing |
 | R11 | Measured as in 6.6 | PR 2's body and section 11 | A p95 is over its limit |
-| R12 | CI: `api` sets `REDIS_REQUIRED=1`; `stack` fails if Redis holds no `search:page:v1:*` key | Existing `006 R27`, `011 R24` and `020 R19` tests | A page breaks with the cache on, or either job ran without it |
+| R12 | CI: `api` sets `REDIS_REQUIRED=1`; `stack` fails if Redis holds no `search:page:v1:*` key | Existing `006 R27`, `011 R24` and `020 R19` tests | A page breaks with the cache on, or a job ran without it |
 | R13 | Admin-mode shell checks | `013 R13: search pages are cached in Redis`, `012 R21: memory limits and node usage fit the budget` | No page is stored after a search on the site, a flag is missing, or limits pass 2,560 MiB |
 | R13 | Drill by Art, recorded in section 11 | Runbook "Drill: Redis down" | A search or a hold on the site fails |
 
@@ -339,3 +339,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: Draft created, with a throwaway prototype for the numbers in sections 2 and 6.
 - 2026-12-22: After review (#136): a second read inside `singleflight` makes R7's one query exact; a refused hold never changes the version; a page without `rows` counts as missing; 6.3 says where the city comes from and that `Cancel` reports before the refund.
 - 2026-12-22: After the second review (#136): the second read compares versions; `v1` is in the page key only; CI fails without `TEST_REDIS_ADDR`.
+- 2026-12-22: Status Approved after a clean third review (#136).
