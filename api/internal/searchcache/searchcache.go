@@ -228,7 +228,8 @@ func (c *Cache) call(ctx context.Context, do func(context.Context) error) error 
 // note logs when Redis calls start failing and when they work again (R10).
 // One success isn't enough for "again": when only some calls fail, such as
 // every write to a full Redis, each search has both kinds, and would log both
-// lines.
+// lines. With more than quietTime between searches, such a Redis still logs
+// both each time: at most one pair per quietTime.
 func (c *Cache) note(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

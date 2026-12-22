@@ -631,11 +631,13 @@ func TestSearchCache_R10_LogsChangesOfState(t *testing.T) {
 		return "-OOM command not allowed\r\n"
 	})
 	c, logs = testCache(t, halfBroken, fake, slow)
-	for range 50 {
+	// Searching for longer than quietTime shows that each failure restarts it.
+	c.quietTime = 2 * time.Second
+	for start := time.Now(); time.Since(start) < c.quietTime+500*time.Millisecond; time.Sleep(10 * time.Millisecond) {
 		mustSearch(t, c, search(randomCity()))
 	}
 	if got := logs.levels(t); !slices.Equal(got, []string{"WARN"}) {
-		t.Errorf("50 searches with only writes failing logged %q, want one WARN", got)
+		t.Errorf("steady searches with only writes failing logged %q, want one WARN", got)
 	}
 
 	silent := brokenRedis(t, func(string) string { return "" })
