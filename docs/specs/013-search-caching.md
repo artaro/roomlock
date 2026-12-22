@@ -276,6 +276,7 @@ Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`. In CI, 
 | R4 | Search, write, search: the last room held, released, expired and cancelled through the real services | `TestSearchCache_R4_NextSearchShowsTheWrite` | One of the four writes doesn't report its city |
 | R4 | Client gone right after commit; `COMMIT` that succeeds but returns an error | `TestSearchCache_R4_VersionChangesWhateverHappensToTheCall` | The version change uses the client's context, or is skipped on an error |
 | R4, R5 | 6.2's race of 600 writes and 8 readers, with `-race` | `TestSearchCache_R4_RacingSearches` | The version changes before the commit |
+| R4 | The whole API on its own database: a hold and a cancellation | `TestAPI_R4_WritesReachTheCache` | `cmd/api` doesn't connect holds or bookings to the cache |
 | R5 | Fake repository paused in 6.2's three steps | `TestSearchCache_R5_SlowSearchCantStoreOldRooms` | Pages are deleted instead of versioned, or the version is read after the query |
 | R5 | A search starts after the version changed, while an old query is paused | `TestSearchCache_R5_NewSearchDoesNotJoinOldQuery` | `singleflight`'s key leaves out the version |
 | R5 | Search, change the version, search again: 2 queries | `TestSearchCache_R5_OldPageIsNotServed` | Either read accepts a page without comparing its version |
@@ -284,6 +285,7 @@ Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`. In CI, 
 | R7 | The first caller's context is cancelled | `TestSearchCache_R7_FirstClientLeaves` | The others get `context canceled` |
 | R8 | HTTP: a closed port, a listener that never answers, a server that returns errors; search, hold, release, booking, `/readyz` | `TestSearchCache_R8_RedisDown` | A status or body changes, or a search takes over 150 ms longer than its query |
 | R8 | A lost version change, with the page's TTL read back; then a proxy to Redis closed and reopened | `TestSearchCache_R8_LostChangeAndRecovery` | A page can outlive 60 s, or the client stays broken for over 5 s |
+| R8 | One sweep changes two cities and Redis stores one version | `TestSearchCache_R8_OneOfTwoVersionsLost` | The first failure stops the second change, or isn't logged |
 | R9 | A page overwritten with `{`, `null` and `{}`, in a city with no version | `TestSearchCache_R9_BrokenPageIsReplaced` | The search fails, answers "no hotels", or the broken page stays |
 | R10 | Table: unset, empty, whitespace, no port, port 0 and 65536, two entries, valid | `TestLoad_R10_RedisAddr` | A bad value starts the API, or the error doesn't name `REDIS_ADDR` |
 | R10 | 50 searches: Redis down, up, refusing writes; a client leaving during `MGET` | `TestSearchCache_R10_LogsChangesOfState` | One line per request, none, or a `warn` for the client that left |
@@ -341,3 +343,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: After the second review (#136): the second read compares versions; `v1` is in the page key only; CI fails without `TEST_REDIS_ADDR`.
 - 2026-12-22: Status Approved after a clean third review (#136).
 - 2026-12-22: Implementing (PR 1). No requirement changed; after review (#141), 6.4 says when R10's "work again" line is logged.
+- 2026-12-22: PR 2. No requirement changed. Section 8 gains two tests: `cmd/api` connects both writers to the cache (R4), and a sweep whose second city loses its version (R8, rule P12).

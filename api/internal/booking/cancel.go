@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/payment"
 )
 
@@ -24,6 +25,7 @@ type refundJob struct {
 func (s *Service) Cancel(ctx context.Context, id, userID int64, now time.Time) (Booking, error) {
 	now = now.UTC()
 	var job *refundJob
+	var changed []string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var owned bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bookings WHERE id = $1 AND user_id = $2)`,
@@ -53,7 +55,8 @@ func (s *Service) Cancel(ctx context.Context, id, userID int64, now time.Time) (
 		if !today(now).Before(st.checkIn) {
 			return ErrCancellationClosed
 		}
-		if err := moveNights(ctx, tx, st, "booked = booked - 1"); err != nil {
+		free, err := moveNights(ctx, tx, st, "booked = booked - 1")
+		if err != nil {
 			return err
 		}
 		at := now.Truncate(time.Second)
@@ -71,9 +74,22 @@ func (s *Service) Cancel(ctx context.Context, id, userID int64, now time.Time) (
 		if refundAmount != nil {
 			job = &refundJob{id: id, paymentKey: paymentKey, chargeRef: *chargeRef, amount: *refundAmount}
 		}
+		cities, err := hold.CitiesChanged(ctx, tx, st.roomTypeID, free)
+		if err != nil {
+			return err
+		}
 		// Spec 012 R2: the event commits with the cancellation, last (R17).
-		return s.writeEvent(ctx, tx, id, eventCancelled)
+		if err := s.writeEvent(ctx, tx, id, eventCancelled); err != nil {
+			return err
+		}
+		changed = cities
+		return nil
 	})
+	// Before the refund, which can take seconds, and even on an error: COMMIT
+	// may have worked (spec 013 R4).
+	if s.SearchChanged != nil && len(changed) > 0 {
+		s.SearchChanged(ctx, changed)
+	}
 	if err != nil {
 		return Booking{}, err
 	}

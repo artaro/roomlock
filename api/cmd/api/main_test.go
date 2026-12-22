@@ -3,18 +3,22 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 )
 
 // Spec 012 R16: with KAFKA_BROKERS unset the API starts no relay and logs
@@ -57,12 +61,11 @@ func (w lineWriter) Write(p []byte) (int, error) { // slog writes one whole line
 	return len(p), nil
 }
 
-// Spec 013 R10: the whole API starts and answers without REDIS_ADDR, with one
-// warning, and with a Redis that can't be reached.
-//
-// It runs on an empty database of its own: run also starts the background jobs,
-// which would expire other tests' holds and settle their bookings.
-func TestAPI_R10_StartsWithoutRedis(t *testing.T) {
+// ownDatabase creates an empty database for one test and returns a connection
+// to it and its URL. run also starts the background jobs, which in the shared
+// database would expire other tests' holds and settle their bookings.
+func ownDatabase(t *testing.T) (*pgx.Conn, string) {
+	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
@@ -73,7 +76,7 @@ func TestAPI_R10_StartsWithoutRedis(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close(ctx) })
-	name := fmt.Sprintf("roomlock_r10_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("roomlock_api_%d", time.Now().UnixNano())
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +85,65 @@ func TestAPI_R10_StartsWithoutRedis(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	own := admin.Config()
+	cfg := admin.Config()
+	own := fmt.Sprintf("host=%s port=%d user=%s password='%s' dbname=%s sslmode=disable",
+		cfg.Host, cfg.Port, cfg.User, cfg.Password, name)
+	conn, err := pgx.Connect(ctx, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	return conn, own
+}
 
+// startAPI runs the whole API until the test ends. It returns its URL and how
+// many "search cache disabled" warnings it logged before it listened.
+func startAPI(t *testing.T, databaseURL, redisAddr string) (baseURL string, warnings int) {
+	t.Helper()
+	t.Setenv("DATABASE_URL", databaseURL)
+	t.Setenv("PORT", "0")
+	t.Setenv("KAFKA_BROKERS", "")
+	t.Setenv("REDIS_ADDR", redisAddr)
+	ctx, stop := context.WithCancel(context.Background())
+	lines := make(lineWriter, 1000)
+	stopped := make(chan error, 1)
+	go func() { stopped <- run(ctx, slog.New(slog.NewJSONHandler(lines, nil))) }()
+
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case l := <-lines:
+			if l.Msg == "search cache disabled" && l.Level == "WARN" {
+				warnings++
+			}
+			if l.Msg != "api listening" {
+				continue
+			}
+			t.Cleanup(func() {
+				stop()
+				if err := <-stopped; err != nil {
+					t.Errorf("the API stopped with %v", err)
+				}
+			})
+			_, port, err := net.SplitHostPort(l.Addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return "http://127.0.0.1:" + port, warnings
+		case err := <-stopped:
+			stop()
+			t.Fatalf("the API stopped: %v", err)
+		case <-timeout:
+			stop()
+			t.Fatal("the API isn't listening after 30 s")
+		}
+	}
+}
+
+// Spec 013 R10: the whole API starts and answers without REDIS_ADDR, with one
+// warning, and with a Redis that can't be reached.
+func TestAPI_R10_StartsWithoutRedis(t *testing.T) {
+	_, databaseURL := ownDatabase(t)
 	closed, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -99,56 +159,116 @@ func TestAPI_R10_StartsWithoutRedis(t *testing.T) {
 		{"unreachable", unreachable, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("DATABASE_URL", fmt.Sprintf("host=%s port=%d user=%s password='%s' dbname=%s sslmode=disable",
-				own.Host, own.Port, own.User, own.Password, name))
-			t.Setenv("PORT", "0")
-			t.Setenv("KAFKA_BROKERS", "")
-			t.Setenv("REDIS_ADDR", c.redisAddr)
-			runCtx, stop := context.WithCancel(ctx)
-			defer stop()
-			lines := make(lineWriter, 1000)
-			stopped := make(chan error, 1)
-			go func() { stopped <- run(runCtx, slog.New(slog.NewJSONHandler(lines, nil))) }()
-
-			warnings := 0
-			timeout := time.After(30 * time.Second)
-			for addr := ""; addr == ""; {
-				select {
-				case l := <-lines:
-					if l.Msg == "search cache disabled" && l.Level == "WARN" {
-						warnings++
-					}
-					if l.Msg == "api listening" {
-						addr = l.Addr
-					}
-				case err := <-stopped:
-					t.Fatalf("the API stopped: %v", err)
-				case <-timeout:
-					t.Fatal("the API isn't listening after 30 s")
-				}
-				if addr == "" {
-					continue
-				}
-				_, port, err := net.SplitHostPort(addr)
-				if err != nil {
-					t.Fatal(err)
-				}
-				res, err := http.Get("http://127.0.0.1:" + port + "/readyz")
-				if err != nil {
-					t.Fatal(err)
-				}
-				_ = res.Body.Close()
-				if res.StatusCode != http.StatusOK {
-					t.Errorf("/readyz: %d, want 200", res.StatusCode)
-				}
-			}
+			baseURL, warnings := startAPI(t, databaseURL, c.redisAddr)
 			if warnings != c.warnings {
 				t.Errorf("%d \"search cache disabled\" warnings, want %d", warnings, c.warnings)
 			}
-			stop()
-			if err := <-stopped; err != nil {
-				t.Errorf("the API stopped with %v", err)
+			res, err := http.Get(baseURL + "/readyz")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				t.Errorf("/readyz: %d, want 200", res.StatusCode)
 			}
 		})
+	}
+}
+
+// Spec 013 R4: in the API as it ships, holds and bookings both report to the
+// search cache. What they report is tested in internal/searchcache.
+func TestAPI_R4_WritesReachTheCache(t *testing.T) {
+	addr := os.Getenv("TEST_REDIS_ADDR")
+	if addr == "" {
+		if os.Getenv("REDIS_REQUIRED") == "1" {
+			t.Fatal("REDIS_REQUIRED=1 but TEST_REDIS_ADDR is not set")
+		}
+		t.Skip("TEST_REDIS_ADDR not set")
+	}
+	conn, databaseURL := ownDatabase(t)
+	ctx := context.Background()
+	migrations, err := filepath.Glob("../../migrations/*.up.sql") // sorted
+	if err != nil || len(migrations) == 0 {
+		t.Fatalf("migrations: %v, %v", migrations, err)
+	}
+	for _, file := range migrations {
+		sql, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	city := "city-" + strings.ToLower(rand.Text())
+	var roomType int64
+	if err := conn.QueryRow(ctx, `
+		WITH h AS (
+			INSERT INTO hotels (name, city, stars) VALUES ('Hotel', $1, 4) RETURNING id
+		), rt AS (
+			INSERT INTO room_types (hotel_id, name, capacity, base_price)
+			SELECT id, 'Room', 2, 100 FROM h RETURNING id
+		), nights AS (
+			INSERT INTO inventory (room_type_id, night, total, price) SELECT id, '2031-03-01', 1, 100 FROM rt
+		)
+		SELECT id FROM rt`, city).Scan(&roomType); err != nil {
+		t.Fatal(err)
+	}
+
+	rdb := redis.NewClient(&redis.Options{Addr: addr})
+	t.Cleanup(func() { _ = rdb.Close() })
+	version := func() string {
+		t.Helper()
+		v, err := rdb.Get(ctx, "search:city:"+city).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	baseURL, _ := startAPI(t, databaseURL, addr)
+	var session *http.Cookie
+	post := func(path, body string) int64 {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, baseURL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", rand.Text())
+		if session != nil {
+			req.AddCookie(session)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		var got struct{ Data struct{ ID int64 } }
+		if err := json.NewDecoder(res.Body).Decode(&got); err != nil || res.StatusCode >= 300 {
+			t.Fatalf("POST %s: %d, %v", path, res.StatusCode, err)
+		}
+		for _, c := range res.Cookies() {
+			session = c
+		}
+		return got.Data.ID
+	}
+	post("/auth/signup", `{"email":"guest@cache.test","password":"correct horse battery"}`)
+
+	// A slow machine can miss the 50 ms limit of a Redis call, so each write
+	// gets 5 chances.
+	holdReports, bookingReports := false, false
+	for i := 0; i < 5 && (!holdReports || !bookingReports); i++ {
+		before := version()
+		id := post("/holds", fmt.Sprintf(`{"roomTypeId":%d,"checkIn":"2031-03-01","checkOut":"2031-03-02","guests":2}`, roomType))
+		held := version()
+		holdReports = holdReports || held != before
+		id = post("/bookings", fmt.Sprintf(`{"holdId":%d,"paymentMethod":"pm_card_ok"}`, id))
+		booked := version()
+		post(fmt.Sprintf("/bookings/%d/cancel", id), "")
+		bookingReports = bookingReports || version() != booked
+	}
+	if !holdReports || !bookingReports {
+		t.Errorf("reached the cache: holds %v, bookings %v; want both", holdReports, bookingReports)
 	}
 }

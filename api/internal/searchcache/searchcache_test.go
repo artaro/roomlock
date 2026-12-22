@@ -473,8 +473,8 @@ func TestSearchCache_R7_FirstClientLeaves(t *testing.T) {
 	}
 }
 
-// Spec 013 R8, for search: whatever Redis does, the answer is the one without a
-// cache, at most 150 ms later, and /readyz doesn't notice.
+// Spec 013 R8: whatever Redis does, search, holds and bookings answer as they
+// would without a cache, at most 150 ms later, and /readyz doesn't notice.
 func TestSearchCache_R8_RedisDown(t *testing.T) {
 	fake := &fakeHotels{search: alwaysOneHotel}
 	path := "/hotels?city=Bangkok&checkIn=2031-03-01&checkOut=2031-03-03&guests=2"
@@ -523,6 +523,7 @@ func TestSearchCache_R8_RedisDown(t *testing.T) {
 			if !slices.Contains(logs.levels(t), "WARN") {
 				t.Error("no warning: the test's Redis didn't fail")
 			}
+			t.Run("holds and bookings", func(t *testing.T) { writesWithRedisDown(t, addr) })
 		})
 	}
 }

@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.8.0
+  version: 0.8.1
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -12,6 +12,11 @@ paths:
     get:
       operationId: searchHotels
       summary: Hotels with a room free on every night of the stay
+      description: >-
+        Results can come from a cache (spec 013). A hold, release, expiry or
+        cancellation shows in the next search, but if the cache misses that
+        change, results can lag by up to 65 seconds. The hotel page and
+        `POST /holds` always use the live number of free rooms.
       parameters:
         - { name: city,     in: query, required: true,  schema: { type: string, minLength: 1 } }
         - { name: checkIn,  in: query, required: true,  schema: { type: string, format: date } }

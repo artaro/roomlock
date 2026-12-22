@@ -63,7 +63,7 @@ This spec is **retroactive**: PR #6 was written before the project adopted spec-
 | ID | Requirement |
 | --- | --- |
 | R1 | WHEN `GET /hotels` is called with valid `city`, `checkIn`, `checkOut` and `guests`, THE system SHALL return 200 with `{"data": [Hotel...], "meta": {"count": n, "nights": k}}`, where `count` is the number of items in `data` and `nights` is the stay length. |
-| R2 | WHEN searching, THE system SHALL include a hotel only if it has at least one room type with `capacity >= guests` that has at least one free room (`total - held - booked > 0`) on **every** night from `checkIn` up to but not including `checkOut`. |
+| R2 | WHEN searching, THE system SHALL include a hotel only if it has at least one room type with `capacity >= guests` that has at least one free room (`total - held - booked > 0`) on **every** night from `checkIn` up to but not including `checkOut`. Since [spec 013](013-search-caching.md), search may briefly lag Postgres: see its R4 and R8. |
 | R3 | WHEN a room type is full only on the `checkOut` date, THE system SHALL still treat it as available. |
 | R4 | WHEN matching `city`, THE system SHALL compare case-insensitively after trimming surrounding spaces, and SHALL require an exact match: `bangkok` matches `Bangkok`, but `Bang` does not. |
 | R5 | WHEN returning a hotel, THE system SHALL set `fromPrice` to the lowest total stay price among its qualifying room types, where a room type's total is the sum of its nightly prices for the stay. It is formatted as a decimal string with 2 decimal places. |
@@ -279,3 +279,4 @@ Target p95 < 100 ms: **met**. One request, not a load test: concurrency is measu
 - 2026-12-05: Approved (merged in #10). Status set to Implementing. Contract fixes found by the Redocly lint, with no change to any requirement: quoted the `fromPrice` description (the unquoted comma broke the YAML), and added `license`, a local `servers` entry and `security: []` (public endpoints until spec 008).
 - 2026-12-05: Done. PR #6 merged; Outcome recorded with R15 re-measured on `main`.
 - 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
+- 2026-12-22: R2 points to spec 013 (R4, R8), because a cached search may briefly lag Postgres. No other change.
