@@ -7,7 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// commitTimeout limits a COMMIT that its caller no longer waits for.
+// commitTimeout limits every COMMIT through InTx, whether or not the client is
+// still there. After it, the write may still have worked.
 const commitTimeout = 5 * time.Second
 
 // Beginner starts a transaction; *pgxpool.Pool satisfies it.
