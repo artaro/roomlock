@@ -9,7 +9,7 @@ How to create, check and fix the staging environment of [spec 007](../specs/007-
 3. **VM.** Compute → Instances → Create: image **Canonical Ubuntu 24.04** (aarch64), shape **VM.Standard.A1.Flex** with **2 OCPU and 12 GB** memory, the public subnet, a public IPv4, and your SSH public key. If it says "Out of host capacity", try another availability domain, or try again later. If it keeps failing, fall back to Hetzner CX23 (x86, about €6/month): the images are multi-arch, so nothing else changes.
 4. **DNS.** In Cloudflare DNS for your domain, add an **A record** `staging` → the VM's public IP, **DNS only** (grey cloud: cert-manager must reach the server directly). Check it: `dig +short staging.<domain>` prints the IP.
 
-## 2. Bootstrap k3s (once, and after changing `deploy/versions.env`)
+## 2. Bootstrap k3s (once, and after changing `deploy/versions.env` or `deploy/cluster/`)
 
 From a checkout of the repository:
 
@@ -17,7 +17,9 @@ From a checkout of the repository:
 deploy/bootstrap.sh ubuntu@<server ip> staging.<domain> <your email>
 ```
 
-It opens the server's own firewall (Oracle images reject everything but SSH) and installs k3s and cert-manager at the pinned versions. It then creates the namespace, the deployer credential and the Let's Encrypt issuers, and generates the Postgres password, which never leaves the server. Finally it proves a test certificate can be issued, and prints a kubeconfig between two marker lines. Running it again changes nothing.
+It opens the server's own firewall (Oracle images reject everything but SSH) and installs k3s and cert-manager at the pinned versions. It then creates the namespace, the deployer credential and the Let's Encrypt issuers, and generates the Postgres password, which never leaves the server. Finally it proves a test certificate can be issued, and prints a kubeconfig between two marker lines. Running it again changes only what differs from the repository.
+
+A deploy never applies `deploy/cluster/`, so after a merge that changes it, pull `main` and run the same command again. The printed kubeconfig is the same as before, so GitHub needs no change. For `traefik-config.yaml` (spec 021), k3s updates Traefik's service in the background within about a minute; new connections may fail for a few seconds meanwhile. Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `021 R3: Traefik keeps the client address` must pass.
 
 Then, in GitHub:
 
@@ -27,7 +29,7 @@ Then, in GitHub:
 ## 3. Check it
 
 - From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC).
-- On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, and that a search on the site is stored in Redis.
+- On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, that a search on the site is stored in Redis, and that Traefik keeps the client's address.
 
 ## 4. Fix things
 
