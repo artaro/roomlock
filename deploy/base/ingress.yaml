@@ -15,6 +15,12 @@ metadata:
 spec:
   headers:
     stsSeconds: 31536000 # R13: one year, no includeSubDomains, no preload
+    # Spec 021 R1. frame-ancestors is the whole policy: restricting scripts is spec 017.
+    frameDeny: true
+    contentTypeNosniff: true
+    referrerPolicy: strict-origin-when-cross-origin
+    permissionsPolicy: camera=(), microphone=(), geolocation=()
+    contentSecurityPolicy: frame-ancestors 'none'
     customResponseHeaders:
       X-Robots-Tag: noindex # R15
 ---

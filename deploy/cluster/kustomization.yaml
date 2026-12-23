@@ -6,3 +6,4 @@ resources:
   - namespace.yaml
   - deployer.yaml
   - issuers.yaml
+  - traefik-config.yaml

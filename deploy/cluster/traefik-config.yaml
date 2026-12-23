@@ -1,0 +1,13 @@
+# Keeps each visitor's real address (spec 021 R3). With k3s's default, Cluster, the
+# node rewrites it to a cluster address, so every visitor looks like the same client.
+# k3s merges these values into its own Traefik chart and keeps them across upgrades.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local

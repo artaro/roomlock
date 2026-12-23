@@ -98,6 +98,18 @@ http_redirects() {
 
 header_is() { curl -fsS -o /dev/null -D - --max-time 10 "$BASE/" | tr -d '\r' | grep -qix "$1"; }
 
+security_headers() {
+  local got want bad=0
+  got=$(curl -fsS -o /dev/null -D - --max-time 10 "$BASE/" | tr -d '\r') || return 1
+  for want in "x-frame-options: DENY" "x-content-type-options: nosniff" \
+    "referrer-policy: strict-origin-when-cross-origin" \
+    "permissions-policy: camera=(), microphone=(), geolocation=()" \
+    "content-security-policy: frame-ancestors 'none'"; do
+    grep -qixF "$want" <<<"$got" || { echo "missing or different: $want"; bad=1; }
+  done
+  return $bad
+}
+
 only_public_ports() {
   local ip port open=()
   ip=$(getent ahostsv4 "$HOST" | awk 'NR==1{print $1}')
@@ -157,6 +169,7 @@ deployer() {
   check "007 R14: only ports 22, 80, 443 and 6443 are open" only_public_ports
   check "007 R14: the API is not public" api_not_public
   check "007 R15: noindex header is set" header_is "x-robots-tag: noindex"
+  check "021 R1: security headers are set" security_headers
   check "007 R16: deployer can deploy and nothing more" deployer_scope
   check "007 R16: staging environment accepts main only" environment_main_only
 }
@@ -233,6 +246,13 @@ search_is_cached() {
   printf '%s\n' "$after" | grep -vxF -e "" -f <(printf '%s\n' "$before") || { echo "the search stored no new page"; return 1; }
 }
 
+traefik_keeps_client_address() {
+  local policy
+  policy=$(kubectl -n kube-system get service traefik -o jsonpath='{.spec.externalTrafficPolicy}') || return 1
+  echo "externalTrafficPolicy is '$policy', want 'Local' (re-run bootstrap.sh)"
+  [ "$policy" = Local ]
+}
+
 admin() {
   check "007 R17: a privileged pod is refused" privileged_refused
   check "007 R18: postgres secret exists and is not in git" secret_not_in_git
@@ -242,6 +262,7 @@ admin() {
   check "012 R21: memory limits and node usage fit the budget" memory_budget
   check "012 R21: booking-events exists with 3 partitions" topic_has_3_partitions
   check "013 R13: search pages are cached in Redis" search_is_cached
+  check "021 R3: Traefik keeps the client address" traefik_keeps_client_address
 }
 
 case "${1:-}" in
