@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
@@ -158,6 +159,9 @@ func (c *contract) check(path, method string, rec *httptest.ResponseRecorder) er
 	if ref, ok := resp["$ref"].(string); ok {
 		loc = "openapi.json" + ref
 	}
+	if err := c.checkHeaders(loc, rec.Header()); err != nil {
+		return err
+	}
 	schema, err := c.compiler.Compile(loc + "/content/application~1json/schema")
 	if err != nil {
 		return fmt.Errorf("compile schema at %s: %w", loc, err)
@@ -168,6 +172,35 @@ func (c *contract) check(path, method string, rec *httptest.ResponseRecorder) er
 	}
 	if err := schema.Validate(body); err != nil {
 		return fmt.Errorf("body doesn't match openapi.yaml: %w\nbody: %s", err, rec.Body)
+	}
+	return nil
+}
+
+// checkHeaders validates the headers that the response at loc documents as
+// required. Their values are read as JSON, which is enough for numbers.
+func (c *contract) checkHeaders(loc string, got http.Header) error {
+	var node any = c.doc
+	for _, token := range strings.Split(strings.TrimPrefix(loc, "openapi.json#/"), "/") {
+		m, _ := node.(map[string]any)
+		node = m[strings.NewReplacer("~1", "/", "~0", "~").Replace(token)]
+	}
+	resp, _ := node.(map[string]any)
+	headers, _ := resp["headers"].(map[string]any)
+	for name, h := range headers {
+		if spec, _ := h.(map[string]any); spec["required"] != true {
+			continue
+		}
+		schema, err := c.compiler.Compile(loc + "/headers/" + pointer(name) + "/schema")
+		if err != nil {
+			return fmt.Errorf("compile schema of header %s: %w", name, err)
+		}
+		v, err := jsonschema.UnmarshalJSON(strings.NewReader(got.Get(name)))
+		if err != nil {
+			return fmt.Errorf("header %s = %q, want a JSON value: %w", name, got.Get(name), err)
+		}
+		if err := schema.Validate(v); err != nil {
+			return fmt.Errorf("header %s doesn't match openapi.yaml: %w", name, err)
+		}
 	}
 	return nil
 }
@@ -280,15 +313,26 @@ func authContractCases(t *testing.T) []contractCase {
 	down.err = errDBDown
 	hDown := authRouter(down, nil, true)
 	creds := credsBody("new@example.com", "validpassword12")
+	limited := func(q req) http.Handler { // spec 021: q's bucket is already empty
+		h := limitedRouter(svc, func() time.Time { return authNow })
+		for range 10 {
+			q.do(h)
+		}
+		return h
+	}
+	bad := req{method: "POST", path: "/auth/signup", body: "{}"}
+	badLogin := req{method: "POST", path: "/auth/login", body: "{}"}
 
 	return []contractCase{
 		{"signup: created", "/auth/signup", h, req{method: "POST", path: "/auth/signup", body: creds}, 201},
 		{"signup: bad email", "/auth/signup", h, req{method: "POST", path: "/auth/signup", body: credsBody("nope", "validpassword12")}, 400},
 		{"signup: taken", "/auth/signup", h, req{method: "POST", path: "/auth/signup", body: credsBody("guest@example.com", "validpassword12")}, 409},
+		{"signup: too many", "/auth/signup", limited(bad), bad, 429},
 		{"signup: database error", "/auth/signup", hDown, req{method: "POST", path: "/auth/signup", body: creds}, 500},
 		{"login: ok", "/auth/login", h, req{method: "POST", path: "/auth/login", body: credsBody("guest@example.com", "validpassword12")}, 200},
 		{"login: unknown field", "/auth/login", h, req{method: "POST", path: "/auth/login", body: `{"email":"a@b.co","password":"x","role":"admin"}`}, 400},
 		{"login: wrong password", "/auth/login", h, req{method: "POST", path: "/auth/login", body: credsBody("guest@example.com", "wrong")}, 401},
+		{"login: too many", "/auth/login", limited(badLogin), badLogin, 429},
 		{"login: database error", "/auth/login", hDown, req{method: "POST", path: "/auth/login", body: creds}, 500},
 		{"logout: no cookie", "/auth/logout", h, req{method: "POST", path: "/auth/logout"}, 204},
 		{"logout: database error", "/auth/logout", hDown, req{method: "POST", path: "/auth/logout", cookies: cookie(guest)}, 500},
@@ -369,10 +413,15 @@ func TestContract_CatchesDrift(t *testing.T) {
 		{"null where the contract forbids it", "/hotels", respond(200, `{"data":null,"meta":{"count":0,"nights":2,"nextCursor":null}}`), "match"},
 		{"price as a number", "/hotels", respond(200, `{"data":[{"id":1,"name":"a","city":"b","stars":3,"rating":null,"fromPrice":10}],"meta":{"count":1,"nights":2,"nextCursor":null}}`), "match"},
 		{"missing meta.nights", "/hotels/{id}", respond(200, `{"data":{"id":1,"name":"a","city":"b","stars":3,"rating":null,"description":"","lat":null,"lng":null,"roomTypes":[]},"meta":{}}`), "match"},
+		{"missing Retry-After", "/auth/login", respond(429, `{"error":"too_many_requests"}`), "Retry-After"},
 		{"not JSON", "/hotels", respond(500, `oops`), "not JSON"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := c.check(tc.path, http.MethodGet, tc.rec)
+			method := http.MethodGet
+			if tc.path == "/auth/login" {
+				method = http.MethodPost
+			}
+			err := c.check(tc.path, method, tc.rec)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one containing %q", err, tc.want)
 			}

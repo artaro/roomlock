@@ -10,6 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/artaro/roomlock/api/internal/ratelimit"
 )
 
 // Pinger is anything that can report whether a dependency is reachable.
@@ -26,6 +28,9 @@ type Deps struct {
 
 	Auth         AuthService // spec 008
 	CookieSecure bool        // spec 008 R9: Secure on the session cookie
+
+	// Spec 021 R4, R5: per-client limits. nil means no limit, in tests only.
+	SignInLimit, SignUpLimit *ratelimit.Limiter
 
 	Holds    HoldService    // spec 009
 	Bookings BookingService // spec 010
@@ -65,8 +70,8 @@ func NewRouter(d Deps) http.Handler {
 	requireAuth := RequireAuth(d.Auth, d.Now, logger)
 	r.Route("/auth", func(r chi.Router) {
 		r.Use(noStore)
-		r.Post("/signup", signUp(logger, d.Auth, d.Now, d.CookieSecure))
-		r.Post("/login", logIn(logger, d.Auth, d.Now, d.CookieSecure))
+		r.With(limit(d.SignUpLimit, d.Now)).Post("/signup", signUp(logger, d.Auth, d.Now, d.CookieSecure))
+		r.With(limit(d.SignInLimit, d.Now)).Post("/login", logIn(logger, d.Auth, d.Now, d.CookieSecure))
 		r.Post("/logout", logOut(logger, d.Auth, d.CookieSecure))
 		r.With(requireAuth).Get("/me", getMe)
 	})

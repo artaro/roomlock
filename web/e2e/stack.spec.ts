@@ -1,6 +1,6 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
-import { utcDay } from "./helpers";
+import { randomAddress, stackTest as test, utcDay } from "./helpers";
 
 // Spec 006 R27: the pages against the real Go API on the R27 seed
 // (-hotels-per-city 50 -days 30). Run with playwright.stack.config.ts.
@@ -289,4 +289,67 @@ test("011 R24: sign in returns to My trips", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "No trips yet" })
   ).toBeVisible();
+});
+
+// Spec 021: the real API's sign-in limit, 10 in a burst for each address. Both
+// tests finish their 11 attempts long before the first token comes back (1 min).
+const WRONG = "Email or password is wrong.";
+const TOO_MANY =
+  "Too many attempts from your network. Wait a few minutes, then try again.";
+
+test("021 R8: the sign-in action sent to another page is still limited", async ({
+  page,
+  request,
+}) => {
+  await go(page, "/login");
+  // Capture the browser's own Server Action POST without sending it...
+  let sent: { headers: Record<string, string>; body: Buffer } | undefined;
+  await page.route("**/login", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent = {
+      headers: route.request().headers(),
+      body: route.request().postDataBuffer()!,
+    };
+    await route.abort();
+  });
+  await page.getByLabel("Email").fill(`nobody-${rand()}@example.com`);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect.poll(() => sent).toBeDefined();
+  expect(sent!.headers["next-action"]).toBeTruthy();
+  // ...then send it to "/", which doesn't own the action.
+  const signIn = async (address: string) => {
+    const res = await request.post("/", {
+      headers: { ...sent!.headers, "x-real-ip": address },
+      data: sent!.body,
+    });
+    return res.text();
+  };
+  const [one, two] = [randomAddress(), randomAddress()];
+  for (let i = 1; i <= 10; i++)
+    expect(await signIn(one), `attempt ${i}`).toContain(WRONG);
+  expect(await signIn(one), "attempt 11").toContain(TOO_MANY);
+  expect(await signIn(two), "another address").toContain(WRONG);
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("021 R8: forms posted before JavaScript loads are limited", async ({
+    page,
+  }) => {
+    const email = `nobody-${rand()}@example.com`;
+    await page.goto("/login");
+    const alert = page.getByRole("main").getByRole("alert");
+    for (let i = 1; i <= 11; i++) {
+      await page.getByLabel("Email").fill(email);
+      await page.getByLabel("Password").fill(PASSWORD);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await expect(alert, `attempt ${i}`).toHaveText(
+        i <= 10 ? WRONG : TOO_MANY
+      );
+    }
+    await expect(page.getByLabel("Email")).toHaveValue(email);
+    await expect(page.getByLabel("Password")).toHaveValue("");
+  });
 });

@@ -1,4 +1,5 @@
 "use server";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { api } from "@/lib/api/account";
@@ -8,6 +9,7 @@ import {
   EMAIL_TAKEN,
   GENERIC_ERROR,
   type SignOutState,
+  TOO_MANY_ATTEMPTS,
   WRONG_CREDENTIALS,
 } from "@/lib/auth-state";
 import { one } from "@/lib/form-fields";
@@ -41,7 +43,11 @@ async function authenticate(
   const out = await api[mode](
     { email, password },
     // Sign-in replaces any session the browser still has (008 R6).
-    { session: await readSession(), onResponse: (r) => (response = r) }
+    {
+      session: await readSession(),
+      clientAddress: (await headers()).get("x-real-ip") ?? undefined,
+      onResponse: (r) => (response = r),
+    }
   );
   if (out.kind === "ok") {
     if (response && (await relaySetCookie(response))) redirect(target);
@@ -54,6 +60,8 @@ async function authenticate(
     return failed({
       fieldErrors: { [out.field]: `${LABELS[out.field]} ${out.message}` },
     });
+  if (out.kind === "rate_limited")
+    return failed({ formError: TOO_MANY_ATTEMPTS });
   if (mode === "logIn" && out.kind === "unauthorized")
     return failed({ formError: WRONG_CREDENTIALS });
   if (mode === "signUp" && out.kind === "conflict")

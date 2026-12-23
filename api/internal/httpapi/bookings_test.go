@@ -540,13 +540,13 @@ func holdErr(err error) error {
 	return nil
 }
 
-// Spec 010 R17: the five endpoints match the contract (0.8.1), with every
+// Spec 010 R17: the five endpoints match the contract (0.9.0), with every
 // 409 code, and the contract rejects drift in them.
 func TestContract_R17_BookingEndpoints(t *testing.T) {
 	c := loadContract(t)
 	info, _ := c.doc["info"].(map[string]any)
-	if info["version"] != "0.8.1" {
-		t.Errorf("info.version = %v, want 0.8.1", info["version"])
+	if info["version"] != "0.9.0" {
+		t.Errorf("info.version = %v, want 0.9.0", info["version"])
 	}
 	conflicts := map[string]bool{}
 	for _, tc := range bookingContractCases(t) {

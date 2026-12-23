@@ -454,3 +454,40 @@ test.describe("011 R21", () => {
     expect(foreign).toEqual([]);
   });
 });
+
+// Spec 021 R9: the fake API answers 429 to an email that starts with "limited".
+test.describe("021 R9", () => {
+  const TOO_MANY =
+    "Too many attempts from your network. Wait a few minutes, then try again.";
+  const alert = (page: Page) => page.getByRole("main").getByRole("alert");
+  /** Submits the form and checks that it kept the email and emptied the password. */
+  const submit = async (page: Page, path: string, button: string) => {
+    const address = email("limited");
+    await page.goto(path);
+    await page.getByLabel("Email").fill(address);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: button }).click();
+    await expect(alert(page)).toBeVisible();
+    await expect(page.getByLabel("Email")).toHaveValue(address);
+    await expect(page.getByLabel("Password")).toHaveValue("");
+  };
+
+  for (const javaScriptEnabled of [true, false])
+    test.describe(javaScriptEnabled ? "with JavaScript" : "without", () => {
+      test.use({ javaScriptEnabled });
+
+      test("021 R9: a refused sign-in shows the message in the form", async ({
+        page,
+      }) => {
+        await submit(page, "/login", "Sign in");
+        await expect(alert(page)).toHaveText(TOO_MANY);
+      });
+
+      test("021 R9: a refused sign-up shows the message in the form", async ({
+        page,
+      }) => {
+        await submit(page, "/signup", "Create account");
+        await expect(alert(page)).toHaveText(TOO_MANY);
+      });
+    });
+});

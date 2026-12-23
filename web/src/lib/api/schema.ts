@@ -431,7 +431,7 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            error: "invalid_request" | "unauthorized" | "invalid_credentials" | "forbidden" | "not_found" | "conflict" | "no_availability" | "idempotency_conflict" | "too_many_holds" | "payment_declined" | "hold_booked" | "hold_not_active" | "too_many_bookings" | "booking_not_cancellable" | "cancellation_closed" | "internal_error";
+            error: "invalid_request" | "unauthorized" | "invalid_credentials" | "forbidden" | "not_found" | "conflict" | "no_availability" | "idempotency_conflict" | "too_many_holds" | "payment_declined" | "hold_booked" | "hold_not_active" | "too_many_bookings" | "booking_not_cancellable" | "cancellation_closed" | "too_many_requests" | "internal_error";
             details?: {
                 field?: string;
                 message?: string;
@@ -487,6 +487,17 @@ export interface components {
         /** @description Authenticated user lacks the required role */
         Forbidden: {
             headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Too many attempts from this client's address (spec 021 R4, R5). Counted before the body is read; no details. */
+        TooManyRequests: {
+            headers: {
+                /** @description Whole seconds until the next attempt is allowed */
+                "Retry-After": number;
                 [name: string]: unknown;
             };
             content: {
@@ -663,6 +674,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -690,6 +702,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["InvalidCredentials"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
