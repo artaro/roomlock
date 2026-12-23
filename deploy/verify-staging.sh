@@ -110,6 +110,28 @@ security_headers() {
   return $bad
 }
 
+# Signs in with the form as a browser without JavaScript does, each time with other
+# X-Real-Ip and X-Forwarded-For values. If Traefik trusted either, every attempt would
+# get a fresh bucket of 10 and never be refused. Spends the sign-in bucket only.
+sign_in_limit_holds() {
+  local html field name value i page fields=()
+  html=$(curl -fsS --max-time 10 "$BASE/login") || return 1
+  while IFS= read -r field; do
+    name=$(sed -n 's/.* name="\([^"]*\)".*/\1/p' <<<"$field")
+    value=$(sed -n 's/.* value="\([^"]*\)".*/\1/p' <<<"$field" | sed "s/&quot;/\"/g; s/&#x27;/'/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g")
+    fields+=(--form-string "$name=$value")
+  done < <(grep -o '<input type="hidden"[^>]*>' <<<"$html")
+  [[ "${fields[*]}" = *'$ACTION'* ]] || { echo "the sign-in form has no action fields"; return 1; }
+  for i in $(seq 11); do
+    page=$(curl -fsS --max-time 15 -H "X-Real-Ip: 198.51.100.$i" -H "X-Forwarded-For: 198.51.100.$i" \
+      "${fields[@]}" --form-string "email=nobody@example.com" --form-string "password=not a real password" "$BASE/login") || return 1
+    if grep -qF "Too many attempts from your network" <<<"$page"; then return 0; fi
+    grep -qF "Email or password is wrong" <<<"$page" || { echo "attempt $i was not a sign-in attempt"; return 1; }
+  done
+  echo "11 sign-ins with different spoofed addresses were all served"
+  return 1
+}
+
 only_public_ports() {
   local ip port open=()
   ip=$(getent ahostsv4 "$HOST" | awk 'NR==1{print $1}')
@@ -170,6 +192,7 @@ deployer() {
   check "007 R14: the API is not public" api_not_public
   check "007 R15: noindex header is set" header_is "x-robots-tag: noindex"
   check "021 R1: security headers are set" security_headers
+  check "021 R7: spoofed forwarding headers don't escape the sign-in limit" sign_in_limit_holds
   check "007 R16: deployer can deploy and nothing more" deployer_scope
   check "007 R16: staging environment accepts main only" environment_main_only
 }

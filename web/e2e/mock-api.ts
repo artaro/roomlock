@@ -140,6 +140,7 @@ function hotel(res: ServerResponse, id: string, q: Record<string, string>) {
 
 // ---- Spec 011: accounts. The email's first word (before "-" or "@") picks
 // the behaviour, the rest makes it unique to a test:
+//   both:   limited → 429 (spec 021)
 //   signup: taken → 409, error → 500, nocookie → 201 without Set-Cookie
 //   login:  error → 500; any password but PASSWORD → 401
 //   me:     meerror → 500;   logout: stuck → 500
@@ -222,6 +223,10 @@ async function auth(
     return send(res, 400, invalid("email", "must be a valid email address"));
   const kind = kindOf(email);
   if (kind === "error") return send(res, 500, { error: "internal_error" });
+  if (kind === "limited") {
+    res.setHeader("Retry-After", "60");
+    return send(res, 429, { error: "too_many_requests" });
+  }
   if (path === "/auth/login") {
     if (password !== PASSWORD)
       return send(res, 401, { error: "invalid_credentials" });

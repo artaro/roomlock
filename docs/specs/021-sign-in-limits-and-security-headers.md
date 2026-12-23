@@ -56,7 +56,7 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 | R7 | WHEN the API picks a request's client key, IT SHALL use the `X-Real-Ip` header if it holds one valid IP address, and the connection's remote address otherwise; an IPv4 address, including one written in IPv4-mapped IPv6 form (`::ffff:203.0.113.7`), is its own key, and any other IPv6 address is keyed on its `/64`. THE Next.js server SHALL send the `X-Real-Ip` it received, unchanged, on the sign-in and sign-up calls only, and never `X-Forwarded-For`. A client's own `X-Real-Ip` or `X-Forwarded-For` SHALL NOT change its key on staging. |
 | R8 | WHEN a sign-in or sign-up Server Action runs, by whatever page, path or encoding the request reached it (`POST /login`, `POST /` with a `Next-Action` header, a form posted before JavaScript loads), THE request SHALL count against R4 or R5. |
 | R9 | WHEN the API answers a sign-in or sign-up with `429`, THE form SHALL show "Too many attempts from your network. Wait a few minutes, then try again." in its error alert, keep the typed email and empty the password, both with JavaScript and before it loads. |
-| R10 | WHEN a key's bucket has been full for at least 5 minutes, THE API SHALL forget that key on the next call to either limiter, so memory grows with recent clients only. Without calls, nothing new is stored, so nothing needs forgetting. |
+| R10 | WHEN a key's bucket has been full for at least 5 minutes, THE API SHALL forget that key on the next call to the same limiter that comes at least a minute after its last sweep, so memory grows with recent clients only. Without calls, nothing new is stored, so nothing needs forgetting. |
 
 ### Edge cases and failure modes
 
@@ -121,8 +121,8 @@ func (l *Limiter) Allow(key string, now time.Time) (ok bool, retryAfter time.Dur
 Two limiters, one per endpoint: sign-in `rate.Every(time.Minute)` with burst 10, sign-up `rate.Every(12 * time.Minute)` with burst 5. `Allow` also sweeps out keys whose bucket has been full for at least 5 minutes, at most once a minute (R10). The sweep runs only inside `Allow`, with no background goroutine, because memory can only grow when calls arrive. A middleware in `httpapi` wraps only the two routes:
 
 ```go
-r.With(limit(d.SignInLimit)).Post("/login", logIn(...))
-r.With(limit(d.SignUpLimit)).Post("/signup", signUp(...))
+r.With(limit(d.SignInLimit, d.Now)).Post("/login", logIn(...))
+r.With(limit(d.SignUpLimit, d.Now)).Post("/signup", signUp(...))
 ```
 
 `limit` picks the key (R7), calls `Allow`, and on refusal writes `Retry-After` (seconds, rounded up, at least 1) and the `429` body before the handler reads anything. `Deps.SignInLimit` and `Deps.SignUpLimit` are `nil` in tests that build the router for other reasons, such as 008 R3's 20 concurrent sign-ins, and `nil` means no limit; `cmd/api` always sets both, which the stack test (R8) proves on the real binary.
@@ -201,8 +201,8 @@ Every stack test gets its own `X-Real-Ip` by default: a fixture in `e2e/helpers.
 
 ## 9. Tasks
 
-- [ ] PR 1: `deploy/cluster/traefik-config.yaml` and its kustomization line; the five headers; `verify-staging.sh` checks for R1 and R3; runbook line for re-running `bootstrap.sh` (R1 to R3).
-- [ ] PR 2: `api/internal/ratelimit`, the middleware and its wiring in `cmd/api`; the OpenAPI change and contract cases; `X-Real-Ip` in `account-actions.ts` and `client.ts`; the `rate_limited` outcome and R9's message; the Go, Vitest and Playwright tests; the `021 R7` staging check (R4 to R10).
+- [x] PR 1: `deploy/cluster/traefik-config.yaml` and its kustomization line; the five headers; `verify-staging.sh` checks for R1 and R3; runbook line for re-running `bootstrap.sh` (R1 to R3).
+- [x] PR 2: `api/internal/ratelimit`, the middleware and its wiring in `cmd/api`; the OpenAPI change and contract cases; `X-Real-Ip` in `account-actions.ts` and `client.ts`; the `rate_limited` outcome and R9's message; the Go, Vitest and Playwright tests; the `021 R7` staging check (R4 to R10).
 
 ## 10. Risks and open questions
 
@@ -235,3 +235,4 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 - 2026-12-19: Draft created, from the project review's finding that staging is public with sign-in, sign-up and checkout but no rate limits or framing protection. Spec 017 keeps production limits.
 - 2026-12-19: After review (#118): the limits move from a Traefik path rule to the Go API, because Next.js runs a Server Action sent to any page (blocker). The retry screen becomes a message inside the form, which also works before JavaScript loads. The staging limit check spends only the sign-in bucket and has its own pass rule for spoofed headers; exact numbers move to Go tests. The `IngressRoute` and its deployer permission are gone, so R8 to R10 have new meanings.
 - 2026-12-19: After the second review (#118): IPv4-mapped addresses are unmapped before keying (R7), R10 says the sweep runs on the next call, and a shared fixture gives every stack test its own address. Status set to Approved.
+- 2026-12-23: While building PR 2: R10 says which call forgets a key. Each limiter sweeps its own keys, at most once a minute, as section 6.2 already designed; "the next call to either limiter" promised more than that.

@@ -14,7 +14,7 @@ import type { paths } from "./schema";
 /**
  * Every API call ends in exactly one of these (006 R3), so a page switches on
  * the answer instead of on status numbers. Spec 011 section 6.2 added the
- * cases for accounts and bookings.
+ * cases for accounts and bookings, spec 021 the one for sign-in limits.
  */
 export type Outcome<T> =
   | { kind: "ok"; status: 200 | 201 | 202 | 204; data: T }
@@ -23,12 +23,15 @@ export type Outcome<T> =
   | { kind: "declined"; message: string } // 402
   | { kind: "not_found" } // 404
   | { kind: "conflict"; code: string; message?: string } // 409
+  | { kind: "rate_limited" } // 429
   | { kind: "error" }; // 500, timeout, network, anything else
 
 /** Per-call options for authenticated calls (spec 011 R1). */
 export type CallOptions = {
   /** The browser's roomlock_session token, from readSession() only. */
   session?: string;
+  /** The visitor's address as Traefik sent it; for signUp and logIn only (021 R7). */
+  clientAddress?: string;
   /** Sees the raw response, e.g. to relay its Set-Cookie (011 R2). */
   onResponse?: (r: Response) => void;
   /** Overrides API_TIMEOUT_MS, e.g. for payment and cancel (011 R12). */
@@ -105,10 +108,14 @@ export function makeApi(
       const { data, error, response } = await run(c, {
         cache: "no-store",
         signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs()),
-        // Only the session cookie, never the browser's other cookies (011 R1).
-        ...(opts.session
-          ? { headers: { Cookie: `roomlock_session=${opts.session}` } }
-          : {}),
+        // Of the browser's headers, only the session cookie (011 R1) and, for
+        // sign-up and sign-in, the visitor's address (021 R7).
+        headers: {
+          ...(opts.session
+            ? { Cookie: `roomlock_session=${opts.session}` }
+            : {}),
+          ...(opts.clientAddress ? { "X-Real-Ip": opts.clientAddress } : {}),
+        },
       });
       opts.onResponse?.(response);
       const status = response.status;
@@ -118,6 +125,7 @@ export function makeApi(
         return done({ kind: "ok", status, data: data as T }, { status });
       if (status === 404) return done({ kind: "not_found" }, { status });
       if (status === 401) return done({ kind: "unauthorized" }, { status });
+      if (status === 429) return done({ kind: "rate_limited" }, { status });
       if (status === 402 && isErrorBody(error))
         return done(
           { kind: "declined", message: error.details?.message ?? "" },

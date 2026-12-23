@@ -105,6 +105,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 		Auth:         auth.Service{Repository: accounts, Hasher: hasher},
 		CookieSecure: cfg.CookieSecure,
+		SignInLimit:  httpapi.NewSignInLimit(),
+		SignUpLimit:  httpapi.NewSignUpLimit(),
 
 		Holds:    holds,
 		Bookings: bookings,

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import { type Page, test as base } from "@playwright/test";
 
 export const WIDTHS = [
   { name: "phone", width: 375, height: 812 },
@@ -39,6 +39,21 @@ export async function gotoReady(page: Page, url: string) {
   await page.evaluate(() => document.fonts.ready);
   return res;
 }
+
+/**
+ * `test` for the real stack: every test is its own visitor, with its own
+ * X-Real-Ip as Traefik would set it. The API limits sign-ins per address, so
+ * without this the tests would share one bucket (spec 021).
+ */
+export const stackTest = base.extend({
+  extraHTTPHeaders: async ({}, provide) => {
+    await provide({ "X-Real-Ip": randomAddress() });
+  },
+});
+
+/** An address in 10.0.0.0/8; a repeat within a run is one in millions. */
+export const randomAddress = () =>
+  `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)).join(".")}`;
 
 // ---- Spec 006: the real pages against the fake API (e2e/mock-api.ts) ----
 

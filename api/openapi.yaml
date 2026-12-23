@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.8.1
+  version: 0.9.0
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -99,6 +99,7 @@ paths:
               schema: { $ref: "#/components/schemas/UserResponse" }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "500": { $ref: "#/components/responses/InternalError" }
   /auth/login:
     post:
@@ -118,6 +119,7 @@ paths:
               schema: { $ref: "#/components/schemas/UserResponse" }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/InvalidCredentials" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "500": { $ref: "#/components/responses/InternalError" }
   /auth/logout:
     post:
@@ -505,7 +507,7 @@ components:
       type: object
       required: [error]
       properties:
-        error:   { type: string, enum: [invalid_request, unauthorized, invalid_credentials, forbidden, not_found, conflict, no_availability, idempotency_conflict, too_many_holds, payment_declined, hold_booked, hold_not_active, too_many_bookings, booking_not_cancellable, cancellation_closed, internal_error] }
+        error:   { type: string, enum: [invalid_request, unauthorized, invalid_credentials, forbidden, not_found, conflict, no_availability, idempotency_conflict, too_many_holds, payment_declined, hold_booked, hold_not_active, too_many_bookings, booking_not_cancellable, cancellation_closed, too_many_requests, internal_error] }
         details:
           type: object
           properties:
@@ -529,6 +531,14 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Forbidden:
       description: Authenticated user lacks the required role
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    TooManyRequests:
+      description: "Too many attempts from this client's address (spec 021 R4, R5). Counted before the body is read; no details."
+      headers:
+        Retry-After:
+          description: Whole seconds until the next attempt is allowed
+          required: true
+          schema: { type: integer, minimum: 1 }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Conflict:
       description: Resource already exists
