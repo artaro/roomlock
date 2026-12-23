@@ -2,7 +2,7 @@
 
 A hotel booking platform built to show how real booking systems avoid the hard failures: **a room can never be double-booked**, search stays fast under load, booking events are never lost, and product changes ship behind **A/B experiments**.
 
-> Status: M1 to M3 are done (search, live staging, booking core); M4 (reliability and scale) is in progress, with events and search caching done. **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
+> Status: M1 to M3 are done (search, live staging, booking core); M4 (reliability and scale) is in progress, with events, search caching and sign-in limits done. **Staging: https://staging.roomlock.dev**, deployed from every commit on `main`. See the [roadmap](#roadmap).
 
 ## Stack
 

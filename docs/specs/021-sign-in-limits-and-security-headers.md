@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 007, 008, 011 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#147](https://github.com/artaro/roomlock/pull/147), [#148](https://github.com/artaro/roomlock/pull/148), [#149](https://github.com/artaro/roomlock/pull/149) |
 
 ## 1. Summary
 
@@ -13,7 +13,7 @@ Staging is public, and anyone can send sign-in and sign-up requests as fast as t
 **At a glance**
 
 - **Key decision:** Limit in the Go API, on `POST /auth/login` and `POST /auth/signup`, keyed on the `X-Real-Ip` that Traefik sets and the Next.js server passes on, instead of a path rule at Traefik. Every route into the sign-in and sign-up Server Actions ends at those two API endpoints, so no page, path or form encoding can get around the limit; the price is a small amount of application code, and a refused attempt still costs one Next.js request.
-- **Result:** Filled in when the spec is Done.
+- **Result:** on staging, a visitor who fakes a new address on every request is still refused within 11 sign-ins, while a phone on another network isn't blocked. All five headers are on every response. The new check also found a live bug: a wrong password showed the wrong message (section 11).
 - **Read first:** 6.2 Rate limits.
 
 ## 2. Why
@@ -220,7 +220,24 @@ No [BLOCKING] questions.
 
 ## 11. Outcome (filled in when Done)
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped on 2026-12-23 in two planned PRs and one fix: [#147](https://github.com/artaro/roomlock/pull/147) (the five headers, and Traefik keeping the visitor's address), [#148](https://github.com/artaro/roomlock/pull/148) (the limits, the `429` and the form message) and [#149](https://github.com/artaro/roomlock/pull/149) (the web image back on Node 22). One requirement changed: R10 now names the call that forgets a key (Changelog).
+
+**Results on staging**
+
+- **R1, R2, R7 (every deploy):** the deploy of #149 passed all checks, including `021 R1: security headers are set` and `021 R7: spoofed forwarding headers don't escape the sign-in limit`.
+- **R3 (Art's runs on the server):** `verify-staging.sh admin` passed all 9 checks after #147 and again after #148, including `021 R3: Traefik keeps the client address`.
+- **R3 (by hand, two networks, 2026-12-23):** Art signed in with a wrong password on a computer until it showed "Too many attempts from your network", then tried once on a phone on mobile data. The phone showed "Email or password is wrong", so the two networks have separate limits.
+
+The exact limits (R4 to R6, R10) are proven with a fake clock in Go tests. In #148, 28 deliberate breaks of the code each made a test or check fail.
+
+**What surprised us**
+
+- **The staging check failed on its first deploy, and it was right.** A wrong password showed "Something went wrong on our side" instead of "Email or password is wrong". The web image had moved to Node 25 on 2026-12-19 (#119), while CI kept testing Node 22 from `.nvmrc`. On Node 25, `fetch` inside the Next.js server throws when a `POST` is answered with `401`. We didn't trace which part of Next.js or Node causes it.
+- **Green CI said nothing about that upgrade.** CI builds the image but runs its tests on its own Node, so #119 was green. A unit test now fails when `web/Dockerfile` and `web/.nvmrc` name different versions.
+
+**Reviews ([ADR 0008](../adr/0008-two-reviews-at-most.md)):** one review for each of the three PRs. They found 1 nit, and no blocker or should-fix.
+
+**What we would do differently:** test a wrong password on staging from spec 011 on. Every deploy checked that pages load, and none checked that a form gives the right answer. For spec 017: the buckets are in one API process's memory, so a second replica needs a shared store first.
 
 ## 12. Interview notes
 
@@ -236,3 +253,4 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 - 2026-12-19: After review (#118): the limits move from a Traefik path rule to the Go API, because Next.js runs a Server Action sent to any page (blocker). The retry screen becomes a message inside the form, which also works before JavaScript loads. The staging limit check spends only the sign-in bucket and has its own pass rule for spoofed headers; exact numbers move to Go tests. The `IngressRoute` and its deployer permission are gone, so R8 to R10 have new meanings.
 - 2026-12-19: After the second review (#118): IPv4-mapped addresses are unmapped before keying (R7), R10 says the sweep runs on the next call, and a shared fixture gives every stack test its own address. Status set to Approved.
 - 2026-12-23: While building PR 2: R10 says which call forgets a key. Each limiter sweeps its own keys, at most once a minute, as section 6.2 already designed; "the next call to either limiter" promised more than that.
+- 2026-12-23: Done. Section 11 and the interview notes are filled in.
