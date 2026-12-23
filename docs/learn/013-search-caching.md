@@ -20,7 +20,17 @@ The contract is [spec 013](../specs/013-search-caching.md). This file explains t
 
 ## Interview notes
 
-Written when the spec is Done.
+"Hotel search was the heaviest read in the system, and it shared its database with bookings. I put Redis in front of it. A repeated search went from about 15 ms at p95 to under 1 ms. Making it fast was the easy part. The hard part was never showing a room that had just been taken.
+
+"The obvious design is to delete the cached page after a hold commits. It has a race: a slow search reads '1 room left', the hold commits and deletes the page, and then the slow search stores its old answer. So I don't delete anything. Each city has a random version, and each cached page remembers the version it was read under. A search reads the version before its query, and a write changes it after its commit. A late store carries the old version, so nobody reads it. I raced 600 writes against 8 constant readers and got 0 wrong answers. When I changed the version before the commit instead, 213 of 600 were wrong.
+
+"Two more decisions matter. When a popular page expires, the crowd that misses shares one database query through Go's `singleflight`. And the cache fails open: every Redis call has a 50 ms limit, and if it fails, the search goes to Postgres. We switched Redis off on staging, and searching and holding a room still worked. If Redis fails at the moment a room sells, search can be wrong for up to 65 seconds, but the hold checks Postgres under a lock, so a stale page can never double-book a room."
+
+**Questions to expect**
+
+- **Why not send the change through the outbox you already have?** It takes about 300 ms at the median. A guest could hold the last room, go back to the search and still see it.
+- **Doesn't one version per city throw away too much?** A write changes it only when a night goes from 1 free room to 0, or back. In the seed data, 10% of bookable stays have such a night.
+- **What was the hardest bug?** When a client disconnected during `COMMIT`, the driver stopped waiting but Postgres still finished. The version changed before the commit was visible, which brought the race back. The commit now runs on its own time limit, not on the client's.
 
 ## Further reading
 

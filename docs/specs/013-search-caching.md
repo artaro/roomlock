@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 002, 003, 007, 009, 010, 012 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#141](https://github.com/artaro/roomlock/pull/141), [#142](https://github.com/artaro/roomlock/pull/142), [#143](https://github.com/artaro/roomlock/pull/143) |
 
 ## 1. Summary
 
@@ -23,7 +23,7 @@
 **At a glance**
 
 - **Key decision:** Every cached page carries its city's version, and a write that changes availability gives the city a new version after it commits. Deleting pages instead lets a slow search store old rooms just after the delete, and outbox events arrive up to half a second late.
-- **Result:** Filled in when the spec is Done.
+- **Result:** a cached search answers in 0.74 ms at p95, an uncached one in 15.47 ms. In a race of 600 writes against 8 readers, no search was wrong. With Redis off on staging, search and holds kept working (section 11).
 - **Read first:** 6.2 Versions.
 
 ## 2. Why
@@ -304,9 +304,9 @@ Go tests skip locally without `TEST_REDIS_ADDR` and `TEST_DATABASE_URL`. In CI, 
 
 ## 9. Tasks
 
-- [ ] PR 1: `internal/searchcache`, `REDIS_ADDR`, wiring in `cmd/api`, Redis in Compose and CI's `api` job (R1 to R3, R5, R7, R9, R10, and R8 for search; part of R12). Staging has no `REDIS_ADDR` yet, so nothing changes there.
-- [ ] PR 2: `SearchChanged` in `internal/hold` and `internal/booking`; the race test; Redis in the `stack` job; the OpenAPI sentence; the pointers in 002 and 004; measurements (R4 to R6, R8 for writes and lost changes, R11, rest of R12).
-- [ ] PR 3: `deploy/base/redis.yaml`, `REDIS_ADDR` on staging, the admin check and the runbook drill (R13).
+- [x] PR 1: `internal/searchcache`, `REDIS_ADDR`, wiring in `cmd/api`, Redis in Compose and CI's `api` job (R1 to R3, R5, R7, R9, R10, and R8 for search; part of R12). Staging has no `REDIS_ADDR` yet, so nothing changes there.
+- [x] PR 2: `SearchChanged` in `internal/hold` and `internal/booking`; the race test; Redis in the `stack` job; the OpenAPI sentence; the pointers in 002 and 004; measurements (R4 to R6, R8 for writes and lost changes, R11, rest of R12).
+- [x] PR 3: `deploy/base/redis.yaml`, `REDIS_ADDR` on staging, the admin check and the runbook drill (R13).
 
 ## 10. Risks and open questions
 
@@ -324,9 +324,42 @@ No [BLOCKING] questions.
 - [x] P9: within the word limits, each fact written once.
 - [x] P10 and P11: "Fails when" and isolation (section 8). The implementation PRs break the code once per new test.
 
-## 11. Outcome (filled in when Done)
+## 11. Outcome
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in three PRs on 2026-12-22: [#141](https://github.com/artaro/roomlock/pull/141) (reading through the cache, `REDIS_ADDR`, Redis in Compose and CI's Go tests), [#142](https://github.com/artaro/roomlock/pull/142) (new versions from holds, releases, expiries and cancellations, and the cache in CI's stack job) and [#143](https://github.com/artaro/roomlock/pull/143) (Redis on staging, the admin check and the drill). No requirement changed after approval.
+
+**Measurements**
+
+R11, as in section 6.6 (4 cores, Postgres 16, Redis 7.0; the slower of two runs, from #142):
+
+| | p50 | p95 | Limit (p95) |
+| --- | --- | --- | --- |
+| (a) Cached search | 0.48 ms | 0.74 ms | 5 ms |
+| (b) Uncached search | 10.73 ms | 15.47 ms | 100 ms |
+| (c) Hold of the last room | 2.60 ms | 3.11 ms | 25 ms |
+| (c) Release that returns it | 2.30 ms | 3.82 ms | 25 ms |
+
+- **R4, R5 (race, #142):** 600 writes against 8 constant readers gave 0 wrong searches. With the version changed before the commit, 213 of 600 were wrong.
+- **R13 (staging, Art's run on 2026-12-23):** `verify-staging.sh admin` passed all 8 checks, including `013 R13: search pages are cached in Redis` and `012 R21: memory limits and node usage fit the budget`.
+- **R13 (Redis down, Art's drill on 2026-12-23):** with Redis scaled to 0, the search results and the checkout page after Reserve both appeared. The API logged one `search cache failing` line, at 01:55:21 UTC. With Redis back, all 8 checks passed again.
+- **Memory (#143):** Redis 8.12.2 peaked at 38 MiB under a load heavier than Postgres could feed it (section 6.5).
+
+**What surprised us**
+
+- **A client that leaves can hide a commit.** pgx stops waiting for `COMMIT` when the request is cancelled, while Postgres may still finish it. The version then changed before the commit was visible, which is the race in 6.2 again. All four writers now wait for `COMMIT` on their own 5-second limit (`db.InTx`, rule P13).
+- **Redis can fail by halves.** A Redis that answers reads and refuses writes made the log switch between "failing" and "works again" on every search. "Works again" now needs 5 seconds without a failure (rule P12).
+- **`maxmemory` doesn't cap the process.** With 32 MB of `maxmemory`, a script that changes every page's size pushed the container past 64 MiB. That only empties the cache, so the flags stay; #143 has the measured fix if a restart ever shows up.
+
+**Reviews ([ADR 0008](../adr/0008-two-reviews-at-most.md))**
+
+| | PRs | Reviews per PR | Blockers | Should-fix | Third reviews |
+| --- | --- | --- | --- | --- | --- |
+| 012's code PRs | 4 | 1, 1, 1, 1 | 0 | 7 | none |
+| 013's code PRs | 3 | 2, 2, 1 | 0 | 2 | none |
+
+The two extra reviews checked fixes, which 012's PRs didn't get, and both were clean. Three PRs are too few to call it a trend. The comparison of spec PRs waits for the next spec.
+
+**What we would do differently:** ask the P12 and P13 questions while writing the spec. Both bugs were in its design, and three spec reviews missed them. For spec 014: Redis took staging's memory limits to exactly 2,560 MiB, so any new pod needs a new budget first.
 
 ## 12. Interview notes
 
@@ -345,3 +378,4 @@ In [`docs/learn/013-search-caching.md`](../learn/013-search-caching.md).
 - 2026-12-22: Implementing (PR 1). No requirement changed; after review (#141), 6.4 says when R10's "work again" line is logged.
 - 2026-12-22: PR 2. No requirement changed. Section 8 gains two tests: `cmd/api` connects both writers to the cache (R4), and a sweep whose second city loses its version (R8, rule P12). After review (#142), 6.3 says that `COMMIT` no longer stops with the client.
 - 2026-12-22: PR 3. No requirement changed; 6.5 records Redis's measured peak.
+- 2026-12-23: Done. Section 11 and the interview notes are filled in.
