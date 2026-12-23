@@ -24,7 +24,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 | **M4** | **Reliability and scale** | | | | |
 | 012 | [Events with a transactional outbox](012-events-and-outbox.md) | Booking events published to Redpanda; email and analytics consumers | Dual-write problem, outbox pattern, at-least-once delivery, idempotent consumers | 007, 010 | Done |
 | 021 | [Sign-in limits and security headers](021-sign-in-limits-and-security-headers.md) | Per-address limits on sign-in and sign-up in the API, the visitor's real address at Traefik, and security headers on every page, pulled forward from 017 because staging is public | Token buckets, losing and keeping the client's address behind a load balancer, limiting where every route meets, clickjacking and other browser defaults | 007, 008, 011 | Approved |
-| 013 | [Search caching](013-search-caching.md) | Redis cache-aside for search, invalidated on availability changes | Caching strategies, TTLs, cache invalidation, stampede protection | 002, 003, 007, 009, 010, 012 | Implementing |
+| 013 | [Search caching](013-search-caching.md) | Redis cache-aside for search, invalidated on availability changes | Caching strategies, TTLs, cache invalidation, stampede protection | 002, 003, 007, 009, 010, 012 | Done |
 | 014 | Observability | Prometheus metrics, Grafana dashboards, structured logs with request IDs, tracing | RED metrics, SLOs, logs vs metrics vs traces, OpenTelemetry | 007 | Not started |
 | **M5** | **Experimentation** | | | | |
 | 015 | Experiment service | Deterministic variant assignment, exposure and conversion events, results with significance | A/B testing, hashing for assignment, two-proportion z-test, sample size and peeking | 012 | Not started |
