@@ -28,7 +28,7 @@ Then, in GitHub:
 
 ## 3. Check it
 
-- From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC).
+- From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC, and that the sign-in limit refuses an 11th attempt).
 - On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, that a search on the site is stored in Redis, and that Traefik keeps the client's address.
 
 ## 4. Fix things
