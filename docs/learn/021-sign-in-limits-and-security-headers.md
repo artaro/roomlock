@@ -23,7 +23,20 @@ The contract is [spec 021](../specs/021-sign-in-limits-and-security-headers.md).
 
 ## Interview notes
 
-Written when the spec is Done.
+"My staging site was public, and anyone could send sign-in requests as fast as they liked. Each attempt hashes a password with Argon2id, about 30 ms of CPU on a 2-core server. So I gave each visitor a token bucket: 10 sign-ins in a burst, then one a minute.
+
+"My first design put the limit in the proxy, on `POST /login`. The review showed that it could be bypassed. Next.js finds a Server Action by its ID, not by the URL, so the same sign-in could be sent to the home page and the rule would never see it. I moved the limit into the Go API, because every route to a sign-in ends there. It counts before reading the body or hashing anything, so a refused attempt costs the API almost nothing.
+
+"A limit per visitor is only as good as the address it uses. Kubernetes was replacing every visitor's address with an internal one, so one script would have locked everybody out. I fixed that first, in its own PR, and checked it on the server before turning the limit on. I also check after every deploy that faking the address headers doesn't get you a new bucket.
+
+"That check failed on its first run, and it had found a different bug. A wrong password showed 'Something went wrong'. A dependency update had moved the web image to Node 25 while CI still tested on Node 22, and on Node 25 a 401 broke inside Next.js. I went back to Node 22 and added a test that keeps the two versions the same."
+
+**Questions to expect**
+
+- **Why not lock the account after some wrong passwords?** Then anyone could lock you out by typing your email. A limit per address slows the attacker without touching the victim.
+- **What about people who share an address, such as an office?** They share a bucket. Ten sign-ins in a burst is far more than one person needs, and the message says "from your network", so it explains itself.
+- **What happens with two API servers?** Each would have its own buckets, so the real limit would double. The buckets would move to Redis, which the search cache already uses. The limits also reset on each deploy, which I accept on staging.
+- **What if the address header is missing?** The request counts under the connection's address. That can lock out too many people, which you notice, instead of letting everyone through, which you don't.
 
 ## Further reading
 
