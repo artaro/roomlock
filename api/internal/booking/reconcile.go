@@ -110,8 +110,9 @@ type Reconciler interface {
 
 // RunReconciler drains due work once at start, then every interval, until
 // ctx is cancelled (R8), like hold.RunExpiry. interval <= 0 means
-// ReconcileInterval and batchSize <= 0 means ReconcileBatchSize.
-func RunReconciler(ctx context.Context, r Reconciler, interval time.Duration, batchSize int, now func() time.Time, logger *slog.Logger) {
+// ReconcileInterval and batchSize <= 0 means ReconcileBatchSize. swept, unless
+// nil, is called after each drain without an error (spec 014 R4).
+func RunReconciler(ctx context.Context, r Reconciler, interval time.Duration, batchSize int, now func() time.Time, logger *slog.Logger, swept func()) {
 	if interval <= 0 {
 		interval = ReconcileInterval
 	}
@@ -133,6 +134,9 @@ func RunReconciler(ctx context.Context, r Reconciler, interval time.Duration, ba
 				logger.Info("reconciled bookings", "count", n)
 			}
 			if n < batchSize {
+				if swept != nil {
+					swept()
+				}
 				break
 			}
 		}

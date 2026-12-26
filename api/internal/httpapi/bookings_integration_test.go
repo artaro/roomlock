@@ -426,7 +426,7 @@ func TestBookingLogs_R16_NoSecretsLoggedOrReturned(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		booking.RunReconciler(ctx, reconcileOnce{broken, stop}, time.Hour, 0, func() time.Time { return pinnedNow.Add(time.Hour) }, logger)
+		booking.RunReconciler(ctx, reconcileOnce{broken, stop}, time.Hour, 0, func() time.Time { return pinnedNow.Add(time.Hour) }, logger, nil)
 		close(done)
 	}()
 	<-done

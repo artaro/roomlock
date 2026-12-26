@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/artaro/roomlock/api/internal/hotel"
+	"github.com/artaro/roomlock/api/internal/telemetry"
 )
 
 const (
@@ -47,6 +48,10 @@ type Hotels interface {
 // when it can't. Detail always goes to the wrapped Hotels.
 type Cache struct {
 	Hotels
+	// OnLookup is told the result of each search's first Redis read (spec 014
+	// R4), as a telemetry.Lookup value. Set it before the first Search; it may be nil.
+	OnLookup func(result string)
+
 	rdb       *redis.Client
 	logger    *slog.Logger
 	opTimeout time.Duration
@@ -107,6 +112,7 @@ func (c *Cache) Close() error { return c.rdb.Close() }
 func (c *Cache) Search(ctx context.Context, p hotel.SearchParams) ([]hotel.Result, error) {
 	city, ok := cacheableCity(p.City)
 	if !ok {
+		c.looked(telemetry.LookupBypass)
 		return c.Hotels.Search(ctx, p)
 	}
 	key := pageKey(city, p)
@@ -115,11 +121,14 @@ func (c *Cache) Search(ctx context.Context, p hotel.SearchParams) ([]hotel.Resul
 	// rooms could be stored under the new version (R5).
 	version, cached, err := c.read(ctx, city, key)
 	if err != nil {
+		c.looked(telemetry.LookupError)
 		return c.Hotels.Search(ctx, p) // no version, so nothing may be stored
 	}
 	if rows, ok := decodePage(cached, version); ok {
+		c.looked(telemetry.LookupHit)
 		return rows, nil
 	}
+	c.looked(telemetry.LookupMiss)
 
 	// One query per version and page (R7). The version is in the key so that a
 	// search never joins a query that started before the version changed (R5).
@@ -144,6 +153,12 @@ func (c *Cache) Search(ctx context.Context, p hotel.SearchParams) ([]hotel.Resul
 		return nil, err
 	}
 	return rows.([]hotel.Result), nil
+}
+
+func (c *Cache) looked(result string) {
+	if c.OnLookup != nil {
+		c.OnLookup(result)
+	}
 }
 
 // SearchChanged gives each city a new version, so no page stored before now is

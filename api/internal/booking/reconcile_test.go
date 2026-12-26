@@ -2,8 +2,10 @@ package booking
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -97,7 +99,7 @@ func TestReconcile_R8_FinishesPaymentsAndRefunds(t *testing.T) {
 				cancel()
 			}
 			return 0, nil
-		}), time.Millisecond, 0, time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		}), time.Millisecond, 0, time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 		close(done)
 	}()
 	select {
@@ -151,4 +153,34 @@ func TestReconcile_R8_ConcurrentWorkersFinishEachOnce(t *testing.T) {
 	}
 	f.expectNights(rt, 0, 15)
 	f.checkInvariant(rt)
+}
+
+// Spec 014 R4: swept is called once per drain without an error, however many
+// batches it took, and never for one that failed.
+func TestMetrics_R4_SweptOnlyWithoutError(t *testing.T) {
+	broken := errors.New("injected")
+	calls := []struct {
+		n   int
+		err error
+	}{
+		{10, nil}, {3, nil}, // one drain in two batches
+		{0, broken},
+		{10, nil}, {0, broken}, // fails halfway
+		{0, nil}, // nothing due
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	call := 0
+	var sweptAfter []int
+	RunReconciler(ctx, reconcilerFunc(func(context.Context, time.Time, int) (int, error) {
+		c := calls[call]
+		call++
+		if call == len(calls) {
+			cancel()
+		}
+		return c.n, c.err
+	}), time.Millisecond, 10, time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)), func() { sweptAfter = append(sweptAfter, call) })
+	if want := []int{2, 6}; !slices.Equal(sweptAfter, want) {
+		t.Errorf("swept after calls %v, want %v", sweptAfter, want)
+	}
 }

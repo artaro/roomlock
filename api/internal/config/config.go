@@ -24,6 +24,9 @@ type Config struct {
 	// RedisAddr is the search cache's host:port (spec 013 R10). Empty means
 	// unset: the API then searches Postgres every time.
 	RedisAddr string
+	// MetricsPort serves GET /metrics (spec 014 R14). Empty means unset: no
+	// metrics port.
+	MetricsPort string
 }
 
 // MaxKafkaBrokers is the most KAFKA_BROKERS entries accepted (spec 012 R16).
@@ -57,19 +60,27 @@ func Load() (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("COOKIE_SECURE must be true or false, got %q", v)
 	}
+	if cfg.MetricsPort, err = parseMetricsPort(os.Getenv("METRICS_PORT")); err != nil {
+		return Config{}, err
+	}
+	// Compared as numbers: PORT may be written 09464.
+	if n, err := strconv.Atoi(cfg.Port); err == nil && strconv.Itoa(n) == cfg.MetricsPort {
+		return Config{}, fmt.Errorf("METRICS_PORT %q: must be different from PORT", cfg.MetricsPort)
+	}
 	return cfg, nil
 }
 
 // Worker holds cmd/worker's settings. It reads no other variable (spec 012
-// R16): COOKIE_SECURE and PORT are the API's.
+// R16, spec 014 R14): COOKIE_SECURE and PORT are the API's.
 type Worker struct {
 	DatabaseURL     string
 	KafkaBrokers    []string
 	ShutdownTimeout time.Duration
+	MetricsPort     string // as in Config; it also serves GET /healthz
 }
 
 // LoadWorker reads DATABASE_URL, then KAFKA_BROKERS, which the worker
-// requires (R16).
+// requires (R16), then METRICS_PORT.
 func LoadWorker() (Worker, error) {
 	w := Worker{DatabaseURL: os.Getenv("DATABASE_URL"), ShutdownTimeout: 15 * time.Second}
 	if w.DatabaseURL == "" {
@@ -83,6 +94,9 @@ func LoadWorker() (Worker, error) {
 		return Worker{}, fmt.Errorf("KAFKA_BROKERS is required")
 	}
 	w.KafkaBrokers = brokers
+	if w.MetricsPort, err = parseMetricsPort(os.Getenv("METRICS_PORT")); err != nil {
+		return Worker{}, err
+	}
 	return w, nil
 }
 
@@ -127,6 +141,18 @@ func parseRedisAddr(v string) (string, error) {
 	return v, nil
 }
 
+// parseMetricsPort checks a METRICS_PORT value (spec 014 R14): empty means
+// unset, else a port as in KAFKA_BROKERS.
+func parseMetricsPort(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	if err := checkPort(v); err != nil {
+		return "", fmt.Errorf("METRICS_PORT %q: %w", v, err)
+	}
+	return v, nil
+}
+
 func checkHostPort(e string) error {
 	if e == "" {
 		return fmt.Errorf("empty entry")
@@ -138,6 +164,10 @@ func checkHostPort(e string) error {
 	if host == "" {
 		return fmt.Errorf("empty host")
 	}
+	return checkPort(port)
+}
+
+func checkPort(port string) error {
 	if port == "" || port[0] == '0' || strings.Trim(port, "0123456789") != "" {
 		return fmt.Errorf("port must be a number from 1 to 65535 with no sign or leading zero")
 	}

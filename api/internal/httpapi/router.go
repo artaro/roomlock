@@ -34,6 +34,9 @@ type Deps struct {
 
 	Holds    HoldService    // spec 009
 	Bookings BookingService // spec 010
+
+	// Metrics counts requests (spec 014 R2). nil means no metrics, in tests only.
+	Metrics func(http.Handler) http.Handler
 }
 
 // NewRouter builds the HTTP handler for the API.
@@ -46,6 +49,9 @@ func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(logger))
+	if d.Metrics != nil {
+		r.Use(d.Metrics)
+	}
 	r.Use(middleware.Recoverer)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {

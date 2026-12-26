@@ -12,10 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/artaro/roomlock/api/events"
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/consumer"
 	"github.com/artaro/roomlock/api/internal/db"
+	"github.com/artaro/roomlock/api/internal/telemetry"
 )
 
 func main() {
@@ -45,6 +48,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		{Name: consumer.NameEmail, Effect: consumer.EmailEffect(consumer.PostgresMailer{})},
 		{Name: consumer.NameAnalytics, Effect: consumer.AnalyticsEffect},
 	}
+	reg := prometheus.NewRegistry() // spec 014
+	telemetry.RegisterPool(reg, pool)
+	onEvent := telemetry.ConsumerEvents(reg, consumer.NameEmail, consumer.NameAnalytics)
 	groups := map[string]string{consumer.NameEmail: consumer.GroupEmail, consumer.NameAnalytics: consumer.GroupAnalytics}
 	for _, c := range consumers {
 		cl, err := consumer.NewClient(cfg.KafkaBrokers, events.Topic, groups[c.Name])
@@ -52,7 +58,14 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			return err
 		}
 		defer cl.Close() // leaves the group; runs after the goroutines below stop
-		c.Client, c.Pool, c.Logger = cl, pool, logger
+		c.Client, c.Pool, c.Logger, c.OnEvent = cl, pool, logger, onEvent
+	}
+	if cfg.MetricsPort != "" {
+		stopMetrics, err := telemetry.Serve(cfg.MetricsPort, reg, consumer.Healthz(consumers...), logger)
+		if err != nil {
+			return err
+		}
+		defer stopMetrics()
 	}
 
 	// Defers run last-in first-out: wait for the goroutines, then close the
