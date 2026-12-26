@@ -322,4 +322,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #159 | 014 | nit | design-gap | 6.3 sets Tempo's average rate but not its burst size, which decides how much is accepted above the average | 6.3 sets `burst_size_bytes: 2000000`, and R19's check covers it | - |
 | #159 | 014 | nit | security | 6.3 doesn't say how Prometheus verifies the kubelet's certificate before sending it the service account's token | 6.3: checked against the service account's `ca.crt`, never `insecure_skip_verify`; PR 5 confirms it on staging | - |
 | #159 | 014 | nit | docs-trail | "Depends on" and BACKLOG.md leave out 002, 006 and 009, whose requirements or code this spec builds on | Added in both places | - |
+| #159 | 014 | nit | spec-accuracy | R8 now covers "a search that runs its own query", which includes a city that 013 R2 doesn't cache; that search has no Redis span, as section 5 says | R8 says "misses the cache and runs its own query" | - |
+| #159 | 014 | nit | spec-accuracy | Section 10 counts Grafana's peak as 331 MiB by subtracting all 159 MiB of file cache, but the alert's metric leaves out only the inactive part | The 159 MiB was measured as inactive file cache; 6.3 and section 10 now say so | - |
+| #159 | 014 | nit | spec-accuracy | The `design-gap` triage row counts four findings for #159 and three settings left unsaid; the log has three findings, two of them settings | The row says three and two | - |
 <!-- review-log:end -->

@@ -69,7 +69,7 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md): metrics, 
 | R5 | WHEN Postgres is down or doesn't answer, `GET /metrics` SHALL still answer `200` within 3 seconds, without the two outbox gauges. |
 | R6 | THE worker SHALL serve `GET /healthz` on `METRICS_PORT`: `200` while each consumer's loop has moved in the last 60 seconds, else `503`. An outage of Postgres or the broker SHALL NOT make it `503`. It is the worker's liveness probe on staging. |
 | R7 | Every page or action the web app serves SHALL have one request ID, which its `api call failed` line and every API log line written for it SHALL carry as `request_id`. A request that reaches the API without a valid `traceparent` SHALL get a new ID. |
-| R8 | THE trace of a search page whose search runs its own query SHALL hold the web's page span, the API's request span under it, and Redis and Postgres spans under that. THE trace of a booking confirmed or cancelled within its own request SHALL also hold one span per consumer, whose log lines carry the same `request_id`. |
+| R8 | THE trace of a search page whose search misses the cache and runs its own query SHALL hold the web's page span, the API's request span under it, and Redis and Postgres spans under that. THE trace of a booking confirmed or cancelled within its own request SHALL also hold one span per consumer, whose log lines carry the same `request_id`. |
 | R9 | WHEN an event has no `traceparent` or a malformed one, THE worker SHALL process it as today, under a new request ID. |
 | R10 | WHEN a visitor sends `traceparent` or `tracestate`, THE web app SHALL NOT receive them on staging. |
 | R11 | Health checks of any process, `/metrics`, background sweeps and the relay's polling SHALL create no traces. |
@@ -185,7 +185,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | Prometheus | `prom/prometheus:v3.17.0` | 256 MiB | 133 MiB, 7,600 series | 2 GiB |
 | Tempo | `grafana/tempo:3.1.2` | 256 MiB | 117 MiB | 5 GiB at `/var/tempo` |
-| Grafana | `grafana/grafana:13.4.1` | 512 MiB | 490 MiB, 159 MiB of it file cache | none |
+| Grafana | `grafana/grafana:13.4.1` | 512 MiB | 490 MiB, 159 MiB of it inactive file cache | none |
 
 The load was 19 pages a second for 75 seconds, with three dashboard readers. With 384 MiB, Grafana sat at its limit and kept re-reading files. Today's limits are 2,560 MiB, so these add up to R20's 3,584; the node's number grows by the same 1,024.
 
@@ -328,7 +328,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 
 - **Nobody is told when an alert fires.** Someone has to open Grafana. Accepted until 017.
 - **Monitoring shares the node it watches,** so it can't report that node's death. 017 can add an outside check.
-- **`MemoryNearLimit` may be too eager** for Redpanda, which reserves 1 GiB of its 1,280 MiB. Grafana should stay clear: the alert's metric leaves out inactive file cache, so its peak counts as 331 MiB, 65%. PR 5 records each pod's normal use; a new threshold is a spec change.
+- **`MemoryNearLimit` may be too eager** for Redpanda, which reserves 1 GiB of its 1,280 MiB. Grafana should stay clear: the alert's metric leaves out inactive file cache, measured at 159 MiB (6.3), so its peak counts as 331 MiB, 65%. PR 5 records each pod's normal use; a new threshold is a spec change.
 - **Any pod in the cluster can read Prometheus and Tempo,** as with Redpanda and Redis today. Spec 017 decides on network policies.
 - **OpenTelemetry's JavaScript packages must match:** api 1.10, SDK 3 and exporter 0.303 install together, and other mixes didn't. They get one Dependabot group.
 
