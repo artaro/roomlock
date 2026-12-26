@@ -96,6 +96,24 @@ func ownDatabase(t *testing.T) (*pgx.Conn, string) {
 	return conn, own
 }
 
+// migrate creates the schema in a test's own database.
+func migrate(t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	migrations, err := filepath.Glob("../../migrations/*.up.sql") // sorted
+	if err != nil || len(migrations) == 0 {
+		t.Fatalf("migrations: %v, %v", migrations, err)
+	}
+	for _, file := range migrations {
+		sql, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(context.Background(), string(sql)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+}
+
 // startAPI runs the whole API until the test ends. It returns its URL and how
 // many "search cache disabled" warnings it logged before it listened.
 func startAPI(t *testing.T, databaseURL, redisAddr string) (baseURL string, warnings int) {
@@ -187,19 +205,7 @@ func TestAPI_R4_WritesReachTheCache(t *testing.T) {
 	}
 	conn, databaseURL := ownDatabase(t)
 	ctx := context.Background()
-	migrations, err := filepath.Glob("../../migrations/*.up.sql") // sorted
-	if err != nil || len(migrations) == 0 {
-		t.Fatalf("migrations: %v, %v", migrations, err)
-	}
-	for _, file := range migrations {
-		sql, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := conn.Exec(ctx, string(sql)); err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
-	}
+	migrate(t, conn)
 	city := "city-" + strings.ToLower(rand.Text())
 	var roomType int64
 	if err := conn.QueryRow(ctx, `

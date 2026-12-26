@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/artaro/roomlock/api/events"
 	"github.com/artaro/roomlock/api/internal/auth"
@@ -25,6 +26,7 @@ import (
 	"github.com/artaro/roomlock/api/internal/payment"
 	"github.com/artaro/roomlock/api/internal/searchcache"
 	"github.com/artaro/roomlock/api/internal/server"
+	"github.com/artaro/roomlock/api/internal/telemetry"
 )
 
 func main() {
@@ -54,12 +56,17 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	reg := prometheus.NewRegistry() // spec 014
+	telemetry.RegisterPool(reg, pool)
+	telemetry.RegisterOutbox(reg, pool, logger)
+	taskSucceeded := telemetry.TaskSuccess(reg)
+
 	hasher, err := auth.NewHasher()
 	if err != nil {
 		return err
 	}
 	accounts := auth.NewRepository(pool)
-	hotels, searchChanged, closeHotels := newHotels(pool, cfg.RedisAddr, logger)
+	hotels, searchChanged, closeHotels := newHotels(pool, cfg.RedisAddr, telemetry.CacheLookups(reg), logger)
 	defer closeHotels() // after the wait below: the last expiry still reports to it
 	holds := hold.NewRepository(pool)
 	holds.SearchChanged = searchChanged
@@ -83,15 +90,25 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		hold.RunExpiry(cleanupCtx, holds, hold.ExpiryInterval, hold.ExpiryBatchSize, time.Now, logger)
+		hold.RunExpiry(cleanupCtx, holds, hold.ExpiryInterval, hold.ExpiryBatchSize, time.Now, logger,
+			func() { taskSucceeded(telemetry.TaskHoldExpiry) })
 	}()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		booking.RunReconciler(cleanupCtx, bookings, booking.ReconcileInterval, booking.ReconcileBatchSize, time.Now, logger)
+		booking.RunReconciler(cleanupCtx, bookings, booking.ReconcileInterval, booking.ReconcileBatchSize, time.Now, logger,
+			func() { taskSucceeded(telemetry.TaskBookingReconciler) })
 	}()
 	if err := startRelay(cleanupCtx, &wg, pool, cfg.KafkaBrokers, logger); err != nil {
 		return err
+	}
+
+	if cfg.MetricsPort != "" {
+		stopMetrics, err := telemetry.Serve(cfg.MetricsPort, reg, nil, logger)
+		if err != nil {
+			return err
+		}
+		defer stopMetrics()
 	}
 
 	ln, err := net.Listen("tcp", ":"+cfg.Port) //nolint:gosec // G102: in its container the API must listen on every interface
@@ -110,20 +127,24 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 		Holds:    holds,
 		Bookings: bookings,
+
+		Metrics: telemetry.HTTPMetrics(reg),
 	})
 	return server.Serve(ctx, ln, handler, cfg.ShutdownTimeout, logger)
 }
 
 // newHotels returns hotel search and detail on pool, with spec 013's search
 // cache in front when addr (REDIS_ADDR) is set. searchChanged tells the cache
-// about a write; it is nil without a cache. newHotels never waits for Redis (R10).
-func newHotels(pool *pgxpool.Pool, addr string, logger *slog.Logger) (hotels httpapi.Hotels, searchChanged func(context.Context, []string), closeCache func()) {
+// about a write; it is nil without a cache. onLookup counts cache lookups.
+// newHotels never waits for Redis (R10).
+func newHotels(pool *pgxpool.Pool, addr string, onLookup func(string), logger *slog.Logger) (hotels httpapi.Hotels, searchChanged func(context.Context, []string), closeCache func()) {
 	repo := hotel.NewRepository(pool)
 	if addr == "" {
 		logger.Warn("search cache disabled")
 		return repo, nil, func() {}
 	}
 	cache := searchcache.New(addr, repo, logger)
+	cache.OnLookup = onLookup
 	return cache, cache.SearchChanged, func() { _ = cache.Close() }
 }
 

@@ -325,4 +325,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #159 | 014 | nit | spec-accuracy | R8 now covers "a search that runs its own query", which includes a city that 013 R2 doesn't cache; that search has no Redis span, as section 5 says | R8 says "misses the cache and runs its own query" | - |
 | #159 | 014 | nit | spec-accuracy | Section 10 counts Grafana's peak as 331 MiB by subtracting all 159 MiB of file cache, but the alert's metric leaves out only the inactive part | The 159 MiB was measured as inactive file cache; 6.3 and section 10 now say so | - |
 | #159 | 014 | nit | spec-accuracy | The `design-gap` triage row counts four findings for #159 and three settings left unsaid; the log has three findings, two of them settings | The row says three and two | - |
+| #165 | 014 | - | none | Light review of spec 014 PR 1 (API and worker metrics, METRICS_PORT, the worker's health check): no findings | - | - |
 <!-- review-log:end -->

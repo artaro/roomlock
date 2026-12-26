@@ -209,3 +209,57 @@ func TestLoad_R10_RedisAddr(t *testing.T) {
 		t.Errorf("both bad: %v, want the KAFKA_BROKERS error", err)
 	}
 }
+
+// Spec 014 R14: METRICS_PORT is optional, a port as in KAFKA_BROKERS, different
+// from the API's PORT, and checked last; the error names it.
+func TestLoad_R14_Telemetry(t *testing.T) {
+	loadAPI := func() (string, error) { cfg, err := Load(); return cfg.MetricsPort, err }
+	loadWorker := func() (string, error) { cfg, err := LoadWorker(); return cfg.MetricsPort, err }
+	for name, load := range map[string]func() (string, error){"api": loadAPI, "worker": loadWorker} {
+		t.Setenv("DATABASE_URL", "postgres://x")
+		t.Setenv("KAFKA_BROKERS", "redpanda:9092")
+		t.Setenv("REDIS_ADDR", "")
+		t.Setenv("COOKIE_SECURE", "")
+		t.Setenv("PORT", "8080")
+		t.Setenv("METRICS_PORT", "") // registers a restore, then unset below
+		if err := os.Unsetenv("METRICS_PORT"); err != nil {
+			t.Fatal(err)
+		}
+		if port, err := load(); err != nil || port != "" {
+			t.Errorf("%s, unset: %q, %v; want no port and no error", name, port, err)
+		}
+		for _, v := range []string{"", "1", "9464", "65535"} {
+			t.Setenv("METRICS_PORT", v)
+			if port, err := load(); err != nil || port != v {
+				t.Errorf("%s, METRICS_PORT=%q: got %q, %v", name, v, port, err)
+			}
+		}
+		for _, v := range []string{" ", "9464 ", "0", "65536", "99999999999999999999", "-1", "+9464", "09464", "http", ":9464"} {
+			t.Setenv("METRICS_PORT", v)
+			if _, err := load(); err == nil || !strings.Contains(err.Error(), "METRICS_PORT") {
+				t.Errorf("%s, METRICS_PORT=%q: %v, want an error naming it", name, v, err)
+			}
+		}
+		// Both bad: the variables before it are reported first.
+		t.Setenv("KAFKA_BROKERS", "bad")
+		if _, err := load(); err == nil || !strings.Contains(err.Error(), "KAFKA_BROKERS") {
+			t.Errorf("%s, both bad: %v, want the KAFKA_BROKERS error", name, err)
+		}
+	}
+
+	t.Setenv("KAFKA_BROKERS", "redpanda:9092")
+	for _, c := range []struct{ port, metricsPort string }{{"9464", "9464"}, {"09464", "9464"}, {"", "8080"}} {
+		t.Setenv("PORT", c.port)
+		t.Setenv("METRICS_PORT", c.metricsPort)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "METRICS_PORT") {
+			t.Errorf("PORT=%q, METRICS_PORT=%q: %v, want an error naming METRICS_PORT", c.port, c.metricsPort, err)
+		}
+		if _, err := LoadWorker(); err != nil { // it has no other port
+			t.Errorf("worker, PORT=%q, METRICS_PORT=%q: %v", c.port, c.metricsPort, err)
+		}
+	}
+	t.Setenv("COOKIE_SECURE", "bad")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "COOKIE_SECURE") {
+		t.Errorf("both bad: %v, want the COOKIE_SECURE error", err)
+	}
+}

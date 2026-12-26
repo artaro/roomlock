@@ -305,7 +305,7 @@ func TestHoldLogs_R12_NoSecretsLoggedOrReturned(t *testing.T) {
 			cancel()
 		}
 		return 0, dbErr
-	}), time.Millisecond, 0, time.Now, logger)
+	}), time.Millisecond, 0, time.Now, logger, nil)
 
 	for _, secret := range []string{token, failToken, "bogus-cookie-value", "Cookie", "Set-Cookie", sessionCookie} {
 		if strings.Contains(logs.String(), secret) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/artaro/roomlock/api/events"
+	"github.com/artaro/roomlock/api/internal/telemetry"
 )
 
 // Consumer names (processed_events.consumer) and their consumer groups.
@@ -27,6 +30,14 @@ const (
 	MinBackoff   = time.Second
 	MaxBackoff   = 30 * time.Second
 	AttemptGrace = 5 * time.Second // an attempt in hand may finish after shutdown
+)
+
+// Spec 014 R6: a loop that hasn't moved for StallLimit is stuck. The longest
+// healthy gap is one attempt and one back-off, AttemptGrace + MaxBackoff. A poll
+// ends after pollLimit, because on an idle topic it would wait forever.
+const (
+	StallLimit = 60 * time.Second
+	pollLimit  = 10 * time.Second
 )
 
 // Effect applies one new event inside the consumer's transaction.
@@ -53,9 +64,53 @@ type Consumer struct {
 	Pool   *pgxpool.Pool
 	Effect Effect
 	Logger *slog.Logger
+	// OnEvent is told each event's result and each failed attempt (spec 014
+	// R4), as a telemetry.Event value. It may be nil.
+	OnEvent func(consumer, result string)
 
 	// after waits between retries; tests replace it to record the waits.
 	after func(time.Duration) <-chan time.Time
+	// clock is time.Now and pollLimit the constant, unless a test sets them.
+	clock     func() time.Time
+	pollLimit time.Duration
+	moved     atomic.Pointer[time.Time] // when the loop last moved; keeps the monotonic clock
+}
+
+// Healthz answers 200 while each consumer's loop has moved within StallLimit,
+// else 503 (spec 014 R6). Call it before the loops start: the time counts from
+// here, so a loop that never starts is found too.
+func Healthz(consumers ...*Consumer) http.Handler {
+	for _, c := range consumers {
+		c.beat()
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for _, c := range consumers {
+			if idle := c.now().Sub(*c.moved.Load()); idle > StallLimit {
+				c.Logger.Error("consumer loop is stuck", "consumer", c.Name, "idle", idle.String())
+				http.Error(w, "stuck: "+c.Name, http.StatusServiceUnavailable)
+				return
+			}
+		}
+		_, _ = w.Write([]byte("ok\n"))
+	})
+}
+
+func (c *Consumer) now() time.Time {
+	if c.clock != nil {
+		return c.clock()
+	}
+	return time.Now()
+}
+
+func (c *Consumer) beat() {
+	now := c.now()
+	c.moved.Store(&now)
+}
+
+func (c *Consumer) count(result string) {
+	if c.OnEvent != nil {
+		c.OnEvent(c.Name, result)
+	}
 }
 
 // Run polls and handles records until ctx is done. It does not close the
@@ -64,15 +119,25 @@ func (c *Consumer) Run(ctx context.Context) {
 	if c.after == nil {
 		c.after = time.After
 	}
+	if c.pollLimit <= 0 {
+		c.pollLimit = pollLimit
+	}
 	for ctx.Err() == nil {
 		c.pollOnce(ctx)
 	}
 }
 
 func (c *Consumer) pollOnce(ctx context.Context) {
-	fetches := c.Client.PollFetches(ctx)
+	pollCtx, cancelPoll := context.WithTimeout(ctx, c.pollLimit)
+	fetches := c.Client.PollFetches(pollCtx)
+	idle := pollCtx.Err() != nil // pollLimit passed, or ctx is done
+	cancelPoll()
+	c.beat()
 	defer c.Client.AllowRebalance() // on every path, so a fetch error can't stall the group
 	fetches.EachError(func(topic string, partition int32, err error) {
+		if idle && errors.Is(err, context.DeadlineExceeded) {
+			return // not an error: no message came
+		}
 		if ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, kgo.ErrClientClosed) {
 			c.Logger.Error("consumer fetch failed", "consumer", c.Name, "topic", topic, "partition", partition, "err", err)
 		}
@@ -86,10 +151,12 @@ func (c *Consumer) pollOnce(ctx context.Context) {
 		if err != nil {
 			c.Logger.Error("consumer skipped an unreadable message", "consumer", c.Name,
 				"topic", rec.Topic, "partition", rec.Partition, "offset", rec.Offset, "reason", err.Error())
+			c.count(telemetry.EventSkipped)
 		} else if err := c.retry(ctx, ev); err != nil {
 			break // stopped before this record was applied: don't commit it
 		}
 		done = append(done, rec)
+		c.beat()
 	}
 	if len(done) == 0 {
 		return
@@ -112,16 +179,21 @@ func (c *Consumer) retry(ctx context.Context, ev Event) error {
 		cancel()
 		if err == nil {
 			if applied {
+				c.count(telemetry.EventApplied)
 				c.Logger.Info("consumer applied an event", "consumer", c.Name, "event_id", ev.EventID, "type", ev.Type)
 			} else {
+				c.count(telemetry.EventDuplicate)
 				c.Logger.Info("consumer skipped a duplicate event", "consumer", c.Name, "event_id", ev.EventID)
 			}
 			return nil
 		}
 		if reason, ok := skipReason(err); ok {
 			c.Logger.Warn("consumer skipped an event", "consumer", c.Name, "event_id", ev.EventID, "reason", reason)
+			c.count(telemetry.EventSkipped)
 			return nil
 		}
+		c.count(telemetry.EventFailed)
+		c.beat()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165) |
 
 ## 1. Summary
 
@@ -318,7 +318,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 
 ## 9. Tasks
 
-- [ ] PR 1: metrics, their port and the worker's `/healthz` (R1 to R6, and R14 for `METRICS_PORT`). 012 R16's "reads no other variable" gets a pointer here.
+- [x] PR 1: metrics, their port and the worker's `/healthz` (R1 to R6, and R14 for `METRICS_PORT`). 012 R16's "reads no other variable" gets a pointer here.
 - [ ] PR 2: request IDs, spans and logs in the Go API, with the exporter, sampler and flush (R7, R11 to R15).
 - [ ] PR 3: the web app's spans, Traefik's header rule and its check, migration `000007` and the worker's spans (R7 to R10, and R11 to R14 for the web, with the new probe path).
 - [ ] PR 4: rules and their tests, dashboards, the Compose profile and the CI step (R16 to R18, R23).
@@ -359,3 +359,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-26: Draft created and opened for review.
 - 2026-12-26: Review 1 (6 should-fix, 6 nits). R8 is limited to searches that run their own query and bookings settled in their own request. New probe path for the web app (R11), idle and never-committed cases in the rules (R17, R18), and tests for the web app without Tempo (R13) and for routes to monitoring (R21).
 - 2026-12-26: Review 2 was clean (3 nits, fixed). Status set to Approved; Art approves by merging.
+- 2026-12-26: Implementing (PR 1, #165). No requirement changed.
