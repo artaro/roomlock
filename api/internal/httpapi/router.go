@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -35,8 +36,9 @@ type Deps struct {
 	Holds    HoldService    // spec 009
 	Bookings BookingService // spec 010
 
-	// Metrics counts requests (spec 014 R2). nil means no metrics, in tests only.
-	Metrics func(http.Handler) http.Handler
+	// Telemetry gives each request its ID and span, and counts it (spec 014 R2,
+	// R7). nil means none of them, in tests only.
+	Telemetry func(http.Handler) http.Handler
 }
 
 // NewRouter builds the HTTP handler for the API.
@@ -47,11 +49,10 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(requestLogger(logger))
-	if d.Metrics != nil {
-		r.Use(d.Metrics)
+	if d.Telemetry != nil {
+		r.Use(d.Telemetry)
 	}
+	r.Use(requestLogger(logger))
 	r.Use(middleware.Recoverer)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -62,7 +63,7 @@ func NewRouter(d Deps) http.Handler {
 		ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
-			logger.Warn("readiness check failed", "err", err)
+			logger.WarnContext(req.Context(), "readiness check failed", "err", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable", "database": "down"})
 			return
 		}
@@ -112,18 +113,30 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// panicLog makes the recoverer log a panic as one line, with the request's ID,
+// instead of printing it (spec 014 R7).
+type panicLog struct {
+	middleware.LogEntry // its Write is never called
+	log                 func(msg string, args ...any)
+}
+
+func (p panicLog) Panic(v any, stack []byte) {
+	p.log("panic", "err", fmt.Sprint(v), "stack", string(stack))
+}
+
 func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			ctx := r.Context()
+			r = middleware.WithLogEntry(r, panicLog{log: func(msg string, args ...any) { logger.ErrorContext(ctx, msg, args...) }})
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
-			logger.Info("request",
+			logger.InfoContext(ctx, "request",
 				"method", r.Method,
 				"path", r.URL.Path,
 				"status", ww.Status(),
 				"duration_ms", time.Since(start).Milliseconds(),
-				"request_id", middleware.GetReqID(r.Context()),
 			)
 		})
 	}

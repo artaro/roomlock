@@ -37,7 +37,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	connectCtx, cancelConnect := context.WithTimeout(ctx, 20*time.Second)
-	pool, err := db.Connect(connectCtx, cfg.DatabaseURL)
+	pool, err := db.Connect(connectCtx, cfg.DatabaseURL, nil)
 	cancelConnect()
 	if err != nil {
 		return err

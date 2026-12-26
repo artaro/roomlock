@@ -12,7 +12,7 @@ import (
 func TestDB_R3_ConnectFailsWhenUnreachable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	pool, err := Connect(ctx, "postgres://roomlock:roomlock@127.0.0.1:1/roomlock?sslmode=disable&connect_timeout=2")
+	pool, err := Connect(ctx, "postgres://roomlock:roomlock@127.0.0.1:1/roomlock?sslmode=disable&connect_timeout=2", nil)
 	if err == nil {
 		pool.Close()
 		t.Fatal("Connect succeeded against an unreachable database, want an error")
@@ -25,7 +25,7 @@ func TestDB_ConnectRetriesUntilTheContextEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	start := time.Now()
-	pool, err := Connect(ctx, "postgres://roomlock:roomlock@127.0.0.1:1/roomlock?sslmode=disable&connect_timeout=1")
+	pool, err := Connect(ctx, "postgres://roomlock:roomlock@127.0.0.1:1/roomlock?sslmode=disable&connect_timeout=1", nil)
 	if err == nil {
 		pool.Close()
 		t.Fatal("Connect succeeded against an unreachable database, want an error")
@@ -43,7 +43,7 @@ func TestSchema_R12_RejectsOversell(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := Connect(ctx, url)
+	pool, err := Connect(ctx, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

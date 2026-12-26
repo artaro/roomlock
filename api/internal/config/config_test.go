@@ -210,17 +210,24 @@ func TestLoad_R10_RedisAddr(t *testing.T) {
 	}
 }
 
-// Spec 014 R14: METRICS_PORT is optional, a port as in KAFKA_BROKERS, different
-// from the API's PORT, and checked last; the error names it.
+// Spec 014 R14: METRICS_PORT is optional, a port as in KAFKA_BROKERS, and
+// different from the API's PORT. OTEL_EXPORTER_OTLP_ENDPOINT is optional, a URL
+// with nothing after its host. They are checked last, in that order; the error
+// names the variable.
 func TestLoad_R14_Telemetry(t *testing.T) {
 	loadAPI := func() (string, error) { cfg, err := Load(); return cfg.MetricsPort, err }
 	loadWorker := func() (string, error) { cfg, err := LoadWorker(); return cfg.MetricsPort, err }
+	loadEndpoint := map[string]func() (string, error){
+		"api":    func() (string, error) { cfg, err := Load(); return cfg.TraceEndpoint, err },
+		"worker": func() (string, error) { cfg, err := LoadWorker(); return cfg.TraceEndpoint, err },
+	}
 	for name, load := range map[string]func() (string, error){"api": loadAPI, "worker": loadWorker} {
 		t.Setenv("DATABASE_URL", "postgres://x")
 		t.Setenv("KAFKA_BROKERS", "redpanda:9092")
 		t.Setenv("REDIS_ADDR", "")
 		t.Setenv("COOKIE_SECURE", "")
 		t.Setenv("PORT", "8080")
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 		t.Setenv("METRICS_PORT", "") // registers a restore, then unset below
 		if err := os.Unsetenv("METRICS_PORT"); err != nil {
 			t.Fatal(err)
@@ -240,7 +247,40 @@ func TestLoad_R14_Telemetry(t *testing.T) {
 				t.Errorf("%s, METRICS_PORT=%q: %v, want an error naming it", name, v, err)
 			}
 		}
-		// Both bad: the variables before it are reported first.
+		const endpoint = "OTEL_EXPORTER_OTLP_ENDPOINT"
+		t.Setenv("METRICS_PORT", "")
+		t.Setenv(endpoint, "") // registers a restore, then unset below
+		if err := os.Unsetenv(endpoint); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := loadEndpoint[name](); err != nil || got != "" {
+			t.Errorf("%s, no endpoint: %q, %v; want none and no error", name, got, err)
+		}
+		for _, v := range []string{"", "http://tempo:4318", "https://tempo.example.com", "http://127.0.0.1:1", "http://[::1]:65535", "http://[::1]"} {
+			t.Setenv(endpoint, v)
+			if got, err := loadEndpoint[name](); err != nil || got != v {
+				t.Errorf("%s, endpoint %q: got %q, %v", name, v, got, err)
+			}
+		}
+		for _, v := range []string{
+			" ", " http://tempo:4318", "http://tempo:4318 ", "tempo:4318", "tempo", "//tempo:4318", "ftp://tempo", "http://", "http://:4318",
+			"http://tempo:", "http://tempo:0", "http://tempo:65536", "http://tempo:x", "http://[::1]:0", "http://tempo:4318/", "http://tempo:4318/v1/traces",
+			"http://tempo:4318?", "http://tempo:4318?a=b", "http://tempo:4318#a", "http://guest@tempo:4318", "http://guest:hunter2@tempo:4318",
+			"http://guest:hunter2@tempo:x",
+		} {
+			t.Setenv(endpoint, v)
+			_, err := load()
+			if err == nil || !strings.Contains(err.Error(), endpoint) {
+				t.Errorf("%s, endpoint %q: %v, want an error naming it", name, v, err)
+			} else if strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("%s: the error shows the password: %v", name, err)
+			}
+		}
+		// Both bad: the variables before are reported first.
+		t.Setenv("METRICS_PORT", "0")
+		if _, err := load(); err == nil || !strings.Contains(err.Error(), "METRICS_PORT") {
+			t.Errorf("%s, both of them bad: %v, want the METRICS_PORT error", name, err)
+		}
 		t.Setenv("KAFKA_BROKERS", "bad")
 		if _, err := load(); err == nil || !strings.Contains(err.Error(), "KAFKA_BROKERS") {
 			t.Errorf("%s, both bad: %v, want the KAFKA_BROKERS error", name, err)
@@ -248,6 +288,7 @@ func TestLoad_R14_Telemetry(t *testing.T) {
 	}
 
 	t.Setenv("KAFKA_BROKERS", "redpanda:9092")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	for _, c := range []struct{ port, metricsPort string }{{"9464", "9464"}, {"09464", "9464"}, {"", "8080"}} {
 		t.Setenv("PORT", c.port)
 		t.Setenv("METRICS_PORT", c.metricsPort)

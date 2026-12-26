@@ -39,7 +39,7 @@ func getHotel(logger *slog.Logger, hotels Hotels, now func() time.Time) http.Han
 			return
 		}
 		if err != nil {
-			logger.Error("hotel detail failed", "id", id, "err", err) // R11
+			logger.ErrorContext(r.Context(), "hotel detail failed", "id", id, "err", err) // R11
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}

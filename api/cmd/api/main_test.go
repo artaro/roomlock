@@ -46,19 +46,44 @@ func TestAPI_R16_NoBrokersNoRelay(t *testing.T) {
 	}
 }
 
-// logLine is one decoded log line of a running API.
-type logLine struct{ Level, Msg, Addr string }
+// logBuffer collects the log of a running API.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
 
-// lineWriter sends each log line to a channel.
-type lineWriter chan logLine
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
 
-func (w lineWriter) Write(p []byte) (int, error) { // slog writes one whole line at a time
-	var l logLine
-	if err := json.Unmarshal(p, &l); err != nil {
-		return 0, err
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// logLine is one decoded log line.
+type logLine struct {
+	Level, Msg, Addr string
+	RequestID        string `json:"request_id"`
+}
+
+// lines returns the whole lines with message msg.
+func (b *logBuffer) lines(t *testing.T, msg string) []logLine {
+	t.Helper()
+	var found []logLine
+	for text := range strings.Lines(b.String()) { // slog writes one whole line at a time
+		var l logLine
+		if err := json.Unmarshal([]byte(text), &l); err != nil {
+			t.Fatalf("log line %q: %v", text, err)
+		}
+		if l.Msg == msg {
+			found = append(found, l)
+		}
 	}
-	w <- l
-	return len(p), nil
+	return found
 }
 
 // ownDatabase creates an empty database for one test and returns a connection
@@ -114,48 +139,65 @@ func migrate(t *testing.T, conn *pgx.Conn) {
 	}
 }
 
-// startAPI runs the whole API until the test ends. It returns its URL and how
-// many "search cache disabled" warnings it logged before it listened.
-func startAPI(t *testing.T, databaseURL, redisAddr string) (baseURL string, warnings int) {
+// apiProcess is a whole running API.
+type apiProcess struct {
+	url  string
+	logs *logBuffer
+	stop func() // cancels its context and waits for run to return; the test's end does it too
+}
+
+// runAPI runs the whole API until the test ends or stop is called. Tests set
+// the variables of spec 014 themselves.
+func runAPI(t *testing.T, databaseURL, redisAddr, kafkaBrokers string) *apiProcess {
 	t.Helper()
 	t.Setenv("DATABASE_URL", databaseURL)
 	t.Setenv("PORT", "0")
-	t.Setenv("KAFKA_BROKERS", "")
+	t.Setenv("KAFKA_BROKERS", kafkaBrokers)
 	t.Setenv("REDIS_ADDR", redisAddr)
-	ctx, stop := context.WithCancel(context.Background())
-	lines := make(lineWriter, 1000)
+	ctx, cancel := context.WithCancel(context.Background())
+	logs := &logBuffer{}
 	stopped := make(chan error, 1)
-	go func() { stopped <- run(ctx, slog.New(slog.NewJSONHandler(lines, nil))) }()
+	go func() { stopped <- run(ctx, slog.New(slog.NewJSONHandler(logs, nil))) }()
 
-	timeout := time.After(30 * time.Second)
-	for {
-		select {
-		case l := <-lines:
-			if l.Msg == "search cache disabled" && l.Level == "WARN" {
-				warnings++
-			}
-			if l.Msg != "api listening" {
-				continue
-			}
-			t.Cleanup(func() {
-				stop()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
+		if listening := logs.lines(t, "api listening"); len(listening) > 0 {
+			stop := sync.OnceFunc(func() {
+				cancel()
 				if err := <-stopped; err != nil {
 					t.Errorf("the API stopped with %v", err)
 				}
 			})
-			_, port, err := net.SplitHostPort(l.Addr)
+			t.Cleanup(stop)
+			_, port, err := net.SplitHostPort(listening[0].Addr)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return "http://127.0.0.1:" + port, warnings
+			return &apiProcess{url: "http://127.0.0.1:" + port, logs: logs, stop: stop}
+		}
+		select {
 		case err := <-stopped:
-			stop()
+			cancel()
 			t.Fatalf("the API stopped: %v", err)
-		case <-timeout:
-			stop()
+		default:
+		}
+		if time.Now().After(deadline) {
+			cancel()
 			t.Fatal("the API isn't listening after 30 s")
 		}
 	}
+}
+
+// startAPI runs the whole API without Kafka. It returns its URL and how many
+// "search cache disabled" warnings it logged before it listened.
+func startAPI(t *testing.T, databaseURL, redisAddr string) (baseURL string, warnings int) {
+	t.Helper()
+	api := runAPI(t, databaseURL, redisAddr, "")
+	for _, l := range api.logs.lines(t, "search cache disabled") {
+		if l.Level == "WARN" {
+			warnings++
+		}
+	}
+	return api.url, warnings
 }
 
 // Spec 013 R10: the whole API starts and answers without REDIS_ADDR, with one
@@ -196,13 +238,7 @@ func TestAPI_R10_StartsWithoutRedis(t *testing.T) {
 // Spec 013 R4: in the API as it ships, holds and bookings both report to the
 // search cache. What they report is tested in internal/searchcache.
 func TestAPI_R4_WritesReachTheCache(t *testing.T) {
-	addr := os.Getenv("TEST_REDIS_ADDR")
-	if addr == "" {
-		if os.Getenv("REDIS_REQUIRED") == "1" {
-			t.Fatal("REDIS_REQUIRED=1 but TEST_REDIS_ADDR is not set")
-		}
-		t.Skip("TEST_REDIS_ADDR not set")
-	}
+	addr := redisAddr(t)
 	conn, databaseURL := ownDatabase(t)
 	ctx := context.Background()
 	migrate(t, conn)
