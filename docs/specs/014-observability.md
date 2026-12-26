@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
 | Implementation PRs | (filled in later) |
 
@@ -358,3 +358,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 
 - 2026-12-26: Draft created and opened for review.
 - 2026-12-26: Review 1 (6 should-fix, 6 nits). R8 is limited to searches that run their own query and bookings settled in their own request. New probe path for the web app (R11), idle and never-committed cases in the rules (R17, R18), and tests for the web app without Tempo (R13) and for routes to monitoring (R21).
+- 2026-12-26: Review 2 was clean (3 nits, fixed). Status set to Approved; Art approves by merging.
