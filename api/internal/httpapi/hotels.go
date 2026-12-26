@@ -41,14 +41,14 @@ func searchHotels(logger *slog.Logger, hotels Hotels, now func() time.Time) http
 
 		results, err := hotels.Search(r.Context(), params)
 		if err != nil {
-			logger.Error("hotel search failed", "err", err)
+			logger.ErrorContext(r.Context(), "hotel search failed", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}
 
 		results, next, err := hotel.Page(results, params) // trims the extra row (spec 003 R8)
 		if err != nil {
-			logger.Error("hotel search paging failed", "err", err)
+			logger.ErrorContext(r.Context(), "hotel search paging failed", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}

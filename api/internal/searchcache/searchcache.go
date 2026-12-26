@@ -18,8 +18,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 	"github.com/redis/go-redis/v9/maintnotifications"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/artaro/roomlock/api/internal/hotel"
@@ -102,6 +104,14 @@ func newCache(addr string, hotels Hotels, logger *slog.Logger, opTimeout time.Du
 			MaintNotificationsConfig: &maintnotifications.Config{Mode: maintnotifications.ModeDisabled},
 		}),
 	}
+}
+
+// Trace makes a span of each Redis call that belongs to a trace. The span has the
+// command's name only: a whole command would hold the page it stores (spec 014
+// R12). Call it before the first Search.
+func (c *Cache) Trace(tp trace.TracerProvider) error {
+	return redisotel.InstrumentTracing(c.rdb, redisotel.WithTracerProvider(tp),
+		redisotel.WithDBStatement(false), redisotel.WithCallerEnabled(false))
 }
 
 // Close closes the connections to Redis.
@@ -221,7 +231,7 @@ func (c *Cache) store(ctx context.Context, key, version string, results []hotel.
 	}
 	b, err := json.Marshal(page{Version: version, Rows: rows})
 	if err != nil {
-		c.logger.Error("search cache: encode page", "err", err)
+		c.logger.ErrorContext(ctx, "search cache: encode page", "err", err)
 		return
 	}
 	_ = c.call(ctx, func(ctx context.Context) error {
@@ -235,7 +245,7 @@ func (c *Cache) call(ctx context.Context, do func(context.Context) error) error 
 	defer cancel()
 	err := do(opCtx)
 	if err == nil || ctx.Err() == nil { // else the client left, which says nothing about Redis
-		c.note(err)
+		c.note(ctx, err)
 	}
 	return err
 }
@@ -245,7 +255,7 @@ func (c *Cache) call(ctx context.Context, do func(context.Context) error) error 
 // every write to a full Redis, each search has both kinds, and would log both
 // lines. With more than quietTime between searches, such a Redis still logs
 // both each time: at most one pair per quietTime.
-func (c *Cache) note(err error) {
+func (c *Cache) note(ctx context.Context, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
@@ -253,11 +263,11 @@ func (c *Cache) note(err error) {
 		c.lastFailure = time.Now()
 		if !c.failing {
 			c.failing = true
-			c.logger.Warn("search cache failing, searching Postgres instead", "err", err)
+			c.logger.WarnContext(ctx, "search cache failing, searching Postgres instead", "err", err)
 		}
 	case c.failing && time.Since(c.lastFailure) >= c.quietTime:
 		c.failing = false
-		c.logger.Info("search cache works again")
+		c.logger.InfoContext(ctx, "search cache works again")
 	}
 }
 
