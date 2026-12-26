@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Summary at most 150 words, at most 300 outside <details>
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
