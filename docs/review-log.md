@@ -333,4 +333,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #172 | 014 | should-fix | design-gap | Prometheus's and Tempo's StatefulSets use the default pod order, so a pod that never becomes ready is not replaced by a later, fixed deploy, and the deployer can't delete it | `podManagementPolicy: Parallel` in both, before the first deploy, since Kubernetes refuses to change it later; new rule P14 | P14 |
 | #173 | - | should-fix | design-gap | The checklist line asking for tests was removed as covered by CI, but CI only requires the tests a Done spec names, so a bug fix without a spec can merge with no test | The line is back in the PR template and now names bug fixes | - |
 | #173 | - | should-fix | test-robustness | `check_pr_body.py` passes a body with no Risk or Checked line, though CLAUDE.md and CONTRIBUTING.md say CI checks the format | The script requires all four lines, with a self-test case for each | - |
+| #173 | - | - | none | Review 2, of the fixes for review 1's two findings: no findings | - | - |
 <!-- review-log:end -->
