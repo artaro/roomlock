@@ -189,7 +189,7 @@ sequenceDiagram
 
 The load was 19 pages a second for 75 seconds, with three dashboard readers. With 384 MiB, Grafana sat at its limit and kept re-reading files. Today's limits are 2,560 MiB, so these add up to R20's 3,584; the node's number grows by the same 1,024.
 
-- **Pods:** Prometheus and Tempo are StatefulSets, Grafana a Deployment. Each runs as its image's user, with a read-only root filesystem and no capabilities.
+- **Pods:** Prometheus and Tempo are StatefulSets with `podManagementPolicy: Parallel`, so that a deploy also replaces a pod that never became ready. Grafana is a Deployment. Each runs as its image's user, with a read-only root filesystem and no capabilities.
 - **Targets**, every 15 seconds: headless Services `api-metrics` and `worker-metrics` on port 9464, read through DNS. Both pods of a rolling deploy are found, and Prometheus needs no right to list pods. Traefik, cert-manager and Redpanda have fixed names.
 - **Node metrics:** `deploy/cluster/` gains a `prometheus` ServiceAccount and a ClusterRole: `get`, `list` and `watch` on `nodes`, `get` on `nodes/metrics`. Not `nodes/proxy`, which also allows running commands in pods. Prometheus checks the kubelet's certificate against its service account's `ca.crt`, never with `insecure_skip_verify`, because it sends its token. It keeps only the four container metrics that 6.5 uses, because the prototype's series count has none from Kubernetes. The CI deployer could start a pod with this account, and would gain only that read access.
 - **Traefik** collects metrics already; `metrics.prometheus.service.enabled: true` in `traefik-config.yaml` adds the Service to read them from.
@@ -365,4 +365,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-26: PR 2 (#166). No requirement changed. 6.2 now says that a batch of spans is tried once, that a panic is a log line, and that a health check has an ID.
 - 2026-12-28: PR 3 (#170). No requirement changed. 6.2 now says that the web app makes IDs without an endpoint and that a consumer's span covers every attempt. Section 8 gains a test of the relay's header, and R13's flush test also runs the whole worker.
 - 2026-12-28: PR 4 (#171). No requirement changed. 6.4 and 6.5 now say that rules record the objectives and the consumer lag, and section 8 has a row each for R17 and R18.
-- 2026-12-28: PR 5 (#172). No requirement changed. Section 5's assumption about the kubelet held on a k3s of staging's version, and section 10 has Grafana's memory there.
+- 2026-12-28: PR 5 (#172). No requirement changed. Section 5's assumption about the kubelet held on a k3s of staging's version, and section 10 has Grafana's memory there. Review 1 (1 should-fix): 6.3 gives the two StatefulSets `podManagementPolicy: Parallel`.

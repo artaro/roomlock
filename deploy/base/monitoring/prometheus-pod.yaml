@@ -18,6 +18,7 @@ metadata:
 spec:
   serviceName: prometheus
   replicas: 1
+  podManagementPolicy: Parallel # the default never replaces a pod that isn't ready, even with a fixed version
   selector:
     matchLabels:
       app: prometheus
