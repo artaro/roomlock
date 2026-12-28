@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
-| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166), [#170](https://github.com/artaro/roomlock/pull/170) |
+| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166), [#170](https://github.com/artaro/roomlock/pull/170), [#171](https://github.com/artaro/roomlock/pull/171) |
 
 ## 1. Summary
 
@@ -364,3 +364,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-26: Implementing (PR 1, #165). No requirement changed.
 - 2026-12-26: PR 2 (#166). No requirement changed. 6.2 now says that a batch of spans is tried once, that a panic is a log line, and that a health check has an ID.
 - 2026-12-28: PR 3 (#170). No requirement changed. 6.2 now says that the web app makes IDs without an endpoint and that a consumer's span covers every attempt. Section 8 gains a test of the relay's header, and R13's flush test also runs the whole worker.
+- 2026-12-28: PR 4 (#171). No requirement changed. 6.4 and 6.5 now say that rules record the objectives and the consumer lag, and section 8 has a row each for R17 and R18.
