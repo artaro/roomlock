@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 008, 010, 012, 014 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182) |
 
 ## 1. Summary
 
@@ -479,3 +479,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 - 2026-12-28: Draft created and opened for review.
 - 2026-12-28: Review 1's 3 findings and 7 nits fixed ([PR #175](https://github.com/artaro/roomlock/pull/175)): how an exposure tells a repeat from a stop (6.2), a repeatable test for R16, when the interval and the p-value disagree (6.4), and exact wording in R8, R9, R12, R13, R16 and R18.
 - 2026-12-28: Review 2 was clean. Status set to Approved; Art approves by merging.
+- 2026-12-28: Implementing (PR 1, #182). No requirement changed.
