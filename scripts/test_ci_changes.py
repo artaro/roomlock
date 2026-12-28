@@ -65,7 +65,7 @@ for app, found_at_least in (("web", 2), ("api", 1)):
     for f in (ROOT / app).rglob("*"):
         if f.suffix in (".ts", ".tsx", ".mjs", ".js", ".go") or f.name == "package.json":
             if not {"node_modules", ".next"} & set(f.parts):
-                reads |= {p for p in OUTSIDE.findall(f.read_text()) if not p.startswith(app + "/")}
+                reads |= {p for p in OUTSIDE.findall(f.read_text()) if not p.startswith(app + "/") and (ROOT / p).exists()}  # not an import of the app's own api/ folder
     for p in reads:
         expect([p], **{app: True})
     if len(reads) < found_at_least:
