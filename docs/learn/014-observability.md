@@ -34,7 +34,21 @@ You usually move from left to right: a metric says searches are slow, a trace sh
 
 ## Interview notes
 
-Written when the spec is Done.
+"Before this, the only way to see inside my staging site was to read logs, and nothing connected them. If a booking was slow, I couldn't tell whether the page, the API or the database was the cause. I also had failures that nobody would see: if the job that expires holds stopped, rooms stayed blocked and every page still looked fine.
+
+"The main decision was to use one ID for everything. The request ID in my logs is the OpenTelemetry trace ID. Next.js creates it and sends it to the Go API in the standard `traceparent` header. For a booking, the API also saves it in the outbox row, so it travels through Redpanda to the worker. I can take one ID from a log line and see the page, the API, the SQL queries and the confirmation email. Visitors can send that header too, so Traefik removes theirs at the edge.
+
+"The rule I cared about most is that monitoring must never break what it watches. Traces go out in the background, and if Tempo is down they are dropped. We switched off Prometheus, Tempo and Grafana on staging, and searching and reserving a room still worked. The cost was too small to measure: a cached search took 0.86 ms at p95 with and without traces.
+
+"For alerts I started from two promises: 99.5% of API requests succeed, and 95% of searches answer within 100 ms. The rules are in git with unit tests, and each one is tested in three states: failing, healthy and idle. The idle case mattered most, because a site with no traffic divides zero by zero."
+
+**Questions to expect**
+
+- **Why traces, when you have logs and metrics?** A metric says that searches are slow, and a log says that one was. The trace shows where the time went.
+- **Why not retry when Tempo refuses the data?** The exporter has one sender. While it retries for up to a minute, new traces fill the queue and are lost. Dropping one batch loses less.
+- **How do you keep private data out of traces?** We record the shape of a query, never its values. A test signs up, signs in and books with known secrets, then searches all logs, metrics and traces for them.
+- **What was the most useful review finding?** A monitoring pod that started broken would have stayed broken, even after a corrected deploy. That is how Kubernetes StatefulSets work by default. I fixed it before the first deploy and made the question part of every new service's checklist.
+- **What is missing?** Nobody is paged when an alert fires, and Prometheus runs on the server it watches, so it can't report that server's death. Both wait for the production release.
 
 ## Further reading
 

@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
 | Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166), [#170](https://github.com/artaro/roomlock/pull/170), [#171](https://github.com/artaro/roomlock/pull/171), [#172](https://github.com/artaro/roomlock/pull/172) |
 
@@ -22,7 +22,7 @@
 **At a glance**
 
 - **Key decision:** The request ID is the OpenTelemetry trace ID, chosen over the API's own counter-style ID. One value then joins a visitor's page, every log line and the trace, and it travels through the outbox to the worker. Traefik removes the header that would let a visitor choose it.
-- **Result:** Filled in when the spec is Done.
+- **Result:** one ID follows a booking from the page to its email. With metrics and traces on, a cached search still answers in 0.86 ms at p95. With all monitoring off on staging, searching and reserving still worked (section 11).
 - **Read first:** 6.2 One ID for a request.
 
 ## 2. Why
@@ -330,7 +330,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 
 - **Nobody is told when an alert fires.** Someone has to open Grafana. Accepted until 017.
 - **Monitoring shares the node it watches,** so it can't report that node's death. 017 can add an outside check.
-- **`MemoryNearLimit` may be too eager** for Redpanda, which reserves 1 GiB of its 1,280 MiB. Grafana is closer than the prototype suggested: on PR 5's k3s, the alert's metric peaked at 422 MiB, 82%. PR 5 records each pod's normal use; a new threshold is a spec change.
+- **`MemoryNearLimit` may be too eager** for Redpanda, which reserves 1 GiB of its 1,280 MiB. Grafana is closer than the prototype suggested: on PR 5's k3s, the alert's metric peaked at 422 MiB, 82%. On staging, both use about 40% or less when the site is quiet (section 11), so the threshold stays.
 - **Any pod in the cluster can read Prometheus and Tempo,** as with Redpanda and Redis today. Spec 017 decides on network policies.
 - **OpenTelemetry's JavaScript packages must match:** api 1.10, SDK 3 and exporter 0.303 install together, and other mixes didn't. They get one Dependabot group.
 
@@ -344,9 +344,62 @@ No [BLOCKING] questions.
 - [x] P10: every row says when its test fails. The implementation PRs break the code once per new test.
 - [x] P11: see "Isolation" in section 8.
 
-## 11. Outcome (filled in when Done)
+## 11. Outcome
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in five PRs from 2026-12-26 to 2026-12-28: [#165](https://github.com/artaro/roomlock/pull/165) (metrics and the worker's health check), [#166](https://github.com/artaro/roomlock/pull/166) (request IDs and traces in the API), [#170](https://github.com/artaro/roomlock/pull/170) (traces from the web page to the booking email), [#171](https://github.com/artaro/roomlock/pull/171) (dashboards, alert rules and local monitoring) and [#172](https://github.com/artaro/roomlock/pull/172) (staging). No requirement changed after approval.
+
+**Measurements**
+
+R15, as in section 6.6 (a cached search, 4 cores, Postgres 16, Tempo 3.1.2, from #166). "Neither" still counts the metrics, about 0.6 µs a request, because `METRICS_PORT` only opens the port:
+
+| Round | Neither: p50 / p95 | Metrics and traces: p50 / p95 |
+| --- | --- | --- |
+| 1 | 0.52 / 0.85 ms | 0.52 / 0.83 ms |
+| 2 | 0.53 / 0.84 ms | 0.47 / 0.80 ms |
+| 3 | 0.52 / 0.86 ms | 0.50 / 0.86 ms |
+
+The limits are a p95 of 5 ms and at most 1 ms more than "neither". The differences here are noise.
+
+On staging, 2026-12-28:
+
+- **R10, R21 (every deploy):** #172's deploy passed all 14 checks, including `014 R10: a visitor can't choose the request ID` and the port check with the four new ports.
+- **R16, R19 to R21 (Art's run on the server):** `verify-staging.sh admin` passed all 13 checks.
+- **R22 (deploy):** #172's deploy ran before Prometheus could start. None of its 46 probe requests failed.
+- **R22 (Art's drill):** with all three stopped, searching and reserving a room worked. The API logged two `traces not sent` lines, 100 seconds apart (R13).
+
+Memory on staging, read once with `kubectl top`, about 5 minutes after the admin check restarted Prometheus and Tempo:
+
+| Pod | Used | Limit | Share |
+| --- | --- | --- | --- |
+| Postgres | 214 MiB | 512 MiB | 42% |
+| Grafana | 205 MiB | 512 MiB | 40% |
+| Redpanda | 426 MiB | 1,280 MiB | 33% |
+| Prometheus | 47 MiB | 256 MiB | 18% |
+| Web | 62 MiB | 384 MiB | 16% |
+| Tempo | 28 MiB | 256 MiB | 11% |
+| Worker | 7 MiB | 64 MiB | 11% |
+| Redis | 6 MiB | 64 MiB | 9% |
+| API | 10 MiB | 256 MiB | 4% |
+
+The node used 4,058 MiB of R20's 5,632. No pod is near `MemoryNearLimit`'s 90%, so the threshold stays. The reading is of a quiet site: under dashboard load on a test cluster, Grafana reached 422 MiB (82%).
+
+**What surprised us**
+
+- **A broken monitoring pod would have stayed broken.** By default, a StatefulSet doesn't replace a pod that never became ready, even when the next deploy corrects it. Review 1 of #172 found this, and it became rule P14. Staging's Postgres and Redpanda still have the weakness, because Kubernetes can't change that setting on an existing StatefulSet.
+- **Retrying can lose more than giving up.** The trace exporter retries a refused batch for up to a minute, and nothing else is sent meanwhile. We turned retries off: one batch is lost, and the next one goes out.
+- **Tracing libraries can record private data by default.** The Redis one stores whole commands, values included. R12's test searches all output for known secrets.
+- **An idle site broke the first alert rules.** A counter that stands still made an error ratio `NaN`, and a consumer that never committed had no lag to alert on. Every rule now has an idle test case.
+
+**Reviews ([ADR 0008](../adr/0008-two-reviews-at-most.md))**
+
+| | PRs | Reviews per PR | Blockers | Should-fix | Third reviews |
+| --- | --- | --- | --- | --- | --- |
+| 013's code PRs | 3 | 2, 2, 1 | 0 | 2 | none |
+| 014's code PRs | 5 | 1, 1, 1, 1, 2 | 0 | 1 | none |
+
+The spec PR (#159) is the first under the two-review limit. It took two reviews, like the four spec PRs before #136, which took three.
+
+**What we would do differently:** run the staging manifests on a throwaway k3s from the start, broken pods included. The prototype used containers without Kubernetes, so it couldn't show the StatefulSet problem. For later specs: the memory limits add up to exactly 3,584 MiB, so any new pod needs a new budget first, and nobody is told about an alert until spec 017.
 
 ## 12. Interview notes
 
@@ -366,3 +419,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-28: PR 3 (#170). No requirement changed. 6.2 now says that the web app makes IDs without an endpoint and that a consumer's span covers every attempt. Section 8 gains a test of the relay's header, and R13's flush test also runs the whole worker.
 - 2026-12-28: PR 4 (#171). No requirement changed. 6.4 and 6.5 now say that rules record the objectives and the consumer lag, and section 8 has a row each for R17 and R18.
 - 2026-12-28: PR 5 (#172). No requirement changed. Section 5's assumption about the kubelet held on a k3s of staging's version, and section 10 has Grafana's memory there. Review 1 (1 should-fix): 6.3 gives the two StatefulSets `podManagementPolicy: Parallel`.
+- 2026-12-28: Done. Section 11 has the results, and section 10 keeps `MemoryNearLimit` at 90%. No requirement changed.
