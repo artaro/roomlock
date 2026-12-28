@@ -689,3 +689,69 @@ func TestSeed_R1_ResetClearsEventsKeepsProcessed(t *testing.T) {
 			outbox, mails, stats, processed, users)
 	}
 }
+
+// Spec 015 R1: seed -reset clears the bookings, and leaves experiments,
+// exposures and visitors' bookings exactly as they were.
+func TestSeed_R1_ResetKeepsExperiments(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil {
+		t.Fatalf("seed -reset: %v", err)
+	}
+	const visitor = "7f3c1e52-9a4b-4d6e-8c21-5b0f9e7a1d34"
+	if _, err := tx.Exec(ctx, `
+		WITH u AS (
+			INSERT INTO users (email, password_hash) VALUES ('seed-experiments@example.com', 'x') RETURNING id),
+		h AS (
+			INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, status, idempotency_key, created_at, expires_at)
+			SELECT u.id, (SELECT min(id) FROM room_types), '2031-03-01', '2031-03-03', 2, 200, 'booked', 'k', now(), now() + interval '10 minutes'
+			FROM u RETURNING id, user_id),
+		b AS (
+			INSERT INTO bookings (user_id, hold_id, status, payment_method, total_price, free_cancellation,
+			                      idempotency_key, charge_ref, created_at, confirmed_at, visitor_id)
+			SELECT user_id, id, 'confirmed', 'pm_card_ok', 200, true, 'k', 'ch_fake_seed', now(), now(), $1::uuid FROM h
+			RETURNING visitor_id, confirmed_at),
+		e AS (
+			INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps,
+			                         planned_control, planned_treatment, started_at)
+			VALUES ('seed-check', 'Seed check', 50, 1000, 200, 3841, 3841, now()) RETURNING id),
+		x AS (
+			INSERT INTO experiment_exposures (experiment_id, visitor_id, variant, exposed_at)
+			SELECT id, $1::uuid, 'control', now() FROM e)
+		INSERT INTO visitor_bookings (event_id, visitor_id, occurred_at)
+		SELECT gen_random_uuid(), visitor_id, confirmed_at FROM b`, visitor); err != nil {
+		t.Fatal(err)
+	}
+	// state is every row of the three tables, as text, and the visitor's bookings.
+	state := func() (rows string, bookings int) {
+		t.Helper()
+		if err := tx.QueryRow(ctx, `
+			SELECT concat_ws(E'\n',
+			           (SELECT string_agg(e::text, ',' ORDER BY id) FROM experiments e),
+			           (SELECT string_agg(x::text, ',' ORDER BY experiment_id, visitor_id) FROM experiment_exposures x),
+			           (SELECT string_agg(v::text, ',' ORDER BY event_id) FROM visitor_bookings v)),
+			       (SELECT count(*) FROM bookings WHERE visitor_id = $1)`, visitor).Scan(&rows, &bookings); err != nil {
+			t.Fatal(err)
+		}
+		return rows, bookings
+	}
+	before, booked := state()
+	if booked != 1 || strings.Count(before, visitor) < 2 {
+		t.Fatalf("setup: %d bookings, rows:\n%s", booked, before)
+	}
+	if _, err := seedTx(ctx, tx, smallOptions()); err != nil {
+		t.Fatalf("second seed -reset: %v", err)
+	}
+	after, booked := state()
+	if booked != 0 {
+		t.Errorf("%d bookings after seed -reset, want 0", booked)
+	}
+	if after != before {
+		t.Errorf("experiment rows changed by seed -reset:\n%s\nbefore:\n%s", after, before)
+	}
+}

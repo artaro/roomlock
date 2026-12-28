@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 008, 010, 012, 014 |
 | Implementation PRs | (filled in later) |
 
@@ -438,7 +438,7 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 
 ## 9. Tasks
 
-- [ ] PR 1: migration `000008` and the statistics: `Assign`, the plan, both tests, the verdict (R1, R2, R8, R13 to R15). Tests of older down migrations run `000008`'s first.
+- [x] PR 1: migration `000008` and the statistics: `Assign`, the plan, both tests, the verdict (R1, R2, R8, R13 to R15). Tests of older down migrations run `000008`'s first.
 - [ ] PR 2: the endpoints except the results, OpenAPI first, and the visitor on `POST /bookings` (R3 to R5, R7, R9, R10, R17 and R18 for the API). 010's `POST /bookings` gets a pointer to R5.
 - [ ] PR 3: the consumer, the lag rule and the results endpoint (R6, R11, R12, R14, R18 for the consumer, R20). 012's R1 and R10 get a pointer to R6.
 - [ ] PR 4: `cmd/simulate`, the runbook section and the measurements (R16, R17, R18 for `simulate`, R19). After merging, Art runs one simulation with an effect and one without on staging.
