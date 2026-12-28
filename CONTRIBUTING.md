@@ -90,6 +90,13 @@ A fresh Claude reviewer thread reviews each PR before Art sees it, and posts its
 
 CI, not the reviewer, checks that every requirement has a test: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) (`make check-specs`) fails if a Done spec has a requirement with no test plan row or names a test that doesn't exist. It also checks the spec paperwork (P5), length (P9) and the "Fails when" cells (P10). A Go test checks every handler response against `api/openapi.yaml` (P6).
 
+In a code PR, the reviewer reads two places a second time, because [the reviewer test of 2026-12-28](docs/adr/0008-two-reviews-at-most.md#reviewer-test-2026-12-28) missed most bugs there:
+
+- **Test code, read as code.** For each new or changed test: could it pass when the behaviour is wrong, or fail when it is right? Look at what it waits for and when it stops waiting, what other tests share with it (locks, rows, ports), and the order of its cleanup.
+- **Web page state over time.** For each changed component that keeps state: what does the visitor see when the URL or props change while it stays on the page, when an action fails or its answer is lost, when a timer runs out, and when they press twice or go back?
+
+The review's folded part says what was read for each, or that the PR has none.
+
 The author fixes every real finding in the same PR and replies on the PR to any it disagrees with. The AI review never approves or merges.
 
 ### Writing a review
