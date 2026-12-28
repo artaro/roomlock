@@ -349,4 +349,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #176 | 012 | nit | input-validation | `Decode`'s comment says no value can fail in Postgres, but two near-maximum prices overflow `booking_daily_stats.confirmed_revenue` and are retried forever | The comment names the exception; no real booking gets close | P2 |
 | #176 | 007 | nit | test-robustness | Review 2: the self-test's search takes an import of `../api/client` inside `web/src/lib/` for the Go app's folder, so a correct change would fail CI | The search keeps only paths that exist from the repository's root | - |
 | #182 | 015 | should-fix | concurrency | Migration `000008` locks `bookings` before `processed_events`, the reverse of the email consumer, so a booking email during the deploy can deadlock it and leave the schema dirty | `bookings` is changed last, and `TestMigration_R1_NoDeadlockWithTheWorker` stops a worker between its two locks, for up and down | - |
+| #182 | 015 | - | none | Review 2, of the fix for review 1's finding: no findings | - | - |
 <!-- review-log:end -->
