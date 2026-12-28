@@ -59,7 +59,8 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md):
   - record an exposure only after the visitor has seen the variant;
   - show the control and record nothing when the assignment call fails;
   - keep bots out, and limit how often one address can record exposures;
-  - label simulated results on the screen.
+  - label simulated results on the screen;
+  - take its headline from the verdict, and call the result borderline when the interval disagrees (6.4).
 - More than two variants, targeting (by city or device), and changing a running experiment.
 - Feature flags and gradual rollout, which [ADR 0002](../adr/0002-trunk-based-development.md) expected from here. Nothing needs them yet.
 - Metrics other than "booked": revenue, cancellations, clicks.
@@ -74,19 +75,19 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md):
 | R1 | Migration `000008` SHALL make the changes in 6.1. `seed -reset` SHALL leave experiments, exposures and visitors' bookings unchanged, because staging runs it every night. |
 | R2 | THE variant SHALL depend only on the experiment's key, its `treatmentPercent` and the visitor ID, as in 6.2. Over 1,000,000 random visitors, treatment's share SHALL be within 0.2 percentage points of `treatmentPercent`, and of the visitors in one experiment's treatment, 50% ± 0.3 points SHALL be in the treatment of a second 50% experiment. |
 | R3 | `GET /experiments/assignments` SHALL return the visitor's variant for every running experiment, sorted by the key's bytes, and `[]` when none runs. It SHALL write nothing. |
-| R4 | `POST /experiments/{key}/exposures` SHALL store the visitor's variant and the time, and answer `204`. Only the first exposure counts: a repeat, or 50 at once, SHALL also answer `204` and leave one unchanged row. For an unknown key it SHALL answer `404`, and for a stopped experiment `409 experiment_stopped`, storing nothing. |
+| R4 | `POST /experiments/{key}/exposures` SHALL store the visitor's variant and the time, and answer `204`. Only the first exposure counts: a repeat, or 50 at once, SHALL also answer `204` and leave one unchanged row. For an unknown key it SHALL answer `404`, and for a stopped experiment `409 experiment_stopped`, storing nothing, also when the visitor is already recorded. |
 | R5 | `POST /bookings` SHALL store the visitor ID with a new booking, also when the reconciler confirms it later. A missing, repeated or malformed `X-Visitor-Id` SHALL be stored as `NULL`, and SHALL never change the response. A replay (010 R7) SHALL keep the first request's visitor. |
 | R6 | THE worker's new `experiments` consumer SHALL store one row in `visitor_bookings` for each `booking.confirmed` event whose booking has a visitor, and nothing for any other event. 012's R10 and R13 (retries, duplicates, unreadable messages) SHALL hold for it. |
 | R7 | `POST /admin/experiments` SHALL check its body as in 6.3, store the experiment as running and answer `201`. WHEN the key was ever used, IT SHALL answer `409 conflict`. No endpoint SHALL change an experiment other than by stopping it. |
-| R8 | THE planned number of visitors per variant SHALL be the smallest that finds `minimumEffectBps` with 80% power at a 5% two-sided level, and at least enough for 10 expected bookings and 10 expected non-bookings (6.4). It SHALL be stored at creation. |
-| R9 | `GET /admin/experiments` SHALL list every experiment, newest first. `POST /admin/experiments/{key}/stop` SHALL stop one and return it. Stopping it again SHALL return it unchanged. |
+| R8 | THE planned number of visitors per variant SHALL be the smallest that finds a rise of `minimumEffectBps` with 80% power at a 5% two-sided level, and at least enough for 10 expected bookings and 10 expected non-bookings (6.4). It SHALL be stored at creation. |
+| R9 | `GET /admin/experiments` SHALL list every experiment, the last created first (`id` descending). `POST /admin/experiments/{key}/stop` SHALL stop one and return it. Stopping it again SHALL return it unchanged. |
 | R10 | THE four admin endpoints SHALL answer `401` without a session and `403` for a guest, before any other check. |
 | R11 | `GET /admin/experiments/{key}/results` SHALL return the verdict `collecting` until R12's time has come, with the number of visitors per variant, and the number who booked for both variants together. No field SHALL show how many booked in one variant. WHEN the experiment was stopped before that time, THE verdict SHALL be `stopped_early`, for good. |
-| R12 | THE sample SHALL be each variant's first planned visitors, by time of exposure and then visitor ID. A visitor "booked" when a booking was confirmed within 7 days from their exposure. THE verdict SHALL appear 7 days and 1 hour after the sample's last exposure, and later exposures, bookings and calls SHALL NOT change any number in it. The one exception is an event that reaches the worker more than an hour late. |
-| R13 | THE verdict SHALL come from a two-proportion z-test on the sample: `treatment_better` or `treatment_worse` when p < 0.05, else `no_clear_difference`. It SHALL come with each variant's visitors, bookers and rate, the difference with its 95% interval, and the p-value, equal to `statsmodels` 0.15.0 to 9 decimal places. |
+| R12 | THE sample SHALL be each variant's first planned visitors, by time of exposure and then visitor ID. A visitor "booked" when a booking was confirmed within 7 days from their exposure. THE verdict SHALL appear 7 days and 1 hour after the sample's last exposure, and later exposures, bookings and calls SHALL NOT change it or any number, with two exceptions: `visitors` keeps counting exposures until the stop, and an event can reach the worker more than an hour late. |
+| R13 | THE verdict SHALL come from a two-proportion z-test on the sample: `treatment_better` or `treatment_worse` when p < 0.05, else `no_clear_difference`. It SHALL come with each variant's visitors, bookers and rate, the difference with its 95% interval, and the p-value, equal to `statsmodels` 0.15.0 to 9 decimal places (functions in 6.4). |
 | R14 | WHEN the numbers of visitors per variant, up to the sample's last exposure, differ from `treatmentPercent` with p < 0.001 in a chi-square test, THE verdict SHALL be `invalid_split`, with no rates. |
 | R15 | Over 10,000 simulated experiments (10% booking rate, 2-point minimum effect, equal split, fixed seed), 4% to 6% SHALL find a difference when there is none, and 78% to 82% SHALL be `treatment_better` when the true rates are 10% and 12%. |
-| R16 | `simulate` SHALL create one stopped experiment, with invented visitors who book at two rates given on the command line, assigned and evaluated by the same code as real ones. The same flags SHALL give the same counts. WHEN the key is taken, a flag is invalid or the plan is over 100,000 visitors, IT SHALL change nothing and exit with status 1. |
+| R16 | `simulate` SHALL create one stopped experiment, with invented visitors who book at two rates given on the command line, assigned and evaluated by the same code as real ones. The same flags, key included, SHALL give the same counts. WHEN the key is taken, a flag is invalid or the plan is over 100,000 visitors in total, both variants together, IT SHALL change nothing and exit with status 1. |
 | R17 | Keys that start with `sim-` SHALL be for `simulate` only: `POST /admin/experiments` SHALL refuse them, and `simulate` SHALL refuse any other. Every response with an experiment SHALL carry `simulated`, true exactly for those keys. |
 | R18 | No log line, span, metric or event SHALL contain a visitor ID, and no endpoint SHALL return one. |
 | R19 | Measured as in 6.6, p95 SHALL be under 10 ms for the assignments and for an exposure, and under 500 ms for the results of an experiment with 100,000 exposures. |
@@ -207,6 +208,8 @@ ON CONFLICT DO NOTHING
 
 The handler reads the experiment first, for the `404`, the `409` and `treatment_percent`. The `stopped_at` in the `INSERT` covers a stop between the two.
 
+An `INSERT` of 0 rows is either a repeat or such a stop. The handler then reads `stopped_at` again: `409` if it is set, else `204`. That is enough because a stop is permanent: if the experiment still runs now, it ran during the `INSERT`, so the visitor was already recorded.
+
 **From booking to `visitor_bookings`.** `Book` writes `visitor_id` in its existing `INSERT`. The event doesn't change: 012's schema allows no new property, and an old worker would skip such an event and lose the guest's email. Instead the consumer looks the visitor up, as the email consumer does with the address:
 
 ```sql
@@ -262,7 +265,7 @@ treatment = ⌈ max(   r  ·N, 10 / min(p1, 1−p2) ) ⌉
 | 0.1% | 50 points (the minimum decides) | 50% | 10,000 | 10,000 |
 | 50% | 0.1 points (about the largest plan) | 10% | 19,622,178 | 2,180,242 |
 
-For the first row, `scipy` gives a power of 80.002% with 3,841 visitors and 79.991% with 3,840.
+For the first row, `scipy` gives a power of 80.002% with 3,841 visitors and 79.991% with 3,840. The plan is for a rise. An equal fall is found more often when the baseline is under 50% (87% for the first row) and less often above it (76% for 70% and 5 points).
 
 **The counts (R11, R12).** The experiment and its counts are read in one `REPEATABLE READ` transaction, so a stop in between can't mix two answers. `as_of` is now, or the stop if that was earlier:
 
@@ -317,7 +320,9 @@ ORDER BY v.variant
 
 1. No `sample_full_at`, or `as_of` is before `resultAt`: `collecting`, or `stopped_early` if stopped.
 2. The split check fails (R14): `invalid_split`.
-3. The z-test (R13): pooled standard error for the p-value, unpooled for the interval, as `statsmodels` does.
+3. The z-test (R13). The p-value uses the pooled standard error, as `proportions_ztest` does by default. The interval uses the unpooled one, as `confint_proportions_2indep` does with `method='wald', compare='diff'`; its default method gives other digits.
+
+**The p-value decides, and the interval can disagree near 0.05.** The test assumes that there is no difference, and the interval doesn't, so their standard errors differ. For 1,869 of 18,691 against 237 of 2,077, `p` is 0.0433 and the interval runs from −0.0002 to 0.0284. Over 2,000,000 simulated experiments each, with a 10% baseline and a 2-point effect, they disagreed in 0.01% with an equal split and in up to 2.8% with 10% or 90%. One standard error for both would agree, but at those splits a pooled "95%" interval holds the true difference in 93% to 97% of experiments, and an unpooled test splits its 5% of false alarms into 2.1% and 3.0%.
 
 For the smaller experiment above, asked weeks later, inside `data`:
 
@@ -405,21 +410,21 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 | R1 | Up, down and up again, with rows from each consumer; the seed's `-reset` | `TestMigration_R1_ExperimentsUpAndDown`, `TestSeed_R1_ResetKeepsExperiments` | Down fails on a used table, or a foreign key lets the reseed delete results |
 | R2 | 6.2's table; 1,000,000 visitors from a fixed seed | `TestAssign_R2_KnownBuckets`, `TestAssign_R2_SplitsEvenlyAndIndependently` | The hash changes, or leaves out the key |
 | R3 | HTTP on its own database: none, two running, one stopped | `TestAssignments_R3_RunningExperimentsOnly` | A stopped one is listed, `null` replaces `[]`, or a row is written |
-| R4 | HTTP: first, repeated, 50 at once, unknown, stopped, and stopped between the read and the insert | `TestExposure_R4_FirstOneCounts`, `TestExposure_R4_UnknownAndStopped` | A repeat moves the time or fails, or a stopped experiment grows |
+| R4 | HTTP: first, repeated, 50 at once, unknown, stopped, a repeat after the stop, and a stop between the read and the insert (`409`) | `TestExposure_R4_FirstOneCounts`, `TestExposure_R4_UnknownAndStopped` | A repeat moves the time or fails, or a stopped experiment grows or answers `204` |
 | R5 | HTTP: valid, missing, two headers, uppercase, too long; a replay with another visitor; a booking the reconciler confirms | `TestBooking_R5_StoresTheVisitor` | A bad header refuses a booking, or the visitor is lost or replaced |
 | R6 | A booking through Postgres, the relay, `kfake` and the consumer; each event twice; a cancellation; a booking ID used again after a reset | `TestExperiments_R6_BookingReachesTheVisitor`, `TestExperiments_R6_ReusedBookingID` | A booking is lost or counted twice, or goes to another visitor |
 | R7 | HTTP table: each field missing, `null`, at and past each limit, in 6.3's order; a used key | `TestExperiments_R7_CreateChecksItsBody` | A bad plan is stored, or the error names another field |
 | R8 | 6.4's table | `TestPlan_R8_KnownSizes` | The formula, the minimum or the rounding is wrong |
-| R9 | HTTP: list, stop, stop again | `TestExperiments_R9_ListAndStop` | A second stop moves `stoppedAt`, or the order is wrong |
+| R9 | HTTP: list two created in the same second, stop, stop again | `TestExperiments_R9_ListAndStop` | A second stop moves `stoppedAt`, or the order is wrong |
 | R10 | HTTP: each admin endpoint without a session, and as a guest with a bad body | `TestExperiments_R10_AdminOnly` | A route is outside the admin group |
 | R11 | Before the sample is full; full but too early; stopped in both cases; the whole body searched for a per-variant count | `TestResults_R11_NothingToPeekAt` | The body shows one variant's bookings, or a stopped experiment gets a verdict |
-| R12 | Bookings one second before and exactly at each edge, two for one visitor; then later exposures, bookings and a stop | `TestResults_R12_CountsTheWindow`, `TestResults_R12_NeverChanges` | An edge moves by a second, or the answer changes after it appeared |
-| R13 | Values from `statsmodels`: a rise, a fall, no difference, 0 against 5, an unequal split, nobody, everybody | `TestZTest_R13_KnownValues` | A standard error, tail or sign is wrong, or a value is `NaN` |
+| R12 | Bookings one second before and exactly at each edge, two for one visitor; then later exposures, bookings and a stop, where only `visitors` may grow | `TestResults_R12_CountsTheWindow`, `TestResults_R12_NeverChanges` | An edge moves by a second, or the answer changes after it appeared |
+| R13 | Values from `statsmodels`: a rise, a fall, no difference, 0 against 5, an unequal split where the interval includes 0 (6.4), nobody, everybody | `TestZTest_R13_KnownValues` | A standard error, tail or sign is wrong, or a value is `NaN` |
 | R14 | Known chi-square values; a full sample with 10% of treatment lost | `TestSplit_R14_KnownValues`, `TestResults_R14_InvalidSplit` | A broken split gets a verdict, or visitors after the sample change the check |
 | R15 | The Go functions, without a database, in seconds | `TestVerdict_R15_ErrorRates` | The plan and the test don't fit together |
-| R16 | The command twice with one seed and two keys, a taken key, each bad flag, a failure halfway | `TestSimulate_R16_Repeatable`, `TestSimulate_R16_FailureLeavesNothing` | Counts differ between runs, or half an experiment stays |
+| R16 | The same key and flags twice, the first in a transaction that is rolled back; another key; a taken key; each bad flag; a plan of 100,000 and one just over; a failure halfway | `TestSimulate_R16_Repeatable`, `TestSimulate_R16_FailureLeavesNothing` | Counts differ between runs, or half an experiment stays |
 | R17 | Both refusals; `simulated` in every response; a simulated key asked for an exposure | `TestSimulated_R17_KeptApart` | A simulated experiment can look real |
-| R18 | 014 R12's test, with a known visitor ID in every new call | `TestTelemetry_R12_NoPrivateValues` | The ID is in a log line, span, metric, event or response |
+| R18 | 014 R12's test, with a known visitor ID in every new call. The consumer's and `simulate`'s output, with a success and a failure each | `TestTelemetry_R12_NoPrivateValues`, `TestConsumer_R18_NoVisitorID`, `TestSimulate_R18_NoVisitorID` | The ID is in a log line, span, metric, event or response |
 | R19 | Measured as in 6.6 | PR 4's body and section 11 | A p95 is over its limit |
 | R20 | The rules' unit test, with a group that never committed | `014 R18: alert rules fire when they should` | The new group can stop without an alert |
 | R20 | The whole worker, with the new consumer stuck | `TestWorker_R20_HealthzCoversExperiments` | The new consumer isn't in the health check |
@@ -434,9 +439,9 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 ## 9. Tasks
 
 - [ ] PR 1: migration `000008` and the statistics: `Assign`, the plan, both tests, the verdict (R1, R2, R8, R13 to R15). Tests of older down migrations run `000008`'s first.
-- [ ] PR 2: the endpoints except the results, OpenAPI first, and the visitor on `POST /bookings` (R3 to R5, R7, R9, R10, R17 for the API, R18). 010's `POST /bookings` gets a pointer to R5.
-- [ ] PR 3: the consumer, the lag rule and the results endpoint (R6, R11, R12, R14, R20). 012's R1 and R10 get a pointer to R6.
-- [ ] PR 4: `cmd/simulate`, the runbook section and the measurements (R16, R17, R19). After merging, Art runs one simulation with an effect and one without on staging.
+- [ ] PR 2: the endpoints except the results, OpenAPI first, and the visitor on `POST /bookings` (R3 to R5, R7, R9, R10, R17 and R18 for the API). 010's `POST /bookings` gets a pointer to R5.
+- [ ] PR 3: the consumer, the lag rule and the results endpoint (R6, R11, R12, R14, R18 for the consumer, R20). 012's R1 and R10 get a pointer to R6.
+- [ ] PR 4: `cmd/simulate`, the runbook section and the measurements (R16, R17, R18 for `simulate`, R19). After merging, Art runs one simulation with an effect and one without on staging.
 
 ## 10. Risks and open questions
 
@@ -453,7 +458,7 @@ No [BLOCKING] questions.
 
 - [x] P1: the counts were compared with a separate program, and the consumer's lookup and the reseed were run (6.1, 6.2, 6.4).
 - [x] P3: the table in 6.4, `visitor_id` in R5, `stoppedAt` in 6.3.
-- [x] P9: each fact is written once, and CI's limits hold. Sections 1 to 10 are about 4,800 words, over the 4,000 target: six endpoints, a consumer, a command and the statistics each need their rows.
+- [x] P9: each fact is written once, and CI's limits hold. Sections 1 to 10 are about 5,100 words, over the 4,000 target: six endpoints, a consumer, a command and the statistics each need their rows.
 - [x] P10: every row says when its test fails. The implementation PRs break the code once per new test.
 - [x] P11: see "Isolation" in section 8.
 
@@ -472,3 +477,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 ## Changelog
 
 - 2026-12-28: Draft created and opened for review.
+- 2026-12-28: Review 1's 3 findings and 7 nits fixed ([PR #175](https://github.com/artaro/roomlock/pull/175)): how an exposure tells a repeat from a stop (6.2), a repeatable test for R16, when the interval and the p-value disagree (6.4), and exact wording in R8, R9, R12, R13, R16 and R18.
