@@ -71,7 +71,7 @@ This spec is **retroactive**: PR #6 was written before the project adopted spec-
 | R7 | WHEN more than 20 hotels match, THE system SHALL return the first 20 in R6 order. |
 | R8 | WHEN no hotel matches, THE system SHALL return 200 with `"data": []` (an empty array, never `null`) and `"count": 0`. |
 | R9 | WHEN `guests` is omitted, THE system SHALL treat it as 1. |
-| R10 | WHEN input is invalid, THE system SHALL return 400 `{"error": "invalid_request", "details": {"field": <name>, "message": <text>}}` and SHALL NOT query the database. Invalid means any of these: `city` missing or blank; `checkIn` or `checkOut` not a real `YYYY-MM-DD` date; `checkIn` before today (UTC); `checkOut` not after `checkIn`; more than 30 nights; `guests` not an integer or outside 1 to 10. |
+| R10 | WHEN input is invalid, THE system SHALL return 400 `{"error": "invalid_request", "details": {"field": <name>, "message": <text>}}` and SHALL NOT query the database. Invalid means any of these: `city` missing, blank, not valid UTF-8 or containing a NUL character; `checkIn` or `checkOut` not a real `YYYY-MM-DD` date; `checkIn` before today (UTC); `checkOut` not after `checkIn`; more than 30 nights; `guests` not an integer or outside 1 to 10. |
 | R11 | WHEN the database query fails, THE system SHALL return 500 `{"error": "internal_error"}` with no internal details, and SHALL log the underlying error. |
 | R12 | THE endpoint SHALL be described in `api/openapi.yaml` (OpenAPI 3.1), and CI SHALL fail if that file is not valid OpenAPI. |
 | R13 | WHEN the seed command runs twice with the same `-seed` and `-reset`, THE database SHALL end up with identical hotels, room types and inventory. With defaults, that is 500 hotels across 10 cities, 2 to 4 room types each, and 90 days of inventory from today. |
@@ -280,3 +280,4 @@ Target p95 < 100 ms: **met**. One request, not a load test: concurrency is measu
 - 2026-12-05: Done. PR #6 merged; Outcome recorded with R15 re-measured on `main`.
 - 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
 - 2026-12-22: R2 points to spec 013 (R4, R8), because a cached search may briefly lag Postgres. No other change.
+- 2026-12-28: R10 also rejects a `city` that is not valid UTF-8 or contains a NUL character. Postgres refuses both, so they answered 500 instead of 400.

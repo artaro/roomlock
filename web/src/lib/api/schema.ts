@@ -569,6 +569,7 @@ export interface operations {
     searchHotels: {
         parameters: {
             query: {
+                /** @description Valid UTF-8 without NUL characters */
                 city: string;
                 checkIn: string;
                 checkOut: string;

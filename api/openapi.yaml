@@ -18,7 +18,7 @@ paths:
         change, results can lag by up to 65 seconds. The hotel page and
         `POST /holds` always use the live number of free rooms.
       parameters:
-        - { name: city,     in: query, required: true,  schema: { type: string, minLength: 1 } }
+        - { name: city,     in: query, required: true,  schema: { type: string, minLength: 1 }, description: "Valid UTF-8 without NUL characters" }
         - { name: checkIn,  in: query, required: true,  schema: { type: string, format: date } }
         - { name: checkOut, in: query, required: true,  schema: { type: string, format: date } }
         - { name: guests,   in: query, required: false, schema: { type: integer, minimum: 1, maximum: 10, default: 1 } }
