@@ -76,6 +76,8 @@ func TestSearchHotels_R1_OK(t *testing.T) {
 func TestSearchHotels_R10_BadRequest(t *testing.T) {
 	tests := map[string]string{
 		"missing city":       "/hotels?checkIn=2027-01-10&checkOut=2027-01-12",
+		"NUL in city":        "/hotels?city=a%00b&checkIn=2027-01-10&checkOut=2027-01-12",
+		"city not UTF-8":     "/hotels?city=a%ffb&checkIn=2027-01-10&checkOut=2027-01-12",
 		"guests not numeric": "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=two",
 		"past check-in":      "/hotels?city=Bangkok&checkIn=2026-12-01&checkOut=2027-01-12",
 		"guests decimal":     "/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&guests=2.5",
