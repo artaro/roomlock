@@ -55,6 +55,9 @@ export const stackTest = base.extend({
 export const randomAddress = () =>
   `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)).join(".")}`;
 
+/** e2e/otlp-receiver.ts, which takes the place of Tempo on the real stack (spec 014). */
+export const OTLP_RECEIVER = "http://localhost:3126";
+
 // ---- Spec 006: the real pages against the fake API (e2e/mock-api.ts) ----
 
 export const MOCK_API = "http://localhost:3124";

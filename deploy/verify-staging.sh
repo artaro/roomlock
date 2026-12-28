@@ -132,6 +132,24 @@ sign_in_limit_holds() {
   return 1
 }
 
+# Asks for a hotel that doesn't exist with a chosen request ID, then finds that request
+# in the API's log: it must be there, under another ID.
+visitor_cannot_choose_id() {
+  local id chosen line _
+  id=$(shuf -i 100000000000000000-999999999999999999 -n 1)
+  chosen=$(openssl rand -hex 16)
+  curl -sS -o /dev/null --max-time 15 -H "traceparent: 00-$chosen-00f067aa0ba902b7-01" -H "tracestate: visitor=1" \
+    "$BASE/hotels/$id" || return 1
+  for _ in $(seq 10); do
+    line=$(kubectl -n "$NS" logs -l app=api -c api --since=5m --tail=-1 | grep -F "\"path\":\"/hotels/$id\"") && break
+    sleep 1
+  done
+  [ -n "$line" ] || { echo "the API logged no request for /hotels/$id"; return 1; }
+  echo "$line"
+  grep -Eq '"request_id":"[0-9a-f]{32}"' <<<"$line" || { echo "the line has no request ID"; return 1; }
+  ! grep -qF "$chosen" <<<"$line"
+}
+
 only_public_ports() {
   local ip port open=()
   ip=$(getent ahostsv4 "$HOST" | awk 'NR==1{print $1}')
@@ -193,6 +211,7 @@ deployer() {
   check "007 R15: noindex header is set" header_is "x-robots-tag: noindex"
   check "021 R1: security headers are set" security_headers
   check "021 R7: spoofed forwarding headers don't escape the sign-in limit" sign_in_limit_holds
+  check "014 R10: a visitor can't choose the request ID" visitor_cannot_choose_id
   check "007 R16: deployer can deploy and nothing more" deployer_scope
   check "007 R16: staging environment accepts main only" environment_main_only
 }

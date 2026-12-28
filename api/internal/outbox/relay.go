@@ -28,8 +28,9 @@ const (
 
 // Message is one Kafka record.
 type Message struct {
-	Key   string // decimal booking ID
-	Value []byte // message_json of spec 012 section 6.3
+	Key         string // decimal booking ID
+	Value       []byte // message_json of spec 012 section 6.3
+	Traceparent string // sent as a header of that name unless empty (spec 014 R8)
 }
 
 // Publisher sends a batch and returns nil only when the broker acknowledged
@@ -62,7 +63,8 @@ type Relay struct {
 
 const (
 	batchSQL = `
-		SELECT id, booking_id, payload || jsonb_build_object('eventId', event_id, 'type', event_type, 'version', 1)
+		SELECT id, booking_id, payload || jsonb_build_object('eventId', event_id, 'type', event_type, 'version', 1),
+		       COALESCE(traceparent, '')
 		FROM outbox_events
 		WHERE published_at IS NULL
 		ORDER BY id
@@ -175,9 +177,10 @@ func (r *Relay) lead(ctx context.Context) {
 }
 
 type row struct {
-	id    int64
-	key   int64
-	value []byte
+	id          int64
+	key         int64
+	value       []byte
+	traceparent string // "" for NULL
 }
 
 // loop publishes until ctx is done or a statement on c fails, which it
@@ -209,7 +212,7 @@ func (r *Relay) loop(ctx context.Context, c *pgxpool.Conn) error {
 		if pubErr == nil && len(rows) > 0 {
 			msgs := make([]Message, len(rows))
 			for i, rw := range rows {
-				msgs[i] = Message{Key: formatID(rw.key), Value: rw.value}
+				msgs[i] = Message{Key: formatID(rw.key), Value: rw.value, Traceparent: rw.traceparent}
 			}
 			pubErr = r.withTimeout(ctx, func(ctx context.Context) error { return r.Publisher.Publish(ctx, msgs) })
 		}
@@ -269,7 +272,7 @@ func (r *Relay) readBatch(ctx context.Context, c *pgxpool.Conn) ([]row, error) {
 	var out []row
 	for rs.Next() {
 		var rw row
-		if err := rs.Scan(&rw.id, &rw.key, &rw.value); err != nil {
+		if err := rs.Scan(&rw.id, &rw.key, &rw.value, &rw.traceparent); err != nil {
 			return nil, err
 		}
 		out = append(out, rw)

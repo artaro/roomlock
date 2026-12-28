@@ -1,6 +1,15 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
-import { randomAddress, stackTest as test, utcDay } from "./helpers";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { parseAllDocuments } from "yaml";
+
+import {
+  OTLP_RECEIVER,
+  randomAddress,
+  stackTest as test,
+  utcDay,
+} from "./helpers";
+import type { ReceivedSpan } from "./otlp-receiver";
 
 // Spec 006 R27: the pages against the real Go API on the R27 seed
 // (-hotels-per-city 50 -days 30). Run with playwright.stack.config.ts.
@@ -330,6 +339,132 @@ test("021 R8: the sign-in action sent to another page is still limited", async (
     expect(await signIn(one), `attempt ${i}`).toContain(WRONG);
   expect(await signIn(one), "attempt 11").toContain(TOO_MANY);
   expect(await signIn(two), "another address").toContain(WRONG);
+});
+
+// Spec 014: the web app and the API send their spans to e2e/otlp-receiver.ts.
+// There is no Traefik here, so a test chooses its own request ID and finds its
+// spans by it.
+const newTrace = () => {
+  const hex = () => crypto.randomUUID().replaceAll("-", "");
+  const id = hex();
+  const parent = hex().slice(16);
+  return { id, headers: { traceparent: `00-${id}-${parent}-01` } };
+};
+const allSpans = async () =>
+  (await (await fetch(`${OTLP_RECEIVER}/spans`)).json()) as ReceivedSpan[];
+/** Waits for the spans of a trace: the web app sends every second, the API every 5. */
+async function spansOf(id: string, ready: (spans: ReceivedSpan[]) => boolean) {
+  let spans: ReceivedSpan[] = [];
+  await expect
+    .poll(
+      async () => {
+        spans = (await allSpans()).filter((s) => s.traceId === id);
+        return ready(spans);
+      },
+      { timeout: 15_000, message: `the spans of trace ${id}` }
+    )
+    .toBe(true);
+  return spans;
+}
+const apiRequest = (route: string) => (s: ReceivedSpan) =>
+  s.service === "api" && s.name === route;
+
+test("014 R8: one trace from the page to Postgres", async ({ request }) => {
+  const { id, headers } = newTrace();
+  // No other test asks for this stay, and the highest price is new in each run,
+  // so the search can't be cached.
+  const maxPrice = 1_000_000 + Math.floor(Math.random() * 1_000_000);
+  const url = `/search?city=Bangkok&checkIn=${utcDay(11)}&checkOut=${utcDay(16)}&guests=1&maxPrice=${maxPrice}`;
+  const res = await request.get(url, { headers });
+  expect(res.status()).toBe(200);
+  const isPage = (s: ReceivedSpan) => s.service === "web" && s.target === url;
+  const spans = await spansOf(
+    id,
+    (all) => all.some(isPage) && all.some(apiRequest("GET /hotels"))
+  );
+  const byId = new Map(spans.map((s) => [s.id, s]));
+  const isUnder = (s: ReceivedSpan, ancestor: ReceivedSpan) => {
+    let at = byId.get(s.parentId);
+    while (at && at !== ancestor) at = byId.get(at.parentId);
+    return at === ancestor;
+  };
+  const pages = spans.filter(isPage);
+  const searches = spans.filter(apiRequest("GET /hotels"));
+  expect(pages).toHaveLength(1);
+  expect(searches).toHaveLength(1);
+  expect(isUnder(searches[0], pages[0])).toBe(true);
+  for (const name of ["mget", "WITH"]) {
+    const found = spans.filter((s) => s.service === "api" && s.name === name);
+    expect(found.length, name).toBeGreaterThan(0);
+    for (const s of found) expect(isUnder(s, searches[0]), name).toBe(true);
+  }
+});
+
+test("014 R11: health checks of the web app make no traces", async ({
+  request,
+}) => {
+  type Probe = { httpGet: { path: string } };
+  type Manifest = {
+    kind: string;
+    spec: {
+      template: {
+        spec: {
+          containers: { readinessProbe: Probe; livenessProbe: Probe }[];
+        };
+      };
+    };
+  };
+  const manifests = parseAllDocuments(
+    readFileSync("../deploy/base/web.yaml", "utf8")
+  ).map((d) => d.toJS() as Manifest);
+  const [web] = manifests.find((m) => m.kind === "Deployment")!.spec.template
+    .spec.containers;
+  const probes = [web.readinessProbe, web.livenessProbe].map(
+    (p) => p.httpGet.path
+  );
+  for (const path of probes)
+    expect((await request.get(path)).status(), path).toBe(200);
+  // Spans are sent in order: once this page's has come, a probe's would have.
+  const { id, headers } = newTrace();
+  await request.get("/", { headers });
+  await spansOf(id, (all) => all.some((s) => s.target === "/"));
+  const targets = (await allSpans()).map((s) => s.target);
+  for (const path of probes) expect(targets).not.toContain(path);
+});
+
+test("014 R12: web spans hold no private values", async ({ page, context }) => {
+  const address = randomAddress();
+  await context.setExtraHTTPHeaders({ "X-Real-Ip": address });
+  const email = await signUp(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await go(page, "/login");
+  const { id, headers } = newTrace();
+  await context.setExtraHTTPHeaders({ "X-Real-Ip": address, ...headers });
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("link", { name: "My trips" })).toBeVisible();
+  const session = (await context.cookies()).find(
+    (c) => c.name === "roomlock_session"
+  )!;
+  await spansOf(
+    id,
+    (all) =>
+      all.some((s) => s.target === "/login") &&
+      all.some(apiRequest("POST /auth/login"))
+  );
+  const raw = await (await fetch(`${OTLP_RECEIVER}/raw`)).text();
+  expect(raw).toContain("/auth/login"); // the fetch span: there is something to search
+  for (const secret of [
+    email,
+    encodeURIComponent(email),
+    PASSWORD,
+    address,
+    session.value,
+    "roomlock_session",
+  ])
+    expect(raw.includes(secret), secret).toBe(false);
 });
 
 test.describe("without JavaScript", () => {

@@ -87,6 +87,9 @@ func (p *KafkaPublisher) Publish(ctx context.Context, msgs []Message) error {
 	records := make([]*kgo.Record, len(msgs))
 	for i, m := range msgs {
 		records[i] = &kgo.Record{Key: []byte(m.Key), Value: m.Value}
+		if m.Traceparent != "" {
+			records[i].Headers = []kgo.RecordHeader{{Key: "traceparent", Value: []byte(m.Traceparent)}}
+		}
 	}
 	return p.client.ProduceSync(ctx, records...).FirstErr()
 }

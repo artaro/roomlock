@@ -36,8 +36,18 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+
+	// Spec 014. Deferred first, so the last spans are sent after everything
+	// below has stopped (R13).
+	logger = slog.New(telemetry.LogHandler(logger.Handler()))
+	tracing, flushTraces, err := telemetry.StartTracing("worker", cfg.TraceEndpoint, logger)
+	if err != nil {
+		return err
+	}
+	defer flushTraces(ctx)
+
 	connectCtx, cancelConnect := context.WithTimeout(ctx, 20*time.Second)
-	pool, err := db.Connect(connectCtx, cfg.DatabaseURL, nil)
+	pool, err := db.Connect(connectCtx, cfg.DatabaseURL, telemetry.PostgresTracer(tracing))
 	cancelConnect()
 	if err != nil {
 		return err
@@ -58,7 +68,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			return err
 		}
 		defer cl.Close() // leaves the group; runs after the goroutines below stop
-		c.Client, c.Pool, c.Logger, c.OnEvent = cl, pool, logger, onEvent
+		c.Client, c.Pool, c.Logger, c.OnEvent, c.Tracing = cl, pool, logger, onEvent, tracing
 	}
 	if cfg.MetricsPort != "" {
 		stopMetrics, err := telemetry.Serve(cfg.MetricsPort, reg, consumer.Healthz(consumers...), logger)

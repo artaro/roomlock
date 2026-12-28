@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
-| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166) |
+| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166), [#170](https://github.com/artaro/roomlock/pull/170) |
 
 ## 1. Summary
 
@@ -157,7 +157,7 @@ sequenceDiagram
     P-->>K: relay sends it as a Kafka header
 ```
 
-**Web.** `src/instrumentation.ts` starts the OpenTelemetry SDK, and Next.js then makes its page and fetch spans itself. In `client.ts`, `call` adds the `traceparent` header and `request_id` in its log line. Next.js trusts an incoming `traceparent`, so without R10 a visitor could take another request's ID or turn recording off.
+**Web.** `src/instrumentation.ts` starts the OpenTelemetry SDK, also without an endpoint, because the IDs come from it. Next.js then makes its page and fetch spans itself. In `client.ts`, `call` adds the `traceparent` header and `request_id` in its log line. Next.js trusts an incoming `traceparent`, so without R10 a visitor could take another request's ID or turn recording off.
 
 **Traefik.** The existing `headers` middleware gains one field; an empty value removes the header. In the prototype, a chosen ID reached the API's log when sent around this middleware, and not through it.
 
@@ -173,7 +173,7 @@ sequenceDiagram
 
 **What starts a trace (R11).** In the Go processes, a sampler records a span without a parent only when its kind is `server` or `consumer`. Otherwise each of the relay's two polls a second would be a trace. In the web app, Kubernetes checks `/` about 37,000 times a day. Both probes in `web.yaml` change to `/?probe`, which renders the same page, and a sampler drops a request with exactly that target. In the prototype, `/?probe` left no span, and `/` and `/search` did.
 
-**The outbox.** `traceparent TEXT` is nullable and has no `CHECK`: a bad value must never roll back a booking. `writeEvent` stores the current context, or `NULL` without one (the reconciler). The relay copies it to a Kafka header, or adds none for `NULL`; the message body (012 R3) doesn't change. The consumer's span has the booking request as its parent.
+**The outbox.** `traceparent TEXT` is nullable and has no `CHECK`: a bad value must never roll back a booking. `writeEvent` stores the current context, or `NULL` without one (the reconciler). The relay copies it to a Kafka header, or adds none for `NULL`; the message body (012 R3) doesn't change. The consumer's span has the booking request as its parent, and covers every attempt at the event.
 
 **Tempo down (R13).** A wrapper around each Go exporter logs an error at most once a minute and returns none, so the SDK has nothing to report through its global error handler. Each batch is tried once: the exporter's own retries would hold up its only sender for a minute while the queue fills. The web app's exporter fails silently. In the prototype, pages took the same time with Tempo closed or hanging.
 
@@ -291,6 +291,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 | R7 | Vitest, fake `fetch` | `'014 R7: API calls and their log line carry the request ID'` | The header or log field is missing, or they differ |
 | R8 | Playwright on the real stack, with a small OTLP receiver; the test's own dates, so the search can't be cached | `'014 R8: one trace from the page to Postgres'` | The web and the API make two traces, or a layer has no span |
 | R8 | Booking and cancellation through Postgres, the relay, `kfake` and both consumers | `TestTrace_R8_BookingReachesTheWorker` | The ID is lost in the row, the header or the consumer |
+| R8, R9 | Rows with a `traceparent`, a malformed one and `NULL` | `TestRelay_R8_TraceparentHeader` | The relay drops or changes a value, or sends a header for `NULL` |
 | R9 | Events with no header and a malformed one | `TestConsumer_R9_EventWithoutTraceparent` | The event is skipped or retried, or has no ID |
 | R10 | After every deploy: a page for a random 18-digit hotel ID, with a chosen request ID, then that path's line in the API's log | `014 R10: a visitor can't choose the request ID` | The line has the chosen ID, or there is no line |
 | R11 | Health checks, a scrape, each sweep and the relay, with Redis on | `TestTrace_R11_BackgroundWorkMakesNoTraces` | Any span is exported |
@@ -299,7 +300,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 | R12 | The R8 stack test's receiver, for a sign-in | `'014 R12: web spans hold no private values'` | A form field, cookie or address is in a span |
 | R13 | Tempo as a closed port, one that never answers, and one that answers `429` | `TestTelemetry_R13_TempoDown` | A result changes, or two `warn` lines come within a minute |
 | R13 | Playwright with the mock API and its own `next start` per case: Tempo closed, and hanging. A page, then a sign-in | `'014 R13: pages and actions work without Tempo'` | Either fails or waits for Tempo |
-| R13 | Cancel the process's context with spans waiting; a good and a hanging receiver | `TestTelemetry_R13_FlushAfterCancel` | The spans are lost, or the exit takes over 2 s longer |
+| R13 | Cancel the API's and the worker's context with spans waiting; a good and a hanging receiver | `TestTelemetry_R13_FlushAfterCancel` | The spans are lost, or the exit takes over 2 s longer |
 | R14 | Table: unset, empty, whitespace, ports 0 and 65536, `PORT`'s value, no scheme, a path, a user, both bad | `TestLoad_R14_Telemetry` | A bad value starts the process, or the error names the wrong variable |
 | R14 | Vitest | `'014 R14: a malformed endpoint sends no traces'` | The web app fails to start, or logs per request |
 | R15 | Measured as in 6.6 | PR 2's body and section 11 | A p95 passes either limit |
@@ -320,7 +321,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 
 - [x] PR 1: metrics, their port and the worker's `/healthz` (R1 to R6, and R14 for `METRICS_PORT`). 012 R16's "reads no other variable" gets a pointer here.
 - [x] PR 2: request IDs, spans and logs in the Go API, with the exporter, sampler and flush (R7, R11 to R15).
-- [ ] PR 3: the web app's spans, Traefik's header rule and its check, migration `000007` and the worker's spans (R7 to R10, and R11 to R14 for the web, with the new probe path).
+- [x] PR 3: the web app's spans, Traefik's header rule and its check, migration `000007` and the worker's spans (R7 to R10, and R11 to R14 for the web, with the new probe path).
 - [ ] PR 4: rules and their tests, dashboards, the Compose profile and the CI step (R16 to R18, R23).
 - [ ] PR 5: staging: manifests, the two variables, the service account, the budget, checks, runbook and drill (R16, R19 to R22). 012 R21 gets a pointer to R20. After merging, Art re-runs `bootstrap.sh`; until then Prometheus has no pod.
 
@@ -361,3 +362,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-26: Review 2 was clean (3 nits, fixed). Status set to Approved; Art approves by merging.
 - 2026-12-26: Implementing (PR 1, #165). No requirement changed.
 - 2026-12-26: PR 2 (#166). No requirement changed. 6.2 now says that a batch of spans is tried once, that a panic is a log line, and that a health check has an ID.
+- 2026-12-28: PR 3 (#170). No requirement changed. 6.2 now says that the web app makes IDs without an endpoint and that a consumer's span covers every attempt. Section 8 gains a test of the relay's header, and R13's flush test also runs the whole worker.
