@@ -11,3 +11,4 @@ resources:
   - web.yaml
   - ingress.yaml
   - reseed.yaml
+  - monitoring

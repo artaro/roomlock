@@ -5,6 +5,15 @@ global:
 
 rule_files: [rules.yaml]
 
+storage:
+  tsdb:
+    retention: # spec 014 R19: whichever comes first
+      time: 15d
+      size: 1GB
+
+# Staging adds prometheus-cluster.yaml here; in Docker Compose the folder doesn't exist.
+scrape_config_files: [/etc/prometheus-cluster/*.yaml]
+
 scrape_configs:
   # Through DNS, so both pods of a rolling deploy are found.
   - job_name: api

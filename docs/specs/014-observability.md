@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
-| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166), [#170](https://github.com/artaro/roomlock/pull/170), [#171](https://github.com/artaro/roomlock/pull/171) |
+| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166), [#170](https://github.com/artaro/roomlock/pull/170), [#171](https://github.com/artaro/roomlock/pull/171), [#172](https://github.com/artaro/roomlock/pull/172) |
 
 ## 1. Summary
 
@@ -104,7 +104,7 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md): metrics, 
 
 ### Assumptions
 
-- k3s's kubelet serves container and disk metrics at `/metrics/cadvisor`, with a certificate that the cluster's own CA signed. The prototype had no Kubernetes, so PR 5 confirms this on staging first.
+- k3s's kubelet serves container and disk metrics at `/metrics/cadvisor`, with a certificate that the cluster's own CA signed. PR 5 confirmed it on a throwaway k3s of staging's version; R16's check confirms it on staging.
 - Staging keeps one node and little traffic, so every trace can be kept (6.3).
 
 ## 6. Design
@@ -189,7 +189,7 @@ sequenceDiagram
 
 The load was 19 pages a second for 75 seconds, with three dashboard readers. With 384 MiB, Grafana sat at its limit and kept re-reading files. Today's limits are 2,560 MiB, so these add up to R20's 3,584; the node's number grows by the same 1,024.
 
-- **Pods:** Prometheus and Tempo are StatefulSets, Grafana a Deployment. Each runs as its image's user, with a read-only root filesystem and no capabilities.
+- **Pods:** Prometheus and Tempo are StatefulSets with `podManagementPolicy: Parallel`, so that a deploy also replaces a pod that never became ready. Grafana is a Deployment. Each runs as its image's user, with a read-only root filesystem and no capabilities.
 - **Targets**, every 15 seconds: headless Services `api-metrics` and `worker-metrics` on port 9464, read through DNS. Both pods of a rolling deploy are found, and Prometheus needs no right to list pods. Traefik, cert-manager and Redpanda have fixed names.
 - **Node metrics:** `deploy/cluster/` gains a `prometheus` ServiceAccount and a ClusterRole: `get`, `list` and `watch` on `nodes`, `get` on `nodes/metrics`. Not `nodes/proxy`, which also allows running commands in pods. Prometheus checks the kubelet's certificate against its service account's `ca.crt`, never with `insecure_skip_verify`, because it sends its token. It keeps only the four container metrics that 6.5 uses, because the prototype's series count has none from Kubernetes. The CI deployer could start a pod with this account, and would gain only that read access.
 - **Traefik** collects metrics already; `metrics.prometheus.service.enabled: true` in `traefik-config.yaml` adds the Service to read them from.
@@ -324,13 +324,13 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 - [x] PR 2: request IDs, spans and logs in the Go API, with the exporter, sampler and flush (R7, R11 to R15).
 - [x] PR 3: the web app's spans, Traefik's header rule and its check, migration `000007` and the worker's spans (R7 to R10, and R11 to R14 for the web, with the new probe path).
 - [x] PR 4: rules and their tests, dashboards, the Compose profile and the CI step (R16 to R18, R23).
-- [ ] PR 5: staging: manifests, the two variables, the service account, the budget, checks, runbook and drill (R16, R19 to R22). 012 R21 gets a pointer to R20. After merging, Art re-runs `bootstrap.sh`; until then Prometheus has no pod.
+- [x] PR 5: staging: manifests, the two variables, the service account, the budget, checks, runbook and drill (R16, R19 to R22). 012 R21 gets a pointer to R20. After merging, Art re-runs `bootstrap.sh`; until then Prometheus has no pod.
 
 ## 10. Risks and open questions
 
 - **Nobody is told when an alert fires.** Someone has to open Grafana. Accepted until 017.
 - **Monitoring shares the node it watches,** so it can't report that node's death. 017 can add an outside check.
-- **`MemoryNearLimit` may be too eager** for Redpanda, which reserves 1 GiB of its 1,280 MiB. Grafana should stay clear: the alert's metric leaves out inactive file cache, measured at 159 MiB (6.3), so its peak counts as 331 MiB, 65%. PR 5 records each pod's normal use; a new threshold is a spec change.
+- **`MemoryNearLimit` may be too eager** for Redpanda, which reserves 1 GiB of its 1,280 MiB. Grafana is closer than the prototype suggested: on PR 5's k3s, the alert's metric peaked at 422 MiB, 82%. PR 5 records each pod's normal use; a new threshold is a spec change.
 - **Any pod in the cluster can read Prometheus and Tempo,** as with Redpanda and Redis today. Spec 017 decides on network policies.
 - **OpenTelemetry's JavaScript packages must match:** api 1.10, SDK 3 and exporter 0.303 install together, and other mixes didn't. They get one Dependabot group.
 
@@ -365,3 +365,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-26: PR 2 (#166). No requirement changed. 6.2 now says that a batch of spans is tried once, that a panic is a log line, and that a health check has an ID.
 - 2026-12-28: PR 3 (#170). No requirement changed. 6.2 now says that the web app makes IDs without an endpoint and that a consumer's span covers every attempt. Section 8 gains a test of the relay's header, and R13's flush test also runs the whole worker.
 - 2026-12-28: PR 4 (#171). No requirement changed. 6.4 and 6.5 now say that rules record the objectives and the consumer lag, and section 8 has a row each for R17 and R18.
+- 2026-12-28: PR 5 (#172). No requirement changed. Section 5's assumption about the kubelet held on a k3s of staging's version, and section 10 has Grafana's memory there. Review 1 (1 should-fix): 6.3 gives the two StatefulSets `podManagementPolicy: Parallel`.

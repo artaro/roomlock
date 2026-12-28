@@ -43,6 +43,8 @@ spec:
           env:
             - name: API_URL
               value: http://api:8080
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT # spec 014: traces; pages work without Tempo (R13)
+              value: http://tempo:4318
           ports:
             - containerPort: 3000
           readinessProbe:

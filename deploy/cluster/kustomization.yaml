@@ -6,4 +6,5 @@ resources:
   - namespace.yaml
   - deployer.yaml
   - issuers.yaml
+  - prometheus.yaml
   - traefik-config.yaml
