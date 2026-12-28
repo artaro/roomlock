@@ -13,7 +13,7 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 | Data | Postgres (inventory and bookings); Redis (search cache, spec 013) |
 | Events | Redpanda (Kafka API) with a transactional outbox |
 | Infra | Docker, k3s on one Oracle Cloud ARM VM, cert-manager + Let's Encrypt, GitHub Actions |
-| Observability | OpenTelemetry traces into Tempo, Prometheus metrics and alerts, Grafana dashboards, JSON logs that share one request ID (spec 014; on staging soon) |
+| Observability | OpenTelemetry traces into Tempo, Prometheus metrics and alerts, Grafana dashboards, JSON logs that share one request ID (spec 014) |
 | Testing | Go tests (unit, integration, concurrency), Vitest, Playwright; k6 planned (spec 018) |
 
 ## Run it locally
