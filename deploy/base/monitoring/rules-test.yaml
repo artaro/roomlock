@@ -1,0 +1,227 @@
+# Tests of rules.yaml (spec 014 R17, R18): deploy/check-monitoring.sh runs them with
+# promtool. Series are written "start+step x times", one value every 15 seconds.
+rule_files: [rules.yaml]
+evaluation_interval: 15s
+
+tests:
+  - name: healthy, with traffic
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api",instance="a"}', values: '1x480'}
+      - {series: 'up{job="worker",instance="w"}', values: '1x480'}
+      # 1 failure in 400 requests, and 4% of searches over 100 ms.
+      - {series: 'roomlock_http_request_duration_seconds_count{method="GET",route="/hotels",code="200"}', values: '0+100x480'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{method="GET",route="/hotels",code="200",le="0.1"}', values: '0+96x480'}
+      - {series: 'roomlock_http_request_duration_seconds_count{method="POST",route="/bookings",code="201"}', values: '0+299x480'}
+      - {series: 'roomlock_http_request_duration_seconds_count{method="POST",route="/bookings",code="500"}', values: '0+1x480'}
+      - {series: 'roomlock_outbox_oldest_unpublished_age_seconds{instance="a"}', values: '0 1 0 2 0x476'}
+      - {series: 'roomlock_task_last_success_timestamp_seconds{task="hold-expiry"}', values: '0+15x480'}
+      - {series: 'roomlock_task_last_success_timestamp_seconds{task="booking-reconciler"}', values: '0+15x480'}
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="booking-events",redpanda_partition="0"}', values: '0+1x480'}
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="booking-events",redpanda_partition="1"}', values: '7x480'}
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="other",redpanda_partition="0"}', values: '99x480'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-email",redpanda_partition="0"}', values: '0+1x480'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-email",redpanda_partition="1"}', values: '7x480'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="0"}', values: '0+1x480'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="1"}', values: '7x480'}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{name="web-tls"}', values: '1300000x480'} # 15 days
+      - {series: 'container_fs_usage_bytes{id="/",device="/dev/sda1"}', values: '84x480'}
+      - {series: 'container_fs_limit_bytes{id="/",device="/dev/sda1"}', values: '100x480'}
+      - {series: 'container_memory_working_set_bytes{container="api",pod="api-1"}', values: '89x480'}
+      - {series: 'container_spec_memory_limit_bytes{container="api",pod="api-1"}', values: '100x480'}
+      - {series: 'container_memory_working_set_bytes{container="no-limit",pod="p"}', values: '89x480'}
+      - {series: 'container_spec_memory_limit_bytes{container="no-limit",pod="p"}', values: '0x480'}
+    promql_expr_test:
+      - {expr: 'ALERTS', eval_time: 1h, exp_samples: []}
+      - {expr: 'ALERTS', eval_time: 2h, exp_samples: []}
+      - {expr: 'round(roomlock:api_success_ratio:rate7d, 0.0001)', eval_time: 2h, exp_samples: [{labels: '{}', value: 0.9975}]}
+      - {expr: 'round(roomlock:search_fast_ratio:rate7d, 0.0001)', eval_time: 2h, exp_samples: [{labels: '{}', value: 0.96}]}
+      - {expr: 'roomlock:consumer_lag_events', eval_time: 2h, exp_samples: [
+          {labels: 'roomlock:consumer_lag_events{redpanda_group="roomlock-email"}', value: 0},
+          {labels: 'roomlock:consumer_lag_events{redpanda_group="roomlock-analytics"}', value: 0}]}
+
+  - name: idle, with counters that exist and stand still
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api",instance="a"}', values: '1x480'}
+      - {series: 'up{job="worker",instance="w"}', values: '1x480'}
+      - {series: 'roomlock_http_request_duration_seconds_count{method="GET",route="/hotels",code="200"}', values: '7x480'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{method="GET",route="/hotels",code="200",le="0.1"}', values: '2x480'}
+      - {series: 'roomlock_http_request_duration_seconds_count{method="GET",route="/hotels",code="500"}', values: '5x480'}
+      - {series: 'roomlock_outbox_oldest_unpublished_age_seconds{instance="a"}', values: '0x480'}
+      - {series: 'roomlock_task_last_success_timestamp_seconds{task="hold-expiry"}', values: '0+15x480'}
+      - {series: 'roomlock_task_last_success_timestamp_seconds{task="booking-reconciler"}', values: '0+15x480'}
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="booking-events",redpanda_partition="0"}', values: '0x480'} # no booking yet, so no offsets
+    promql_expr_test:
+      - {expr: 'ALERTS', eval_time: 2h, exp_samples: []}
+      - {expr: '{__name__=~"roomlock:.+_ratio:.+"}', eval_time: 2h, exp_samples: []}
+
+  - name: a new system without any request
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api",instance="a"}', values: '1x480'}
+      - {series: 'up{job="worker",instance="w"}', values: '1x480'}
+    promql_expr_test:
+      - {expr: 'ALERTS', eval_time: 2h, exp_samples: []}
+      - {expr: '{__name__=~"roomlock:.+_ratio:.+"}', eval_time: 2h, exp_samples: []}
+
+  - name: the API's target is gone, and the worker's doesn't answer
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api",instance="a"}', values: '1x20 _x60'}
+      - {series: 'up{job="worker",instance="w"}', values: '1x20 0x60'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: ApiDown} # a missing series counts for 5 minutes after its last value
+      - {eval_time: 6m, alertname: WorkerDown}
+      - {eval_time: 13m, alertname: ApiDown, exp_alerts: [{exp_labels: {}}]}
+      - {eval_time: 13m, alertname: WorkerDown, exp_alerts: [{exp_labels: {}}]}
+
+  - name: a rolling deploy, where one of two targets answers
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api",instance="old"}', values: '0x80'}
+      - {series: 'up{job="api",instance="new"}', values: '1x80'}
+      - {series: 'up{job="worker",instance="old"}', values: '0x80'}
+      - {series: 'up{job="worker",instance="new"}', values: '1x80'}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: ApiDown}
+      - {eval_time: 15m, alertname: WorkerDown}
+
+  - name: 10% of requests fail for an hour, then none
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="200"}', values: '0+90x240 21600+100x40'}
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="499"}', values: '0+5x240 1200x40'}
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/holds",code="503"}', values: '0+5x240 1200x40'}
+    alert_rule_test:
+      - {eval_time: 1h, alertname: ApiErrorBudgetBurn, exp_alerts: [{exp_labels: {}}]}
+      - {eval_time: 1h8m, alertname: ApiErrorBudgetBurn} # the hour is still bad, the last 5 minutes aren't
+    promql_expr_test:
+      - {expr: 'round(roomlock:api_success_ratio:rate7d, 0.001)', eval_time: 1h, exp_samples: [{labels: '{}', value: 0.9}]}
+      - {expr: 'roomlock:api_error_ratio:rate1h > bool 0.072', eval_time: 1h8m, exp_samples: [{labels: '{}', value: 1}]}
+
+  - name: 7% of requests fail, 400 and 402 are not failures
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="400"}', values: '0+50x280'}
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/bookings",code="402"}', values: '0+43x280'}
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/bookings",code="500"}', values: '0+7x280'}
+    alert_rule_test:
+      - {eval_time: 65m, alertname: ApiErrorBudgetBurn}
+
+  - name: every request fails, 4 in the hour
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="500"}', values: '0x225 1 2 3 4'}
+    alert_rule_test:
+      - {eval_time: 57m15s, alertname: ApiErrorBudgetBurn}
+
+  - name: every request fails, 6 in the hour
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="500"}', values: '0x225 1 2 4 6'}
+    alert_rule_test:
+      - {eval_time: 57m15s, alertname: ApiErrorBudgetBurn, exp_alerts: [{exp_labels: {}}]}
+
+  - name: 30% of searches are slow for an hour, then none
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="200"}', values: '0+10x280'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{route="/hotels",code="200",le="0.1"}', values: '0+7x240 1690+10x39'}
+    alert_rule_test:
+      - {eval_time: 1h, alertname: SearchSlow, exp_alerts: [{exp_labels: {}}]}
+      - {eval_time: 1h8m, alertname: SearchSlow}
+    promql_expr_test:
+      - {expr: 'round(roomlock:search_fast_ratio:rate7d, 0.001)', eval_time: 1h, exp_samples: [{labels: '{}', value: 0.7}]}
+
+  - name: 24% of searches are slow, every sign-in is, and no hotel page is
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="200"}', values: '0+100x280'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{route="/hotels",code="200",le="0.1"}', values: '0+76x280'}
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/auth/login",code="200"}', values: '0+100x280'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{route="/auth/login",code="200",le="0.1"}', values: '0x280'}
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels/{id}",code="200"}', values: '0+100x280'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{route="/hotels/{id}",code="200",le="0.1"}', values: '0+100x280'}
+    alert_rule_test:
+      - {eval_time: 65m, alertname: SearchSlow}
+    promql_expr_test:
+      - {expr: 'round(roomlock:search_fast_ratio:rate7d, 0.001)', eval_time: 65m, exp_samples: [{labels: '{}', value: 0.76}]}
+      - {expr: 'roomlock:api_success_ratio:rate7d', eval_time: 65m, exp_samples: [{labels: 'roomlock:api_success_ratio:rate7d', value: 1}]} # nothing ever failed
+
+  - name: every search is slow, 19 in the hour
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="200"}', values: '0x225 5 10 15 19'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{route="/hotels",code="200",le="0.1"}', values: '0x229'}
+    alert_rule_test:
+      - {eval_time: 57m15s, alertname: SearchSlow}
+
+  - name: every search is slow, 21 in the hour
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_http_request_duration_seconds_count{route="/hotels",code="200"}', values: '0x225 5 10 15 21'}
+      - {series: 'roomlock_http_request_duration_seconds_bucket{route="/hotels",code="200",le="0.1"}', values: '0x229'}
+    alert_rule_test:
+      - {eval_time: 57m15s, alertname: SearchSlow, exp_alerts: [{exp_labels: {}}]}
+
+  - name: the relay has stopped, and both API pods see it
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_outbox_oldest_unpublished_age_seconds{instance="old"}', values: '0+15x40'}
+      - {series: 'roomlock_outbox_oldest_unpublished_age_seconds{instance="new"}', values: '0+15x40'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: OutboxStuck} # over 2 minutes old, but not yet for 2 minutes
+      - {eval_time: 5m, alertname: OutboxStuck, exp_alerts: [{exp_labels: {}}]}
+
+  - name: the email group never committed partition 1, where one event waits
+    interval: 15s
+    input_series:
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="booking-events",redpanda_partition="0"}', values: '2x80'}
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="booking-events",redpanda_partition="1"}', values: '1x80'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-email",redpanda_partition="0"}', values: '2x80'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="0"}', values: '2x80'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="1"}', values: '1x80'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: ConsumerLagging}
+      - {eval_time: 15m, alertname: ConsumerLagging, exp_alerts: [{exp_labels: {redpanda_group: roomlock-email}}]}
+
+  - name: no group ever committed anything
+    interval: 15s
+    input_series:
+      - {series: 'redpanda_kafka_max_offset{redpanda_topic="booking-events",redpanda_partition="0"}', values: '5x80'}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ConsumerLagging
+        exp_alerts:
+          - {exp_labels: {redpanda_group: roomlock-email}}
+          - {exp_labels: {redpanda_group: roomlock-analytics}}
+
+  - name: hold expiry has never worked, and the reconciler stops after 5 minutes
+    interval: 15s
+    input_series:
+      - {series: 'roomlock_task_last_success_timestamp_seconds{task="hold-expiry"}', values: '0x80'}
+      - {series: 'roomlock_task_last_success_timestamp_seconds{task="booking-reconciler"}', values: '0+15x20 300x59'}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: TaskStale}
+      - {eval_time: 5m, alertname: TaskStale, exp_alerts: [{exp_labels: {task: hold-expiry}}]}
+      - eval_time: 10m
+        alertname: TaskStale
+        exp_alerts:
+          - {exp_labels: {task: hold-expiry}}
+          - {exp_labels: {task: booking-reconciler}}
+
+  - name: the certificate has 13 days left, the disk and one container are almost full
+    interval: 15s
+    input_series:
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{name="web-tls"}', values: '1123200x80'}
+      - {series: 'container_fs_usage_bytes{id="/",device="/dev/sda1"}', values: '86x80'}
+      - {series: 'container_fs_limit_bytes{id="/",device="/dev/sda1"}', values: '100x80'}
+      - {series: 'container_memory_working_set_bytes{container="redis",pod="redis-1"}', values: '91x80'}
+      - {series: 'container_spec_memory_limit_bytes{container="redis",pod="redis-1"}', values: '100x80'}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: CertificateExpiring, exp_alerts: [{exp_labels: {name: web-tls}}]}
+      - {eval_time: 9m, alertname: DiskAlmostFull}
+      - {eval_time: 9m, alertname: MemoryNearLimit}
+      - {eval_time: 11m, alertname: DiskAlmostFull, exp_alerts: [{exp_labels: {}}]}
+      - {eval_time: 11m, alertname: MemoryNearLimit, exp_alerts: [{exp_labels: {container: redis, pod: redis-1}}]}

@@ -1,4 +1,5 @@
-# Local development stack: `docker compose up --build`
+# Local development stack: `make up`, or `make up-monitoring` with Prometheus, Tempo and
+# Grafana too (spec 014 R23), which also sets OTEL_EXPORTER_OTLP_ENDPOINT.
 services:
   postgres:
     image: postgres:17-alpine
@@ -68,6 +69,11 @@ services:
       COOKIE_SECURE: "false" # spec 008 R9: local stack is plain HTTP
       KAFKA_BROKERS: redpanda:9092 # spec 012 R6: the outbox relay publishes here
       REDIS_ADDR: redis:6379 # spec 013 R12: repeated searches are answered from here
+      METRICS_PORT: "9464" # spec 014 R1
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-} # empty: no traces are sent
+    networks:
+      default:
+        aliases: [api-metrics] # staging's name for it, in deploy/base/monitoring/prometheus.yaml
     ports:
       - "8080:8080"
     depends_on:
@@ -81,6 +87,11 @@ services:
     environment:
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
       KAFKA_BROKERS: redpanda:9092
+      METRICS_PORT: "9464"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    networks:
+      default:
+        aliases: [worker-metrics]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -91,10 +102,42 @@ services:
     build: ./web
     environment:
       API_URL: http://api:8080 # read by the Next server at request time (spec 006 R2)
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "3000:3000"
     depends_on:
       - api
+
+  # Spec 014 R23: staging's rules, dashboards and settings. Nobody signs in to
+  # these, so their ports are open to this computer only.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    command: --config.file=/etc/prometheus/prometheus.yaml --storage.tsdb.path=/prometheus
+    volumes:
+      - ./deploy/base/monitoring:/etc/prometheus:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    profiles: [monitoring]
+    command: -config.file=/etc/tempo/tempo.yaml
+    volumes:
+      - ./deploy/base/monitoring:/etc/tempo:ro
+    tmpfs:
+      - /var/tempo:uid=10001 # the image's user can't write to a new volume
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [monitoring]
+    volumes:
+      - ./deploy/base/monitoring/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./deploy/base/monitoring/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/roomlock.yaml:ro
+      - ./deploy/base/monitoring/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/roomlock.yaml:ro
+      - ./deploy/base/monitoring/dashboards:/etc/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"
 
 volumes:
   pgdata:

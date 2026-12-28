@@ -41,6 +41,7 @@ expect(["web/package-lock.json"], web=True, deploy=True)
 expect(["web/Dockerfile"], web=True, deploy=True)
 expect(["api/migrations.Dockerfile"], api=True, deploy=True)
 expect(["deploy/base/api.yaml"], deploy=True, api=False, web=False, everything=False)
+expect(["deploy/base/monitoring/dashboards/overview.json"], deploy=True, api=True, web=False, everything=False)  # spec 014 R16
 # Tooling and unknown paths run everything
 for p in (".github/workflows/ci.yml", "scripts/check_spec_tests.py", "Makefile", "docker-compose.yml", ".gitignore"):
     expect([p], everything=True, api=True, web=True, deploy=True, docs_only=False)

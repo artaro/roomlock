@@ -324,12 +324,21 @@ jobs:
           push: false
           cache-from: type=gha,scope=web-amd64
 
+  monitoring:
+    name: Monitoring rules and configuration (spec 014 R18, R23)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - run: deploy/check-monitoring.sh
+
   # The one required check (spec 007 R4): passes when every job passed or was
   # skipped by the change filter, fails when any failed or was cancelled.
   ci-ok:
     name: CI ok
     if: always()
-    needs: [changes, checks, api, web, web-e2e, stack, images]
+    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

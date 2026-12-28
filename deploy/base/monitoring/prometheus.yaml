@@ -1,0 +1,23 @@
+# What Prometheus reads and evaluates (spec 014 section 6.3), locally and on staging.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [rules.yaml]
+
+scrape_configs:
+  # Through DNS, so both pods of a rolling deploy are found.
+  - job_name: api
+    dns_sd_configs:
+      - names: [api-metrics]
+        type: A
+        port: 9464
+  - job_name: worker
+    dns_sd_configs:
+      - names: [worker-metrics]
+        type: A
+        port: 9464
+  - job_name: redpanda # consumer lag
+    metrics_path: /public_metrics
+    static_configs:
+      - targets: [redpanda:9644]

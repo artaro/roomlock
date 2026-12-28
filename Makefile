@@ -1,10 +1,13 @@
-.PHONY: up down logs seed test lint lint-api check-specs check-pr-body review-patterns ci-timings
+.PHONY: up up-monitoring down logs seed test lint lint-api check-specs check-monitoring check-pr-body review-patterns ci-timings
 
 up:      ## Start the full local stack
 	docker compose up --build
 
+up-monitoring: ## The same, with Prometheus, Tempo and Grafana (http://localhost:3001)
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318 docker compose --profile monitoring up --build
+
 down:    ## Stop the stack and remove volumes
-	docker compose down -v
+	docker compose --profile monitoring down -v
 
 seed:    ## Fill the local database with 500 fake hotels and 90 days of inventory
 	docker compose run --rm --entrypoint /seed api -reset
@@ -25,6 +28,10 @@ check-specs:
 	python3 scripts/check_spec_tests.py
 	python3 scripts/test_check_spec_tests.py
 	python3 scripts/test_ci_changes.py
+
+# Tests the alert rules and checks the monitoring configuration (spec 014). Needs Docker.
+check-monitoring:
+	deploy/check-monitoring.sh
 
 # Checks a PR body's word limits (ADR 0006): make check-pr-body < body.md
 check-pr-body:

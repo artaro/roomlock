@@ -1,0 +1,89 @@
+# The objectives and alerts of spec 014 (R17, R18, section 6.5). rules-test.yaml tests them.
+# Nobody is told when an alert fires; the Overview dashboard lists it.
+groups:
+  # Over a week a point a minute is plenty, and each one reads the whole week.
+  - name: objectives
+    interval: 1m
+    rules:
+      # Every denominator ends in "> 0": a counter that stands still would give 0 / 0,
+      # which is NaN, not "no data".
+      - record: roomlock:api_success_ratio:rate7d
+        expr: >-
+          1 - (sum(rate(roomlock_http_request_duration_seconds_count{code=~"5..|499"}[7d])) or vector(0))
+          / (sum(rate(roomlock_http_request_duration_seconds_count[7d])) > 0)
+      - record: roomlock:search_fast_ratio:rate7d
+        expr: >-
+          sum(rate(roomlock_http_request_duration_seconds_bucket{route="/hotels",le="0.1"}[7d]))
+          / (sum(rate(roomlock_http_request_duration_seconds_count{route="/hotels"}[7d])) > 0)
+
+  - name: alerts
+    rules:
+      - alert: ApiDown
+        expr: absent(up{job="api"} == 1) # also when DNS returns no pod
+        for: 2m
+      - alert: WorkerDown
+        expr: absent(up{job="worker"} == 1)
+        for: 2m
+
+      # 7.2% is 14.4 times the objective's 0.5%: an hour of it spends 8.6% of a week's
+      # budget. The 5-minute window ends the alert soon after the failures end.
+      - record: roomlock:api_error_ratio:rate1h
+        expr: >-
+          (sum(rate(roomlock_http_request_duration_seconds_count{code=~"5..|499"}[1h])) or vector(0))
+          / (sum(rate(roomlock_http_request_duration_seconds_count[1h])) > 0)
+      - record: roomlock:api_error_ratio:rate5m
+        expr: >-
+          (sum(rate(roomlock_http_request_duration_seconds_count{code=~"5..|499"}[5m])) or vector(0))
+          / (sum(rate(roomlock_http_request_duration_seconds_count[5m])) > 0)
+      - alert: ApiErrorBudgetBurn
+        expr: >-
+          roomlock:api_error_ratio:rate1h > 0.072 and roomlock:api_error_ratio:rate5m > 0.072
+          and sum(increase(roomlock_http_request_duration_seconds_count{code=~"5..|499"}[1h])) >= 5
+
+      - record: roomlock:search_slow_ratio:rate1h
+        expr: >-
+          1 - sum(rate(roomlock_http_request_duration_seconds_bucket{route="/hotels",le="0.1"}[1h]))
+          / (sum(rate(roomlock_http_request_duration_seconds_count{route="/hotels"}[1h])) > 0)
+      - record: roomlock:search_slow_ratio:rate5m
+        expr: >-
+          1 - sum(rate(roomlock_http_request_duration_seconds_bucket{route="/hotels",le="0.1"}[5m]))
+          / (sum(rate(roomlock_http_request_duration_seconds_count{route="/hotels"}[5m])) > 0)
+      - alert: SearchSlow
+        expr: >-
+          roomlock:search_slow_ratio:rate1h > 0.25 and roomlock:search_slow_ratio:rate5m > 0.25
+          and sum(increase(roomlock_http_request_duration_seconds_count{route="/hotels"}[1h])) >= 20
+
+      - alert: OutboxStuck
+        expr: max(roomlock_outbox_oldest_unpublished_age_seconds) > 120
+        for: 2m
+
+      # Redpanda reports no committed offset for what a group never committed. So this
+      # subtracts sums, and counts a group without any offset as 0.
+      - record: roomlock:consumer_lag_events
+        expr: >-
+          scalar(sum(redpanda_kafka_max_offset{redpanda_topic="booking-events"}))
+          - (sum by (redpanda_group) (redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events"})
+          or label_replace(vector(0), "redpanda_group", "roomlock-email", "", "")
+          or label_replace(vector(0), "redpanda_group", "roomlock-analytics", "", ""))
+      - alert: ConsumerLagging
+        expr: roomlock:consumer_lag_events > 0
+        for: 10m
+
+      - alert: TaskStale # both tasks run every 15 seconds
+        expr: time() - max by (task) (roomlock_task_last_success_timestamp_seconds) > 120
+
+      - alert: CertificateExpiring
+        expr: certmanager_certificate_expiration_timestamp_seconds{name="web-tls"} - time() < 14 * 86400
+
+      # Kubernetes deletes old images from 85%, so that didn't help.
+      - alert: DiskAlmostFull
+        expr: >-
+          max(container_fs_usage_bytes{id="/",device=~"/dev/.+"}
+          / container_fs_limit_bytes{id="/",device=~"/dev/.+"}) > 0.85
+        for: 10m
+
+      - alert: MemoryNearLimit
+        expr: >-
+          container_memory_working_set_bytes{container!=""}
+          / (container_spec_memory_limit_bytes{container!=""} > 0) > 0.9
+        for: 10m

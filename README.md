@@ -13,7 +13,7 @@ A hotel booking platform built to show how real booking systems avoid the hard f
 | Data | Postgres (inventory and bookings); Redis (search cache, spec 013) |
 | Events | Redpanda (Kafka API) with a transactional outbox |
 | Infra | Docker, k3s on one Oracle Cloud ARM VM, cert-manager + Let's Encrypt, GitHub Actions |
-| Observability | Structured JSON logs; Prometheus and Grafana planned (spec 014) |
+| Observability | OpenTelemetry traces into Tempo, Prometheus metrics and alerts, Grafana dashboards, JSON logs that share one request ID (spec 014; on staging soon) |
 | Testing | Go tests (unit, integration, concurrency), Vitest, Playwright; k6 planned (spec 018) |
 
 ## Run it locally
@@ -27,6 +27,7 @@ curl "localhost:8080/hotels?city=Bangkok&checkIn=2027-01-10&checkOut=2027-01-12&
 curl localhost:8080/healthz
 curl localhost:8080/readyz   # checks the database connection
 open http://localhost:3000
+make up-monitoring # instead of make up: also Prometheus, Tempo and Grafana, on http://localhost:3001
 # after a booking: the worker's fake mailbox (spec 012)
 docker compose exec postgres psql -U roomlock -c "SELECT to_address, subject FROM sent_emails ORDER BY id DESC LIMIT 5"
 ```

@@ -200,7 +200,7 @@ The load was 19 pages a second for 75 seconds, with three dashboard readers. Wit
 
 JSON files in `deploy/base/monitoring/dashboards/`, used by staging and Compose.
 
-- **Overview:** firing alerts; both objectives and the error budget left; rate, errors, p50 and p95 per route; visitors' requests by status at Traefik.
+- **Overview:** firing alerts; both objectives, which a rule computes once a minute, and the error budget left; rate, errors, p50 and p95 per route; visitors' requests by status at Traefik.
 - **Dependencies:** cache hit rate; pool; outbox; consumer lag and results; task ages; each container's memory against its limit; disk.
 - **Requests:** slow and failed traces, and a `request_id` box that shows one. Viewers can't open Grafana's Explore page, so this replaces it. In the prototype, a viewer pasted an ID from the API's log and saw the page's spans down to the SQL.
 
@@ -241,7 +241,7 @@ Without requests in its window, an objective has no result: each ratio's denomin
   for: 10m
 ```
 
-Redpanda reports no committed offset for what a group never committed. So `ConsumerLagging` subtracts sums, and counts a group with no offset at all as `0`. **P1**, with `promtool`:
+Redpanda reports no committed offset for what a group never committed. So `ConsumerLagging` subtracts sums, and counts a group with no offset at all as `0`. The rules file records the difference first, because Dependencies shows it too. **P1**, with `promtool`:
 
 ```
 partition 0 read, one message in partition 1 that the email group never committed
@@ -306,7 +306,8 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 | R15 | Measured as in 6.6 | PR 2's body and section 11 | A p95 passes either limit |
 | R16 | Every `roomlock_` name in dashboards and rules is registered | `TestDashboards_R16_KnownMetrics` | A renamed metric leaves a panel empty |
 | R16 | Admin check: look up every metric named; try to save a dashboard | `014 R16: every metric exists and nobody can edit` | An outside metric is missing, or the save works |
-| R17, R18 | `promtool test rules` in CI: each alert failing, healthy, and idle with counters that exist and stand still; a group that never committed; both objectives with and without requests | `014 R18: alert rules fire when they should` | An alert misses its failure or fires with no traffic, or an idle objective shows a number |
+| R17 | `promtool test rules` in CI: both objectives with failures, without failures, without requests, and with counters that stand still | `014 R18: alert rules fire when they should` | An objective has the wrong value, or an idle one shows a number |
+| R18 | The same run: each alert failing, healthy, and idle with counters that exist and stand still; a group that never committed | `014 R18: alert rules fire when they should` | An alert misses its failure or fires with no traffic |
 | R19 | Admin check: flags; restart both pods, then find an older sample and trace | `014 R19: metrics and traces survive a restart` | Data isn't on the volume, or a retention, rate or burst limit isn't set |
 | R20 | The existing admin check, with the new numbers | `012 R21: memory limits and node usage fit the budget` | Either number is passed |
 | R21 | The existing port check, which also tries 3200, 4318, 9090 and 9464 | `007 R14: only ports 22, 80, 443 and 6443 are open` | One of them answers |
@@ -322,7 +323,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 - [x] PR 1: metrics, their port and the worker's `/healthz` (R1 to R6, and R14 for `METRICS_PORT`). 012 R16's "reads no other variable" gets a pointer here.
 - [x] PR 2: request IDs, spans and logs in the Go API, with the exporter, sampler and flush (R7, R11 to R15).
 - [x] PR 3: the web app's spans, Traefik's header rule and its check, migration `000007` and the worker's spans (R7 to R10, and R11 to R14 for the web, with the new probe path).
-- [ ] PR 4: rules and their tests, dashboards, the Compose profile and the CI step (R16 to R18, R23).
+- [x] PR 4: rules and their tests, dashboards, the Compose profile and the CI step (R16 to R18, R23).
 - [ ] PR 5: staging: manifests, the two variables, the service account, the budget, checks, runbook and drill (R16, R19 to R22). 012 R21 gets a pointer to R20. After merging, Art re-runs `bootstrap.sh`; until then Prometheus has no pod.
 
 ## 10. Risks and open questions
