@@ -6,7 +6,9 @@ outputs, one `name=true|false` per line:
 
   api         api/**, and deploy/base/monitoring/**, whose metric names a Go
               test checks (spec 014 R16)
-  web         web/**
+  web         web/**, api/openapi.yaml, which the web app's API types are
+              generated from, and deploy/base/web.yaml, whose health check
+              paths a web test reads (spec 014 R11)
   deploy      deploy/**, any Dockerfile, the lockfiles
   everything  CI or shared tooling changed (.github/**, scripts/**, Makefile,
               docker-compose.yml, .editorconfig, .gitignore), or a file
@@ -17,12 +19,13 @@ outputs, one `name=true|false` per line:
 `--all` (used on pushes to main and manual runs) sets everything to true.
 An empty change list also runs everything: CI can't tell what changed.
 
-Usage in CI:  git diff --name-only BASE HEAD | python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+Usage in CI:  git diff --no-renames --name-only BASE...HEAD | python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
 """
 import sys
 
 TOOLING = (".github/", "scripts/")
 TOOLING_FILES = {"Makefile", "docker-compose.yml", ".editorconfig", ".gitignore"}
+WEB_READS = {"api/openapi.yaml", "deploy/base/web.yaml"}  # test_ci_changes.py fails if one is missing (P15)
 LOCKFILES = {"web/package-lock.json", "api/go.sum"}
 
 
@@ -43,7 +46,7 @@ def classify(paths):
         matched = False
         if p.startswith(("api/", "deploy/base/monitoring/")):
             out["api"] = matched = True
-        if p.startswith("web/"):
+        if p.startswith("web/") or p in WEB_READS:
             out["web"] = matched = True
         if p.startswith("deploy/") or name == "Dockerfile" or name.endswith(".Dockerfile") or p in LOCKFILES:
             out["deploy"] = matched = True

@@ -48,8 +48,9 @@ func (e *DecodeError) Error() string { return e.Reason }
 
 // Decode validates value against the booking event schema (format assertion
 // on) and parses it, also checking that occurredAt and the dates are real
-// (2026-02-30 is refused), so nothing that reaches the database can fail on
-// a value.
+// (2026-02-30 is refused) and that Postgres can store each value, which it
+// would otherwise refuse on every retry. A daily total can still overflow, but
+// only from amounts far above any real booking.
 func Decode(value []byte) (Event, error) {
 	if !json.Valid(value) {
 		return Event{}, &DecodeError{Reason: "not valid JSON"}
@@ -61,15 +62,27 @@ func Decode(value []byte) (Event, error) {
 	if err := json.Unmarshal(value, &ev); err != nil {
 		return Event{}, &DecodeError{Reason: "not a booking event"}
 	}
-	if _, err := time.Parse(time.RFC3339, ev.OccurredAt); err != nil {
+	for name, s := range map[string]string{"hotelName": ev.HotelName, "roomTypeName": ev.RoomTypeName} {
+		if strings.ContainsRune(s, 0) { // valid in JSON, refused by Postgres's TEXT
+			return Event{}, &DecodeError{Reason: name + " contains a NUL character"}
+		}
+	}
+	if !validTime(time.RFC3339, ev.OccurredAt) {
 		return Event{}, &DecodeError{Reason: "occurredAt is not a valid time"}
 	}
 	for name, d := range map[string]string{"checkIn": ev.CheckIn, "checkOut": ev.CheckOut} {
-		if _, err := time.Parse(time.DateOnly, d); err != nil {
+		if !validTime(time.DateOnly, d) {
 			return Event{}, &DecodeError{Reason: fmt.Sprintf("%s is not a valid date", name)}
 		}
 	}
 	return ev, nil
+}
+
+// validTime reports whether s is a real date or time in layout. Go accepts
+// year 0000, which Postgres refuses.
+func validTime(layout, s string) bool {
+	t, err := time.Parse(layout, s)
+	return err == nil && t.Year() > 0
 }
 
 // schemaReason lists the schema keywords a value failed, never the value or

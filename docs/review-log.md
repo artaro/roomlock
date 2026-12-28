@@ -334,4 +334,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #173 | - | should-fix | design-gap | The checklist line asking for tests was removed as covered by CI, but CI only requires the tests a Done spec names, so a bug fix without a spec can merge with no test | The line is back in the PR template and now names bug fixes | - |
 | #173 | - | should-fix | test-robustness | `check_pr_body.py` passes a body with no Risk or Checked line, though CLAUDE.md and CONTRIBUTING.md say CI checks the format | The script requires all four lines, with a self-test case for each | - |
 | #173 | - | - | none | Review 2, of the fixes for review 1's two findings: no findings | - | - |
+| #176 | 007 | should-fix | design-gap | The change filter skips the `stack` job when only `deploy/base/web.yaml` changes, though a spec 014 test in that job reads the file's health check paths | The filter counts the file as `web`; the self-test now searches both apps for such files, new rule P15 | P15 |
+| #176 | 012 | nit | input-validation | `Decode`'s comment says no value can fail in Postgres, but two near-maximum prices overflow `booking_daily_stats.confirmed_revenue` and are retried forever | The comment names the exception; no real booking gets close | P2 |
+| #176 | 007 | nit | test-robustness | Review 2: the self-test's search takes an import of `../api/client` inside `web/src/lib/` for the Go app's folder, so a correct change would fail CI | The search keeps only paths that exist from the repository's root | - |
 <!-- review-log:end -->

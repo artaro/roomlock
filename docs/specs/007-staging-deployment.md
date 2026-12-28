@@ -180,12 +180,12 @@ Staging host below means `staging.<domain>`, set once in `deploy/overlays/stagin
 
 ### 6.2 CI changes (R1–R4)
 
-- `ci.yml` keeps one workflow. A first job, `changes`, pipes `git diff --name-only base...head` into `scripts/ci_changes.py` (with a self-test, `scripts/test_ci_changes.py`) and sets these outputs. On `push` to `main` and on `workflow_dispatch` every output is true (R3).
+- `ci.yml` keeps one workflow. A first job, `changes`, pipes `git diff --no-renames --name-only base...head` (a moved file counts at both its old and its new path) into `scripts/ci_changes.py` (with a self-test, `scripts/test_ci_changes.py`) and sets these outputs. On `push` to `main` and on `workflow_dispatch` every output is true (R3).
 
   | Output | True when a changed file matches |
   | --- | --- |
   | `api` | `api/**` |
-  | `web` | `web/**` |
+  | `web` | `web/**`, `api/openapi.yaml` (the web job checks the types generated from it), `deploy/base/web.yaml` (a test on the real stack reads its health check paths) |
   | `deploy` | `deploy/**`, `**/Dockerfile`, `api/migrations.Dockerfile`, `web/package-lock.json`, `api/go.sum` |
   | `everything` | `.github/**`, `scripts/**`, `Makefile`, `docker-compose.yml`, `.editorconfig`, `.gitignore`: CI or shared tooling changed, so every job runs |
   | `docs_only` | every changed file matches `docs/**`, `.agents/**` (agent prompts and skills, which no build reads) or `*.md` at the repository root (`README.md`, `CONTRIBUTING.md`, …). A `.md` file under `api/` or `web/` counts as `api` or `web` |
@@ -418,3 +418,4 @@ Shipped in #41 (GitHub tracking), #42 (faster CI), #43 (images, manifests, boots
 - 2026-12-11: The deploy pulls the web image onto the node with a `prepull` Job (up to 10 minutes) before migrating. GHCR took 4 m 1 s to deliver the 92 MB web image on 2026-12-11, which used up the rollout's 4-minute limit and rolled back #54, #56, #57 and #62. The rollout limit (R9) now measures only startup. The missing-image drill still pre-pulls the real image, so it still fails in the rollout.
 - 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
 - 2026-12-19: Spec 012 PR 4 raises R21's numbers to 2,560 MiB of limits and 4,608 MiB of node memory in use, for Redpanda and the worker. The shell check is now named `012 R21: memory limits and node usage fit the budget`; section 11's 2026-12-09 run measured the old numbers.
+- 2026-12-28: The change filter runs the web jobs for `api/openapi.yaml` and `deploy/base/web.yaml`, and counts a moved file at both paths (6.2). Each gap let a pull request skip a job that its change could break. The self-test now looks for such files (rule P15).
