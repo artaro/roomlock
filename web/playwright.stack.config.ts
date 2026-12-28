@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { OTLP_RECEIVER } from "./e2e/helpers";
+
 // Spec 006 R27: the pages against the real stack (Postgres, the seed, the Go API).
 // The API must already be running at API_URL; CI's `stack` job starts it.
 const PORT = 3125;
@@ -16,11 +18,22 @@ export default defineConfig({
     reducedMotion: "reduce",
     trace: "off",
   },
-  webServer: {
-    command: `npx next start -p ${PORT}`,
-    url: `http://localhost:${PORT}/`,
-    env: { API_URL },
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      // Takes the place of Tempo (spec 014). The API must send its traces here
+      // too: start it with OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:3126.
+      command: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/otlp-receiver.ts`,
+      url: `${OTLP_RECEIVER}/spans`,
+      env: { OTLP_PORT: new URL(OTLP_RECEIVER).port },
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+    {
+      command: `npx next start -p ${PORT}`,
+      url: `http://localhost:${PORT}/`,
+      env: { API_URL, OTEL_EXPORTER_OTLP_ENDPOINT: OTLP_RECEIVER },
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
 });

@@ -175,7 +175,7 @@ func TestTrace_R11_BackgroundWorkMakesNoTraces(t *testing.T) {
 	waitFor(t, conn, "every task did its work", `
 		SELECT NOT EXISTS (SELECT 1 FROM sessions)
 			AND NOT EXISTS (SELECT 1 FROM holds WHERE status = 'active')
-			AND EXISTS (SELECT 1 FROM outbox_events WHERE published_at IS NOT NULL)`)
+			AND EXISTS (SELECT 1 FROM outbox_events WHERE published_at IS NOT NULL AND traceparent IS NULL)`)
 	for _, url := range []string{api.url + "/healthz", api.url + "/readyz", "http://127.0.0.1:" + metricsPort + "/metrics"} {
 		if got := status(t, url); got != http.StatusOK {
 			t.Errorf("%s: %d, want 200", url, got)

@@ -1,5 +1,5 @@
 // Package telemetry holds the metrics of the API and the worker (spec 014
-// section 6.1), and the request IDs, spans and log fields of the API (6.2).
+// section 6.1), and their request IDs, spans and log fields (6.2).
 // Every function takes the registry or tracer provider to use, so each process
 // and each test has its own.
 package telemetry
@@ -94,7 +94,7 @@ func HTTPRequests(reg prometheus.Registerer, tp trace.TracerProvider) func(http.
 				return
 			}
 			start := time.Now()
-			ctx, span := tracer.Start(withCaller(r.Context(), r), "request", trace.WithSpanKind(trace.SpanKindServer))
+			ctx, span := tracer.Start(withParent(r.Context(), r.Header.Values(header)), "request", trace.WithSpanKind(trace.SpanKindServer))
 			defer span.End()
 			r = r.WithContext(ctx)
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)

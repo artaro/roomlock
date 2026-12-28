@@ -3,7 +3,6 @@ package telemetry
 import (
 	"context"
 	"log/slog"
-	"net/http"
 	"sync"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 
 const (
 	tracerName   = "github.com/artaro/roomlock/api/internal/telemetry"
+	header       = "traceparent"
 	flushTimeout = 2 * time.Second // R13
 	warnInterval = time.Minute     // R13
 )
@@ -99,16 +99,28 @@ func PostgresTracer(tp trace.TracerProvider) pgx.QueryTracer {
 	return otelpgx.NewTracer(otelpgx.WithTracerProvider(tp), otelpgx.WithDisableConnectionDetailsInAttributes())
 }
 
-// withCaller returns ctx with the span that the caller of r is in, if r has a
-// valid traceparent (R7). A header that is sent twice or has another length is
-// no better than a missing one.
-func withCaller(ctx context.Context, r *http.Request) context.Context {
-	const header = "traceparent"
-	v := r.Header.Values(header)
-	if len(v) != 1 || len(v[0]) != len("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01") {
+// withParent returns ctx with the span that the values of a traceparent header
+// name, if there is one value and it is valid (R7, R9). A header that is sent
+// twice or has another length is no better than a missing one.
+func withParent(ctx context.Context, values []string) context.Context {
+	if len(values) != 1 || len(values[0]) != len("00-0123456789abcdef0123456789abcdef-0123456789abcdef-01") {
 		return ctx
 	}
-	return propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{header: v[0]})
+	return propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{header: values[0]})
+}
+
+// Traceparent returns the traceparent of the span that ctx is in, or "" without
+// one, as in a background task.
+func Traceparent(ctx context.Context) string {
+	carrier := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(ctx, carrier)
+	return carrier[header]
+}
+
+// StartEvent starts the span of one event in one consumer, under the span that
+// the values of its traceparent header name, or in a new trace (R8, R9).
+func StartEvent(ctx context.Context, tp trace.TracerProvider, consumer string, traceparent []string) (context.Context, trace.Span) {
+	return tp.Tracer(tracerName).Start(withParent(ctx, traceparent), consumer+" consumer", trace.WithSpanKind(trace.SpanKindConsumer))
 }
 
 // LogHandler adds request_id to each line that is logged with a request's

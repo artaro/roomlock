@@ -408,7 +408,10 @@ func (f *fixture) startConsumer(c *Consumer, addrs []string, topic, group string
 	f.t.Helper()
 	cl, err := NewClient(addrs, topic, group, append(slices.Clone(groupOpts), extra...)...)
 	f.must(err)
-	c.Client, c.Pool = cl, f.pool
+	c.Client = cl
+	if c.Pool == nil {
+		c.Pool = f.pool
+	}
 	if c.Logger == nil {
 		c.Logger = slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
 	}

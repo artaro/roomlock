@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/artaro/roomlock/api/events"
+	"github.com/artaro/roomlock/api/internal/telemetry"
 )
 
 // insertEventSQL writes one outbox row for booking $1's transition $2
@@ -15,8 +16,8 @@ import (
 // the transaction that changes the booking: it locks only its own new row
 // (R17), and it commits or rolls back with the change (R4).
 const insertEventSQL = `
-INSERT INTO outbox_events (event_type, booking_id, payload)
-SELECT $2, b.id, jsonb_build_object(
+INSERT INTO outbox_events (event_type, booking_id, traceparent, payload)
+SELECT $2, b.id, NULLIF($3, ''), jsonb_build_object(
     'bookingId', b.id, 'userId', b.user_id,
     'hotelId', ho.id, 'hotelName', ho.name, 'roomTypeId', rt.id, 'roomTypeName', rt.name,
     'checkIn', to_char(h.check_in, 'YYYY-MM-DD'), 'checkOut', to_char(h.check_out, 'YYYY-MM-DD'),
@@ -39,12 +40,13 @@ const (
 )
 
 // writeEvent inserts the outbox row for booking id's transition to
-// eventType inside tx. Exactly one row must be written.
+// eventType inside tx, with the traceparent of the request that ctx belongs to,
+// if any (spec 014 R8). Exactly one row must be written.
 func (s *Service) writeEvent(ctx context.Context, tx pgx.Tx, id int64, eventType string) error {
 	if err := s.hook(ctx, tx, stageBeforeEvent); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, insertEventSQL, id, eventType)
+	tag, err := tx.Exec(ctx, insertEventSQL, id, eventType, telemetry.Traceparent(ctx))
 	if err != nil {
 		return err
 	}

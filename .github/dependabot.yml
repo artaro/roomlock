@@ -24,6 +24,9 @@ updates:
       prefix: chore
       include: scope
     groups:
+      # These only install together at matching versions, majors included (spec 014).
+      opentelemetry:
+        patterns: ["@opentelemetry/*"]
       npm-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]

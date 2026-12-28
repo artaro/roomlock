@@ -21,6 +21,9 @@ spec:
     referrerPolicy: strict-origin-when-cross-origin
     permissionsPolicy: camera=(), microphone=(), geolocation=()
     contentSecurityPolicy: frame-ancestors 'none'
+    customRequestHeaders: # an empty value removes the header
+      traceparent: "" # spec 014 R10: a visitor doesn't choose the request ID
+      tracestate: ""
     customResponseHeaders:
       X-Robots-Tag: noindex # R15
 ---

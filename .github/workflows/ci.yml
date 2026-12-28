@@ -253,6 +253,7 @@ jobs:
     env:
       DATABASE_URL: postgres://roomlock:roomlock@postgres:5432/roomlock?sslmode=disable
       REDIS_ADDR: redis:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:3126 # web/e2e/otlp-receiver.ts, for spec 014's tests
     steps:
       - uses: actions/checkout@v7
       - name: Trust the checkout (the container runs as root, the files belong to the runner)

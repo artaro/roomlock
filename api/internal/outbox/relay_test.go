@@ -789,3 +789,48 @@ func TestRelay_R20_MessageValueHasOnlyAllowedFields(t *testing.T) {
 		}
 	}
 }
+
+// Spec 014 R8, R9: the relay sends a row's traceparent as it is in a header,
+// and no header for a row without one.
+func TestRelay_R8_TraceparentHeader(t *testing.T) {
+	f := newFixture(t)
+	topic := "t8-" + uniq()
+	cluster := newCluster(t, kfake.SeedTopics(1, topic))
+	logger, _ := newLogger()
+	evs := f.addEvents(events.TypeConfirmed, f.sqlBookings(3)...)
+	want := map[string][]string{ // by booking, the message key
+		formatID(evs[0].bookingID): nil,
+		formatID(evs[1].bookingID): {"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
+		formatID(evs[2].bookingID): {"not a traceparent"},
+	}
+	for _, e := range evs[1:] {
+		_, err := f.pool.Exec(context.Background(), `UPDATE outbox_events SET traceparent = $2 WHERE id = $1`,
+			e.id, want[formatID(e.bookingID)][0])
+		f.must(err)
+	}
+	startRelay(t, &Relay{Pool: f.pool, Publisher: newPublisher(t, cluster.ListenAddrs(), topic, logger),
+		LockKey: "outbox:relay:test:" + f.tag, Logger: logger})
+	f.waitPublished(evs, 15*time.Second)
+	got := map[string][]string{}
+	readTopic(t, cluster.ListenAddrs(), topic, 15*time.Second, func(recs []*kgo.Record) bool {
+		for _, r := range recs {
+			if _, own := want[string(r.Key)]; !own {
+				continue
+			}
+			var values []string
+			for _, h := range r.Headers {
+				if h.Key != "traceparent" {
+					t.Errorf("unexpected header %s", h.Key)
+				}
+				values = append(values, string(h.Value))
+			}
+			got[string(r.Key)] = values
+		}
+		return len(got) == len(want)
+	})
+	for key, values := range want {
+		if !slices.Equal(got[key], values) {
+			t.Errorf("booking %s: traceparent headers %q, want %q", key, got[key], values)
+		}
+	}
+}

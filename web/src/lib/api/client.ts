@@ -1,5 +1,6 @@
 import "server-only";
 
+import { context, propagation, trace } from "@opentelemetry/api";
 import createClient from "openapi-fetch";
 
 import type { DetailResponse, SearchResponse } from "@/fixtures/types";
@@ -92,10 +93,15 @@ export function makeApi(
     opts: CallOptions = {}
   ): Promise<Outcome<T>> {
     const start = Date.now();
+    // The API continues the page's trace, so both logs have one ID (014 R7).
+    const traceHeaders: Record<string, string> = {};
+    propagation.inject(context.active(), traceHeaders);
+    const requestId = trace.getSpanContext(context.active())?.traceId;
     const done = (o: Outcome<T>, detail: Record<string, unknown>) => {
       if (o.kind === "error" || o.kind === "invalid")
         log({
           msg: "api call failed",
+          request_id: requestId,
           operation,
           ...detail,
           duration_ms: Date.now() - start,
@@ -111,6 +117,7 @@ export function makeApi(
         // Of the browser's headers, only the session cookie (011 R1) and, for
         // sign-up and sign-in, the visitor's address (021 R7).
         headers: {
+          ...traceHeaders,
           ...(opts.session
             ? { Cookie: `roomlock_session=${opts.session}` }
             : {}),

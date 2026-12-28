@@ -12,6 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/artaro/roomlock/api/events"
 	"github.com/artaro/roomlock/api/internal/telemetry"
@@ -67,6 +70,9 @@ type Consumer struct {
 	// OnEvent is told each event's result and each failed attempt (spec 014
 	// R4), as a telemetry.Event value. It may be nil.
 	OnEvent func(consumer, result string)
+	// Tracing makes each event's span and request ID (spec 014 R8, R9). It may
+	// be nil.
+	Tracing trace.TracerProvider
 
 	// after waits between retries; tests replace it to record the waits.
 	after func(time.Duration) <-chan time.Time
@@ -122,6 +128,9 @@ func (c *Consumer) Run(ctx context.Context) {
 	if c.pollLimit <= 0 {
 		c.pollLimit = pollLimit
 	}
+	if c.Tracing == nil {
+		c.Tracing = noop.NewTracerProvider()
+	}
 	for ctx.Err() == nil {
 		c.pollOnce(ctx)
 	}
@@ -147,12 +156,7 @@ func (c *Consumer) pollOnce(ctx context.Context) {
 		if ctx.Err() != nil {
 			break // the rest stay uncommitted and are delivered again
 		}
-		ev, err := Decode(rec.Value)
-		if err != nil {
-			c.Logger.Error("consumer skipped an unreadable message", "consumer", c.Name,
-				"topic", rec.Topic, "partition", rec.Partition, "offset", rec.Offset, "reason", err.Error())
-			c.count(telemetry.EventSkipped)
-		} else if err := c.retry(ctx, ev); err != nil {
+		if err := c.process(ctx, rec); err != nil {
 			break // stopped before this record was applied: don't commit it
 		}
 		done = append(done, rec)
@@ -168,6 +172,28 @@ func (c *Consumer) pollOnce(ctx context.Context) {
 	}
 }
 
+// process handles one record in a span of its own, under the request that wrote
+// the event. It returns an error only when ctx is done before the event is applied.
+func (c *Consumer) process(ctx context.Context, rec *kgo.Record) error {
+	var traceparent []string
+	for _, h := range rec.Headers {
+		if h.Key == "traceparent" {
+			traceparent = append(traceparent, string(h.Value))
+		}
+	}
+	ctx, span := telemetry.StartEvent(ctx, c.Tracing, c.Name, traceparent)
+	defer span.End()
+	ev, err := Decode(rec.Value)
+	if err != nil {
+		c.Logger.ErrorContext(ctx, "consumer skipped an unreadable message", "consumer", c.Name,
+			"topic", rec.Topic, "partition", rec.Partition, "offset", rec.Offset, "reason", err.Error())
+		c.count(telemetry.EventSkipped)
+		span.SetStatus(codes.Error, "")
+		return nil
+	}
+	return c.retry(ctx, ev)
+}
+
 // retry handles ev until it succeeds, is skipped (R13), or ctx is done. Each
 // attempt may outlive ctx's cancellation by AttemptGrace, so the attempt in
 // hand at shutdown can finish.
@@ -180,16 +206,17 @@ func (c *Consumer) retry(ctx context.Context, ev Event) error {
 		if err == nil {
 			if applied {
 				c.count(telemetry.EventApplied)
-				c.Logger.Info("consumer applied an event", "consumer", c.Name, "event_id", ev.EventID, "type", ev.Type)
+				c.Logger.InfoContext(ctx, "consumer applied an event", "consumer", c.Name, "event_id", ev.EventID, "type", ev.Type)
 			} else {
 				c.count(telemetry.EventDuplicate)
-				c.Logger.Info("consumer skipped a duplicate event", "consumer", c.Name, "event_id", ev.EventID)
+				c.Logger.InfoContext(ctx, "consumer skipped a duplicate event", "consumer", c.Name, "event_id", ev.EventID)
 			}
 			return nil
 		}
 		if reason, ok := skipReason(err); ok {
-			c.Logger.Warn("consumer skipped an event", "consumer", c.Name, "event_id", ev.EventID, "reason", reason)
+			c.Logger.WarnContext(ctx, "consumer skipped an event", "consumer", c.Name, "event_id", ev.EventID, "reason", reason)
 			c.count(telemetry.EventSkipped)
+			trace.SpanFromContext(ctx).SetStatus(codes.Error, "")
 			return nil
 		}
 		c.count(telemetry.EventFailed)
@@ -198,7 +225,7 @@ func (c *Consumer) retry(ctx context.Context, ev Event) error {
 			return ctx.Err()
 		}
 		backoff = nextBackoff(backoff)
-		c.Logger.Error("consumer failed to apply an event", "consumer", c.Name, "event_id", ev.EventID,
+		c.Logger.ErrorContext(ctx, "consumer failed to apply an event", "consumer", c.Name, "event_id", ev.EventID,
 			"retry_in", backoff.String(), "err", err)
 		select {
 		case <-ctx.Done():

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,9 +56,10 @@ func TestWorker_R16_RequiresKafkaBrokers(t *testing.T) {
 	}
 }
 
-// Spec 014 R1, R6: the whole worker serves /metrics and /healthz on
-// METRICS_PORT, and an event moves both consumers' metrics.
-func TestWorker_R1_ServesMetrics(t *testing.T) {
+// tablelessDatabase returns the URL of a database without tables, so that the
+// worker's cleanup can't touch other tests' rows, or skips the test.
+func tablelessDatabase(t *testing.T) string {
+	t.Helper()
 	databaseURL, err := url.Parse(os.Getenv("TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +67,14 @@ func TestWorker_R1_ServesMetrics(t *testing.T) {
 	if databaseURL.Host == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	databaseURL.Path = "/postgres" // no tables: the worker's cleanup can't touch other tests' rows
+	databaseURL.Path = "/postgres"
+	return databaseURL.String()
+}
+
+// Spec 014 R1, R6: the whole worker serves /metrics and /healthz on
+// METRICS_PORT, and an event moves both consumers' metrics.
+func TestWorker_R1_ServesMetrics(t *testing.T) {
+	databaseURL := tablelessDatabase(t)
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +86,7 @@ func TestWorker_R1_ServesMetrics(t *testing.T) {
 	}
 	_ = ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	t.Setenv("DATABASE_URL", databaseURL.String())
+	t.Setenv("DATABASE_URL", databaseURL)
 	t.Setenv("KAFKA_BROKERS", strings.Join(cluster.ListenAddrs(), ","))
 	t.Setenv("METRICS_PORT", port)
 
@@ -140,5 +150,126 @@ func TestWorker_R1_ServesMetrics(t *testing.T) {
 			t.Fatalf("skipped: email %v, analytics %v; want 1 and 1", got[email], got[analytics])
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// logBuffer collects log lines safely from several goroutines.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// Spec 014 R8, R11, R13: the whole worker continues an event's trace down to
+// Postgres and makes no other span. When it is told to stop, spans that wait
+// are still sent, and a Tempo that hangs holds the exit up for 2 seconds at most.
+func TestTelemetry_R13_FlushAfterCancel(t *testing.T) {
+	const (
+		callerTrace = "0af7651916cd43dd8448eb211c80319c"
+		callerSpan  = "b7ad6b7169203331"
+		event       = `{"eventId":"8f0d6c5e-2a7b-4c1e-9d43-0b6f5a1c2e77","type":"booking.confirmed","version":1,
+			"occurredAt":"2026-12-18T10:48:21Z","bookingId":3,"userId":2,"hotelId":17,"hotelName":"Hotel","roomTypeId":49,
+			"roomTypeName":"Room","checkIn":"2026-12-28","checkOut":"2026-12-30","nights":2,"guests":1,"totalPrice":"4284.00",
+			"currency":"THB","freeCancellation":true,"refundAmount":null}`
+	)
+	databaseURL := tablelessDatabase(t) // so both consumers fail to apply the event, and are stopped while they wait
+	// exit runs a worker until both consumers have tried the event, and returns
+	// how long it takes to stop. The SDK sends every 5 seconds, so spans wait.
+	exit := func(endpoint string) (log string, took time.Duration) {
+		cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cluster.Close()
+		producer, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer producer.Close()
+		if err := producer.ProduceSync(context.Background(), &kgo.Record{Topic: events.Topic, Value: []byte(event),
+			Headers: []kgo.RecordHeader{{Key: "traceparent", Value: []byte("00-" + callerTrace + "-" + callerSpan + "-01")}},
+		}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DATABASE_URL", databaseURL)
+		t.Setenv("KAFKA_BROKERS", strings.Join(cluster.ListenAddrs(), ","))
+		t.Setenv("METRICS_PORT", "")
+		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		logs, stopped := &logBuffer{}, make(chan error, 1)
+		go func() { stopped <- run(ctx, slog.New(slog.NewJSONHandler(logs, nil))) }()
+		tried := func(consumer string) bool {
+			for line := range strings.Lines(logs.String()) {
+				if strings.Contains(line, "consumer failed to apply an event") && strings.Contains(line, `"consumer":"`+consumer+`"`) {
+					if !strings.Contains(line, `"request_id":"`+callerTrace+`"`) {
+						t.Errorf("the line has no request ID: %s", line)
+					}
+					return true
+				}
+			}
+			return false
+		}
+		for deadline := time.Now().Add(30 * time.Second); !tried("email") || !tried("analytics"); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the event wasn't tried within 30 s:\n%s", logs)
+			}
+		}
+		start := time.Now()
+		stop()
+		if err := <-stopped; err != nil {
+			t.Errorf("the worker stopped with %v", err)
+		}
+		return logs.String(), time.Since(start)
+	}
+
+	tempo := telemetrytest.NewReceiver(t)
+	_, normal := exit(tempo.URL)
+	spans := tempo.Spans()
+	for _, consumer := range []string{"email", "analytics"} {
+		id := ""
+		for _, s := range spans {
+			if s.Name == consumer+" consumer" && s.ParentID == callerSpan && s.Service == "worker" {
+				id = s.ID
+			}
+		}
+		queries := 0
+		for _, s := range spans {
+			if id != "" && s.ParentID == id {
+				queries++
+			}
+		}
+		if queries == 0 {
+			t.Errorf("no %s span under the caller's with Postgres spans under it: %+v", consumer, spans)
+		}
+	}
+	for _, s := range spans { // the hourly cleanup ran too
+		if s.TraceID != callerTrace {
+			t.Errorf("span %q belongs to no event", s.Name)
+		}
+	}
+
+	silent, err := net.Listen("tcp", "127.0.0.1:0") // accepts connections in its backlog and never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	log, hanging := exit("http://" + silent.Addr().String())
+	if extra := hanging - normal; extra < time.Second || extra > 2500*time.Millisecond {
+		t.Errorf("a hanging Tempo held the exit up for %v, want about 2 s", extra)
+	}
+	if n := strings.Count(log, "traces not sent"); n != 1 {
+		t.Errorf("%d lines about the lost spans, want 1", n)
 	}
 }
