@@ -322,7 +322,7 @@ ORDER BY v.variant
 2. The split check fails (R14): `invalid_split`.
 3. The z-test (R13). The p-value uses the pooled standard error, as `proportions_ztest` does by default. The interval uses the unpooled one, as `confint_proportions_2indep` does with `method='wald', compare='diff'`; its default method gives other digits.
 
-**The p-value decides, and the interval can disagree near 0.05.** The test assumes that there is no difference, and the interval doesn't, so their standard errors differ. For 1,869 of 18,691 against 237 of 2,077, `p` is 0.0433 and the interval runs from −0.0002 to 0.0284. Over 2,000,000 simulated experiments each, with a 10% baseline and a 2-point effect, they disagreed in 0.01% with an equal split and in up to 2.8% with 10% or 90%. One standard error for both would agree, but at those splits a pooled "95%" interval holds the true difference in 93% to 97% of experiments, and an unpooled test splits its 5% of false alarms into 2.1% and 3.0%.
+**The p-value decides, and the interval can disagree near 0.05.** The test assumes that there is no difference, and the interval doesn't, so their standard errors differ. For 1,869 of 18,691 against 237 of 2,077, `p` is 0.0433 and the interval runs from −0.0002 to 0.0284. Over 2,000,000 simulated experiments each, with a 10% baseline and a 2-point effect, they disagreed in under 0.05% with an equal split and in up to 2.8% with 10% or 90%. One standard error for both would agree, but at those splits a pooled "95%" interval holds the true difference in 93% to 97% of experiments, and an unpooled test splits its 5% of false alarms into 2.1% and 3.0%.
 
 For the smaller experiment above, asked weeks later, inside `data`:
 
