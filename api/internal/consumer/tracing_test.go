@@ -61,7 +61,7 @@ func (f *fixture) tracedPool(tp trace.TracerProvider) *pgxpool.Pool {
 // lines carry the request's ID. The relay itself adds no span (R11), and no
 // span or line holds the guest's address (R12).
 func TestTrace_R8_BookingReachesTheWorker(t *testing.T) {
-	f := newFixture(t, fixtureOpts{relay: true})
+	f := newFixture(t, fixtureOpts{exclusiveCatalog: true, relay: true}) // no other package's events reach its relay
 	topic := "t8-" + uniq()
 	cluster := newCluster(t, kfake.SeedTopics(1, topic))
 	tempo := telemetrytest.NewReceiver(t)
