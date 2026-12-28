@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -93,6 +94,10 @@ func ParseSearchParams(raw RawQuery, today time.Time) (SearchParams, error) {
 	city := strings.TrimSpace(raw.City)
 	if city == "" {
 		return SearchParams{}, &ValidationError{"city", "is required"}
+	}
+	// Postgres refuses both in a text value, which would turn bad input into a 500.
+	if !utf8.ValidString(city) || strings.ContainsRune(city, 0) {
+		return SearchParams{}, &ValidationError{"city", "must be valid UTF-8 text without NUL characters"}
 	}
 
 	stay, err := parseStay(raw.CheckIn, raw.CheckOut, today)

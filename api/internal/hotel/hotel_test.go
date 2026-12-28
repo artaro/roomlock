@@ -19,6 +19,10 @@ func TestParseSearchParams_R10_Validation(t *testing.T) {
 	}{
 		{"valid", "Bangkok", "2027-01-10", "2027-01-12", "2", ""},
 		{"city required", "  ", "2027-01-10", "2027-01-12", "2", "city"},
+		{"NUL in city", "a\x00b", "2027-01-10", "2027-01-12", "2", "city"},
+		{"city is only a NUL", "\x00", "2027-01-10", "2027-01-12", "2", "city"},
+		{"city is not UTF-8", "a\xffb", "2027-01-10", "2027-01-12", "2", "city"},
+		{"non-ASCII city is fine", "Orléans", "2027-01-10", "2027-01-12", "2", ""},
 		{"bad check-in", "Bangkok", "10/01/2027", "2027-01-12", "2", "checkIn"},
 		{"impossible check-in date", "Bangkok", "2027-02-30", "2027-03-02", "2", "checkIn"},
 		{"impossible check-out date", "Bangkok", "2027-02-27", "2027-02-30", "2", "checkOut"},
