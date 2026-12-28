@@ -6,7 +6,7 @@ inside them.
 
 A PR body (.github/pull_request_template.md):
   * opens with its `**Merge?**` line;
-  * has a `**What:**` line;
+  * has a `**What:**`, a `**Risk:**` and a `**Checked:**` line;
   * has at most 150 visible words.
 
 A review (`--review`; CONTRIBUTING.md, "Writing a review"):
@@ -40,7 +40,7 @@ COMMENT = re.compile(r"<!--.*?-->", re.S)
 # inline code (`<details>`) is text and is counted.
 DETAILS = re.compile(r"^[ \t]*<details\b.*?</details\s*>", re.S | re.I | re.M)
 ATTRIBUTION = re.compile(r"^_Requested by\b.*$", re.M)
-WHAT = re.compile(r"^\*\*What:\*\*", re.M)
+LABELS = ("What", "Risk", "Checked")
 FINDING = re.compile(r"^\d+\. \*\*(?:blocker|should-fix|nit)\b", re.M)
 WORD = re.compile(r"[A-Za-z0-9]")
 
@@ -59,8 +59,9 @@ def problems(body):
     found = []
     if not ATTRIBUTION.sub("", visible).lstrip().startswith("**Merge?**"):
         found.append("the body must open with its '**Merge?**' line; start from .github/pull_request_template.md")
-    if not WHAT.search(visible):
-        found.append("the body has no '**What:**' line; start from .github/pull_request_template.md")
+    for label in LABELS:
+        if not re.search(rf"^\*\*{label}:\*\*", visible, re.M):
+            found.append(f"the body has no '**{label}:**' line; start from .github/pull_request_template.md")
     n = words(visible)
     if n > VISIBLE_MAX:
         found.append(f"the body has {n} words outside <details>; the limit is {VISIBLE_MAX}. Cut or collapse the rest")

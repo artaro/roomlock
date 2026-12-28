@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_pr_body import problems, review_problems, words  # noqa: E402
 
+REST = "\n\n**Risk:** Low.\n\n**Checked:** Tests.\n"
 SCRIPT = pathlib.Path(__file__).resolve().parent / "check_pr_body.py"
 TEMPLATE = (pathlib.Path(__file__).resolve().parent.parent / ".github" / "pull_request_template.md").read_text()
 failures = 0
@@ -27,7 +28,8 @@ def details(n):
 def body(visible_words, extra="", details_words=0):
     """A PR body with exactly this many visible words, before `extra`."""
     head = "<!-- attribution -->\n_Requested by **Art**_\n\n**Merge?** Ready.\n\n**What:** "
-    return head + "word " * (visible_words - words(head.split("-->")[1])) + "\n" + extra + details(details_words)
+    fill = visible_words - words(head.split("-->")[1]) - words(REST)
+    return head + "word " * fill + REST + extra + details(details_words)
 
 
 def review(visible_words, findings=0):
@@ -49,12 +51,14 @@ expect("at limit", problems(body(150)), [])
 expect("over limit", len(problems(body(151))), 1)
 expect("collapsed", problems(body(20, details_words=2000)), [])
 
-# Merge? comes first, after the attribution line only; What must be there.
-expect("no attribution", problems("**Merge?** Ready.\n\n**What:** a fix.\n"), [])
-expect("Merge? not first", len(problems("**What:** a fix.\n\n**Merge?** Ready.\n")), 1)
-expect("old template", len(problems("## Summary\n\n- **What:** a fix.\n")), 2)
-expect("no What", len(problems("**Merge?** Ready.\n")), 1)
-expect("What only in Details", len(problems("**Merge?** Ready.\n<details>\n**What:** x\n</details>\n")), 1)
+# Merge? comes first, after the attribution line only; the other three must be there.
+expect("no attribution", problems("**Merge?** Ready.\n\n**What:** a fix." + REST), [])
+expect("Merge? not first", len(problems("**What:** a fix.\n\n**Merge?** Ready." + REST)), 1)
+expect("old template", len(problems("## Summary\n\n- **What:** a fix.\n")), 4)
+expect("no What", len(problems("**Merge?** Ready." + REST)), 1)
+expect("no Risk", len(problems(body(20).replace("**Risk:** ", ""))), 1)
+expect("no Checked", len(problems(body(20).replace("**Checked:** ", ""))), 1)
+expect("What only in Details", len(problems("**Merge?** Ready." + REST + "<details>\n**What:** x\n</details>\n")), 1)
 
 # A <details> mentioned in the text is not a block, so it doesn't hide the
 # text after it (review of #130).
@@ -71,6 +75,8 @@ expect("two findings at limit", review_problems(review(100, findings=2)), [])
 expect("two findings over", len(review_problems(review(101, findings=2))), 1)
 expect("four findings at limit", review_problems(review(180, findings=4)), [])
 expect("four findings over", len(review_problems(review(181, findings=4))), 1)
+expect("nits and blockers count too", review_problems(
+    review(180, findings=4).replace("should-fix", "nit", 2).replace("should-fix", "blocker", 1)), [])
 expect("verdict not first", len(review_problems("Review 1 of #171.\n\n**Clean: nothing to fix.**\n")), 1)
 
 

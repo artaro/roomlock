@@ -23,6 +23,7 @@
 
 - [ ] Self-check above is filled in, for every fix too
 - [ ] AI review findings fixed or answered, and logged in `docs/review-log.md`
+- [ ] Tests added or updated for new behaviour and for every bug fix, named by requirement ID where there is one
 - [ ] Spec updated, with a Changelog line, if what was built differs from it
 - [ ] Docs or ADR updated if a decision changed
 
