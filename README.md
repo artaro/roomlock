@@ -64,7 +64,7 @@ These are the design targets. Each is built and proven by the spec named in brac
 - **No overselling, enforced twice.** Inventory is stored per room type per night. Bookings lock exactly the nights they need inside one transaction, and a database `CHECK (held + booked <= total)` refuses an oversell even if application code is wrong. (spec 009)
 - **Idempotent writes.** Booking requests carry an `Idempotency-Key`, so retries and double clicks never create duplicates. (spec 009)
 - **Transactional outbox.** Events are written in the same transaction as the booking and relayed to Redpanda, so nothing is lost if the broker is down. (spec 012)
-- **Deterministic experiment assignment.** `hash(user, experiment)` picks a variant with no lookup; results use a two-proportion z-test. (spec 015)
+- **Deterministic experiment assignment.** `hash(experiment, visitor)` picks a variant with no lookup; results use a two-proportion z-test. (spec 015)
 
 ## Roadmap
 
