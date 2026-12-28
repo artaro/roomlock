@@ -33,7 +33,8 @@ check-specs:
 check-monitoring:
 	deploy/check-monitoring.sh
 
-# Checks a PR body's word limits (ADR 0006): make check-pr-body < body.md
+# Checks a PR body's shape and word limit (ADR 0006): make check-pr-body < body.md
+# For a review: python3 scripts/check_pr_body.py --review < review.md
 check-pr-body:
 	python3 scripts/check_pr_body.py
 	python3 scripts/test_check_pr_body.py
