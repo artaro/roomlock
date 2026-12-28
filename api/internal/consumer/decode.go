@@ -48,8 +48,9 @@ func (e *DecodeError) Error() string { return e.Reason }
 
 // Decode validates value against the booking event schema (format assertion
 // on) and parses it, also checking that occurredAt and the dates are real
-// (2026-02-30 is refused) and that Postgres can store every value, so nothing
-// that reaches the database can fail on a value and be retried forever.
+// (2026-02-30 is refused) and that Postgres can store each value, which it
+// would otherwise refuse on every retry. A daily total can still overflow, but
+// only from amounts far above any real booking.
 func Decode(value []byte) (Event, error) {
 	if !json.Valid(value) {
 		return Event{}, &DecodeError{Reason: "not valid JSON"}

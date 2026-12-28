@@ -194,6 +194,7 @@ A rule takes the strongest form that works: **a CI check** (can't be forgotten),
 | P12 | `design-gap` | #141 | PR template item (Self-check) | For every outside service that one request calls more than once (Redis, the broker, the payment provider), the self-check says what happens when some of those calls fail and the others work, and a test covers that mix. All calls failing is a different case. |
 | P13 | `concurrency` | #102 (blocker), #142 | CLAUDE.md rule | A step that must finish once it has started (a `COMMIT` that a later step depends on, cleanup, telling another system about a change) runs on a context detached from its caller, with a time limit, and a test cancels the caller at that step. |
 | P14 | `design-gap` | #172 | PR template item (Self-check) | For every workload a PR adds to `deploy/`, the self-check says what happens when one deploy gives it a pod that never becomes ready and the next deploy corrects it. The pod must recover without anyone working on the server, tried on a real cluster. |
+| P15 | `design-gap` | #176 | CI check ([`scripts/test_ci_changes.py`](scripts/test_ci_changes.py)) | A file outside `web/` or `api/` that code or a test there reads by a relative path (`../deploy/base/web.yaml`) runs that app's jobs when it changes. Paths built in pieces (`join("..", "api")`) aren't seen. |
 
 ### Triaged patterns
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Self-test for ci_changes.py (spec 007 R1, R3)."""
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -37,6 +38,7 @@ expect(["api/internal/hotel/doc.md"], docs_only=False, api=True, web=False)
 expect(["web/src/app/page.tsx"], web=True, api=False, deploy=False, everything=False)
 expect(["api/cmd/api/main.go"], api=True, web=False, deploy=False)
 expect(["api/openapi.yaml"], api=True, web=True, deploy=False, everything=False)  # the web job checks the generated types
+expect(["deploy/base/web.yaml"], web=True, deploy=True, api=False, everything=False)  # spec 014 R11 reads it
 expect(["api/go.sum"], api=True, deploy=True)
 expect(["web/package-lock.json"], web=True, deploy=True)
 expect(["web/Dockerfile"], web=True, deploy=True)
@@ -53,6 +55,22 @@ expect(["docs/x.md", "web/src/a.ts"], docs_only=False, web=True)
 # Nothing known changed: run everything
 expect([], everything=True, docs_only=False)
 expect(["", "  "], everything=True)
+
+# P15: a file of another area that web/ or api/ reads by a relative path, such
+# as "../deploy/base/web.yaml", must run that app's jobs when it changes.
+ROOT = SCRIPT.parent.parent
+OUTSIDE = re.compile(r"""(?:\.\./)+((?:api|web|deploy|docs)/[^\s"'`)]*)""")
+for app, found_at_least in (("web", 2), ("api", 1)):
+    reads = set()
+    for f in (ROOT / app).rglob("*"):
+        if f.suffix in (".ts", ".tsx", ".mjs", ".js", ".go") or f.name == "package.json":
+            if not {"node_modules", ".next"} & set(f.parts):
+                reads |= {p for p in OUTSIDE.findall(f.read_text()) if not p.startswith(app + "/")}
+    for p in reads:
+        expect([p], **{app: True})
+    if len(reads) < found_at_least:
+        failures += 1
+        print(f"FAIL {app}/ reads {sorted(reads)}: the search for outside files found fewer than {found_at_least}")
 
 # R3: --all on main
 out = subprocess.run([sys.executable, str(SCRIPT), "--all"], capture_output=True, text=True, input="docs/x.md\n").stdout
