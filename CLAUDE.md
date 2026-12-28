@@ -12,7 +12,8 @@ Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs
 
 ## Writing short ([ADR 0006](docs/adr/0006-short-prs-and-docs.md))
 
-- **PR bodies** follow [the template](.github/pull_request_template.md): Summary (What, Why, For Art) at most 150 words, at most 300 words outside `<details>`. Each finding, benchmarks and screenshots go in `<details>`. CI checks both (`scripts/check_pr_body.py`).
+- **PR bodies** follow [the template](.github/pull_request_template.md): Merge?, What, Risk, Checked, at most 150 words outside `<details>`. CI checks it (`scripts/check_pr_body.py`).
+- **Reviews** open with the verdict and fold the evidence: [Writing a review](CONTRIBUTING.md#writing-a-review). Run `python3 scripts/check_pr_body.py --review < review.md` before posting.
 - **Specs:** section 1 is the one-screen summary (rule P9).
 - **Docs:** rules here and in CONTRIBUTING.md, reasons in ADRs. Write each fact once and link to it.
 
