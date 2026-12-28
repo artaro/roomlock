@@ -27,10 +27,11 @@ Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs
 - **P10:** from spec 013 on, every test plan row fills in "Fails when": the wrong behaviour its test catches. Break the code once and watch each new test fail before review.
 - **P11:** from spec 021 on, where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated, or the order they must run in and what enforces it.
 
-## Enforced by CI (P5, P6)
+## Enforced by CI (P5, P6, P15)
 
 - **P5:** a spec's Status matches its BACKLOG.md row in the same PR; no `[BLOCKING]` question once Approved; a Done spec lists its Implementation PRs and fills in "11. Outcome"; from In review on, section 1 ends with "At a glance" (its Key decision, and its Result once Done).
 - **P6:** change `api/openapi.yaml` first, then the handler. `contract_test.go` fails on any response field, status or null the contract doesn't describe, and on a documented status with no test case.
+- **P15:** when code or a test in `web/` or `api/` reads a file outside its own folder, `scripts/ci_changes.py` counts that file as that app, so its jobs run when the file changes. `scripts/test_ci_changes.py` fails if it doesn't.
 
 ## Code rules (P7, P8, P12 to P14)
 

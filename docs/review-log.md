@@ -345,4 +345,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #175 | 015 | nit | missing-edge-test | R18's test covers only the API, not the consumer or `simulate` | A test for each, in PR 3 and PR 4 | - |
 | #175 | 015 | nit | docs-trail | ADR 0002 and BACKLOG's row for 016 still expect feature flags, which 015 leaves out | Both updated | - |
 | #175 | 015 | - | none | Review 2, of the fixes for review 1's 3 findings and 7 nits: no findings | - | - |
+| #176 | 007 | should-fix | design-gap | The change filter skips the `stack` job when only `deploy/base/web.yaml` changes, though a spec 014 test in that job reads the file's health check paths | The filter counts the file as `web`; the self-test now searches both apps for such files, new rule P15 | P15 |
+| #176 | 012 | nit | input-validation | `Decode`'s comment says no value can fail in Postgres, but two near-maximum prices overflow `booking_daily_stats.confirmed_revenue` and are retried forever | The comment names the exception; no real booking gets close | P2 |
+| #176 | 007 | nit | test-robustness | Review 2: the self-test's search takes an import of `../api/client` inside `web/src/lib/` for the Go app's folder, so a correct change would fail CI | The search keeps only paths that exist from the repository's root | - |
 <!-- review-log:end -->
