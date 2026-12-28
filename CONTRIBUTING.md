@@ -85,7 +85,7 @@ A fresh Claude reviewer thread reviews each PR before Art sees it, and posts its
 | --- | --- |
 | **Spec PR** | **Full review** against the [spec rules](docs/specs/README.md#rules): every requirement testable and consistent, numbers for non-functional ones, the design (SQL, API contract, edge cases) meeting the requirements, no `[BLOCKING]` questions. Every finding reported, small ones too. |
 | **Code PR** | **Light review** of the diff, inline comments, only high-confidence correctness problems, no nits. |
-| **Code PR for a risky spec** (auth, booking and holds, payment, production, and the pages that use them: specs 008, 009, 010, 011, 017 and 021) | Light review plus a security review, by the same thread. Search and other read-only endpoints skip it. This list is the only copy: a new risky spec is added here in its spec PR. |
+| **Code PR for a risky spec** (auth, booking and holds, payment, admin endpoints, production, and the pages that use them: specs 008, 009, 010, 011, 015, 017 and 021) | Light review plus a security review, by the same thread. Search and other read-only endpoints skip it. This list is the only copy: a new risky spec is added here in its spec PR. |
 | **Docs-only PR** changing no requirement (including a close-out), or a dependency bump with green CI | No AI review. |
 
 CI, not the reviewer, checks that every requirement has a test: [`scripts/check_spec_tests.py`](scripts/check_spec_tests.py) (`make check-specs`) fails if a Done spec has a requirement with no test plan row or names a test that doesn't exist. It also checks the spec paperwork (P5), length (P9) and the "Fails when" cells (P10). A Go test checks every handler response against `api/openapi.yaml` (P6).
