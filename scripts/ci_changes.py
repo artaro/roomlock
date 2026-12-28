@@ -4,7 +4,8 @@
 Reads changed file paths (one per line) on stdin and prints GitHub Actions
 outputs, one `name=true|false` per line:
 
-  api         api/**
+  api         api/**, and deploy/base/monitoring/**, whose metric names a Go
+              test checks (spec 014 R16)
   web         web/**
   deploy      deploy/**, any Dockerfile, the lockfiles
   everything  CI or shared tooling changed (.github/**, scripts/**, Makefile,
@@ -40,7 +41,7 @@ def classify(paths):
     for p in paths:
         name = p.rsplit("/", 1)[-1]
         matched = False
-        if p.startswith("api/"):
+        if p.startswith(("api/", "deploy/base/monitoring/")):
             out["api"] = matched = True
         if p.startswith("web/"):
             out["web"] = matched = True

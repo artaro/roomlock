@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: roomlock
+    type: file
+    allowUiUpdates: false # R16: git is the only place to change them
+    options:
+      path: /etc/grafana/dashboards

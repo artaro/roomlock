@@ -329,4 +329,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #166 | 014 | - | none | Light review of spec 014 PR 2 (request IDs, traces and log fields in the API, the exporter and its flush): no findings | - | - |
 | #169 | 002 | - | none | Light review of the hotel search fix (400 for a city with a NUL character or invalid UTF-8): no findings | - | - |
 | #170 | 014 | - | none | Light review of spec 014 PR 3 (traces and request IDs in the web app and the worker, the outbox `traceparent`, Traefik's header rule and its check): no findings | - | - |
+| #171 | 014 | - | none | Light review of spec 014 PR 4 (dashboards, objectives, alert rules and their tests, the local monitoring profile and its CI job): no findings | - | - |
 <!-- review-log:end -->
