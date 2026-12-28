@@ -38,7 +38,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --name-only "$BASE...$HEAD" | tee /dev/stderr | python3 scripts/ci_changes.py | tee -a "$GITHUB_OUTPUT"
+            # --no-renames lists a moved file's old path too, so the job that lost it also runs
+            git diff --no-renames --name-only "$BASE...$HEAD" | tee /dev/stderr | python3 scripts/ci_changes.py | tee -a "$GITHUB_OUTPUT"
           else
             python3 scripts/ci_changes.py --all | tee -a "$GITHUB_OUTPUT"
           fi

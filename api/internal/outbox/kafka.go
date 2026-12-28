@@ -41,6 +41,11 @@ func NewKafkaPublisher(brokers []string, topic string, logger *slog.Logger) (*Ka
 		// DisableIdempotentWrite, which is not used). Set here so a reader
 		// sees them.
 		kgo.RequiredAcks(kgo.AllISRAcks()),
+		// Without this, a record that may already have been sent ignores the
+		// batch's 5-second timeout and a shutdown, so Publish blocks for as
+		// long as the broker is gone. A retry can then store a record twice,
+		// which consumers already expect (R9).
+		kgo.AllowIdempotentProduceCancellation(),
 	)
 	if err != nil {
 		return nil, err

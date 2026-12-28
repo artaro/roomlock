@@ -55,7 +55,7 @@ sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
   --image=ghcr.io/artaro/roomlock-migrate:<live sha> --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"m","image":"ghcr.io/artaro/roomlock-migrate:<live sha>","args":["-database","postgres://roomlock:<password>@postgres:5432/roomlock?sslmode=disable","force","<last good version>"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
 ```
 
-**Rotate the deploy credential** (or after a suspected leak). Run `sudo k3s kubectl -n roomlock-staging delete secret deployer-token`, re-run the bootstrap, and paste the new kubeconfig into the `staging` Environment. A pod can mount the Postgres Secret, so rotate the database password too: run `ALTER USER roomlock PASSWORD '<new hex>'` in `psql`, then replace both keys of Secret `postgres` and run `kubectl rollout restart deploy/api`.
+**Rotate the deploy credential** (or after a suspected leak). Run `sudo k3s kubectl -n roomlock-staging delete secret deployer-token`, re-run the bootstrap, and paste the new kubeconfig into the `staging` Environment. A pod can mount the Postgres Secret, so rotate the database password too: run `ALTER USER roomlock PASSWORD '<new hex>'` in `psql`, then replace both keys of Secret `postgres` and run `kubectl -n roomlock-staging rollout restart deploy/api deploy/worker`, which both read the password when they start.
 
 **Staging has no data** (a new server or a lost volume). The next deploy seeds it (R24). To seed without deploying, run `sudo k3s kubectl -n roomlock-staging create job seed-now --from=cronjob/reseed`.
 
@@ -96,6 +96,8 @@ sudo k3s kubectl -n roomlock-staging exec postgres-0 -- psql -U roomlock -c \
 ```
 
 If a booking has no email after a minute, check the pipeline in order: `kubectl -n roomlock-staging get pods` (is `redpanda-0` ready?), `logs deploy/worker` (an `error` line names the topic, partition and offset of a bad message), and `SELECT count(*) FROM outbox_events WHERE published_at IS NULL` (rows that the API's relay hasn't published yet).
+
+**`redpanda-0` or `postgres-0` stays broken after a deploy that fixes it.** Kubernetes doesn't replace a StatefulSet's pod that never became ready, even when the new version is correct. Delete the pod, and it starts again from the fixed version with its data: `sudo k3s kubectl -n roomlock-staging delete pod redpanda-0`.
 
 ## 7. Drill: broker down
 

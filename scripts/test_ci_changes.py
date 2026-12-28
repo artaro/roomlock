@@ -36,6 +36,7 @@ expect(["api/internal/hotel/doc.md"], docs_only=False, api=True, web=False)
 # Single areas
 expect(["web/src/app/page.tsx"], web=True, api=False, deploy=False, everything=False)
 expect(["api/cmd/api/main.go"], api=True, web=False, deploy=False)
+expect(["api/openapi.yaml"], api=True, web=True, deploy=False, everything=False)  # the web job checks the generated types
 expect(["api/go.sum"], api=True, deploy=True)
 expect(["web/package-lock.json"], web=True, deploy=True)
 expect(["web/Dockerfile"], web=True, deploy=True)
