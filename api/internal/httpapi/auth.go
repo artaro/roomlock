@@ -182,7 +182,7 @@ func RequireAuth(store AuthService, now func() time.Time, logger *slog.Logger) f
 				return
 			}
 			if err != nil {
-				logger.Error("session lookup failed", "err", err)
+				logger.ErrorContext(r.Context(), "session lookup failed", "err", err)
 				writeError(w, http.StatusInternalServerError, "internal_error", nil)
 				return
 			}
@@ -244,13 +244,13 @@ func signUp(logger *slog.Logger, svc AuthService, now func() time.Time, secure b
 		}
 		hash, err := svc.Hash(r.Context(), password)
 		if err != nil {
-			logger.Error("hash password", "err", err)
+			logger.ErrorContext(r.Context(), "hash password", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}
 		token, tokenHash, err := auth.NewToken()
 		if err != nil {
-			logger.Error("new session token", "err", err)
+			logger.ErrorContext(r.Context(), "new session token", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}
@@ -261,7 +261,7 @@ func signUp(logger *slog.Logger, svc AuthService, now func() time.Time, secure b
 			return
 		}
 		if err != nil {
-			logger.Error("create user", "err", err)
+			logger.ErrorContext(r.Context(), "create user", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}
@@ -279,7 +279,7 @@ func logIn(logger *slog.Logger, svc AuthService, now func() time.Time, secure bo
 			return
 		}
 		fail := func(err error) {
-			logger.Error("log in", "err", err)
+			logger.ErrorContext(r.Context(), "log in", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 		}
 		u, err := svc.UserByEmail(r.Context(), email)
@@ -325,7 +325,7 @@ func logOut(logger *slog.Logger, svc AuthService, secure bool) http.HandlerFunc 
 	return func(w http.ResponseWriter, r *http.Request) {
 		if hash, state := extractSessionCookie(r); state == cookieValid {
 			if err := svc.DeleteSession(r.Context(), hash); err != nil {
-				logger.Error("delete session", "err", err)
+				logger.ErrorContext(r.Context(), "delete session", "err", err)
 				writeError(w, http.StatusInternalServerError, "internal_error", nil)
 				return
 			}
@@ -352,7 +352,7 @@ func getAdminSummary(logger *slog.Logger, svc AuthService, now func() time.Time)
 	return func(w http.ResponseWriter, r *http.Request) {
 		s, err := svc.AdminSummary(r.Context(), now())
 		if err != nil {
-			logger.Error("admin summary", "err", err)
+			logger.ErrorContext(r.Context(), "admin summary", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}

@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -27,6 +28,9 @@ type Config struct {
 	// MetricsPort serves GET /metrics (spec 014 R14). Empty means unset: no
 	// metrics port.
 	MetricsPort string
+	// TraceEndpoint is where traces are sent, a URL without a path (spec 014
+	// R14). Empty means unset: requests get IDs and no trace is sent.
+	TraceEndpoint string
 }
 
 // MaxKafkaBrokers is the most KAFKA_BROKERS entries accepted (spec 012 R16).
@@ -67,6 +71,9 @@ func Load() (Config, error) {
 	if n, err := strconv.Atoi(cfg.Port); err == nil && strconv.Itoa(n) == cfg.MetricsPort {
 		return Config{}, fmt.Errorf("METRICS_PORT %q: must be different from PORT", cfg.MetricsPort)
 	}
+	if cfg.TraceEndpoint, err = parseTraceEndpoint(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -77,10 +84,11 @@ type Worker struct {
 	KafkaBrokers    []string
 	ShutdownTimeout time.Duration
 	MetricsPort     string // as in Config; it also serves GET /healthz
+	TraceEndpoint   string // as in Config
 }
 
 // LoadWorker reads DATABASE_URL, then KAFKA_BROKERS, which the worker
-// requires (R16), then METRICS_PORT.
+// requires (R16), then METRICS_PORT and OTEL_EXPORTER_OTLP_ENDPOINT.
 func LoadWorker() (Worker, error) {
 	w := Worker{DatabaseURL: os.Getenv("DATABASE_URL"), ShutdownTimeout: 15 * time.Second}
 	if w.DatabaseURL == "" {
@@ -95,6 +103,9 @@ func LoadWorker() (Worker, error) {
 	}
 	w.KafkaBrokers = brokers
 	if w.MetricsPort, err = parseMetricsPort(os.Getenv("METRICS_PORT")); err != nil {
+		return Worker{}, err
+	}
+	if w.TraceEndpoint, err = parseTraceEndpoint(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")); err != nil {
 		return Worker{}, err
 	}
 	return w, nil
@@ -149,6 +160,25 @@ func parseMetricsPort(v string) (string, error) {
 	}
 	if err := checkPort(v); err != nil {
 		return "", fmt.Errorf("METRICS_PORT %q: %w", v, err)
+	}
+	return v, nil
+}
+
+// parseTraceEndpoint checks an OTEL_EXPORTER_OTLP_ENDPOINT value (spec 014
+// R14): empty means unset, else http:// or https://, a host, and nothing after
+// it but a port. The error leaves the value out, because it may hold a password.
+func parseTraceEndpoint(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || v != u.Scheme+"://"+u.Host {
+		return "", fmt.Errorf("OTEL_EXPORTER_OTLP_ENDPOINT must be http:// or https:// and a host, with no path, query or user")
+	}
+	if u.Host != u.Hostname() && !strings.HasSuffix(u.Host, "]") {
+		if err := checkPort(u.Port()); err != nil {
+			return "", fmt.Errorf("OTEL_EXPORTER_OTLP_ENDPOINT: %w", err)
+		}
 	}
 	return v, nil
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/artaro/roomlock/api/internal/hotel"
 	"github.com/artaro/roomlock/api/internal/telemetry"
@@ -38,11 +39,11 @@ func (h *moodyHotels) Search(ctx context.Context, p hotel.SearchParams) ([]hotel
 func measuredRouter() (http.Handler, *moodyHotels, *prometheus.Registry) {
 	reg, hotels := prometheus.NewRegistry(), &moodyHotels{entered: make(chan struct{})}
 	return NewRouter(Deps{
-		Logger:  quietLogger(),
-		DB:      fakePinger{},
-		Hotels:  hotels,
-		Now:     func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) },
-		Metrics: telemetry.HTTPMetrics(reg),
+		Logger:    quietLogger(),
+		DB:        fakePinger{},
+		Hotels:    hotels,
+		Now:       func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) },
+		Telemetry: telemetry.HTTPRequests(reg, sdktrace.NewTracerProvider()),
 	}), hotels, reg
 }
 

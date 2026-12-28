@@ -144,7 +144,7 @@ func createBooking(logger *slog.Logger, svc BookingService, now func() time.Time
 		case errors.Is(err, booking.ErrIdempotencyConflict):
 			writeError(w, http.StatusConflict, "idempotency_conflict", &FieldError{Field: "Idempotency-Key", Message: "this idempotency key was already used with different request parameters"})
 		case err != nil:
-			logger.Error("create booking", "hold_id", in.HoldID, "err", err)
+			logger.ErrorContext(r.Context(), "create booking", "hold_id", in.HoldID, "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 		default:
 			switch res.Outcome {
@@ -167,7 +167,7 @@ func listBookings(logger *slog.Logger, svc BookingService) http.HandlerFunc {
 		p, _ := auth.PrincipalFromContext(r.Context())
 		bs, err := svc.List(r.Context(), p.UserID)
 		if err != nil {
-			logger.Error("list bookings", "err", err)
+			logger.ErrorContext(r.Context(), "list bookings", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}
@@ -194,7 +194,7 @@ func getBooking(logger *slog.Logger, svc BookingService) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			logger.Error("get booking", "id", id, "err", err)
+			logger.ErrorContext(r.Context(), "get booking", "id", id, "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}
@@ -221,7 +221,7 @@ func cancelBooking(logger *slog.Logger, svc BookingService, now func() time.Time
 		case errors.Is(err, booking.ErrCancellationClosed):
 			writeError(w, http.StatusConflict, "cancellation_closed", nil)
 		case err != nil:
-			logger.Error("cancel booking", "id", id, "err", err)
+			logger.ErrorContext(r.Context(), "cancel booking", "id", id, "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 		default:
 			writeJSON(w, http.StatusOK, dataBody{Data: toBookingJSON(b)})
@@ -247,7 +247,7 @@ func releaseHold(logger *slog.Logger, svc HoldService, now func() time.Time) htt
 		case errors.Is(err, hold.ErrNotActive):
 			writeError(w, http.StatusConflict, "hold_not_active", nil)
 		case err != nil:
-			logger.Error("release hold", "id", id, "err", err)
+			logger.ErrorContext(r.Context(), "release hold", "id", id, "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 		default:
 			writeJSON(w, http.StatusOK, dataBody{Data: toHoldJSON(h)})

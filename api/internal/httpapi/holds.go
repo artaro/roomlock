@@ -98,7 +98,7 @@ func createHold(logger *slog.Logger, svc HoldService, now func() time.Time) http
 		case errors.Is(err, hold.ErrNoAvailability):
 			writeError(w, http.StatusConflict, "no_availability", nil)
 		case err != nil:
-			logger.Error("create hold", "err", err)
+			logger.ErrorContext(r.Context(), "create hold", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 		case res.Created:
 			writeJSON(w, http.StatusCreated, dataBody{Data: toHoldJSON(res.Hold)})
@@ -123,7 +123,7 @@ func getHold(logger *slog.Logger, svc HoldService, now func() time.Time) http.Ha
 			return
 		}
 		if err != nil {
-			logger.Error("get hold", "id", id, "err", err)
+			logger.ErrorContext(r.Context(), "get hold", "id", id, "err", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", nil)
 			return
 		}

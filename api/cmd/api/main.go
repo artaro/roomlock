@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/artaro/roomlock/api/events"
 	"github.com/artaro/roomlock/api/internal/auth"
@@ -46,10 +47,19 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
+	// Spec 014. Deferred first, so the last spans are sent after everything
+	// below has stopped (R13).
+	logger = slog.New(telemetry.LogHandler(logger.Handler()))
+	tracing, flushTraces, err := telemetry.StartTracing("api", cfg.TraceEndpoint, logger)
+	if err != nil {
+		return err
+	}
+	defer flushTraces(ctx)
+
 	// Wait up to 20 s for the database: less than the liveness probe's 30 s,
 	// so a slow Postgres after a reboot doesn't get this pod killed.
 	connectCtx, cancelConnect := context.WithTimeout(ctx, 20*time.Second)
-	pool, err := db.Connect(connectCtx, cfg.DatabaseURL)
+	pool, err := db.Connect(connectCtx, cfg.DatabaseURL, telemetry.PostgresTracer(tracing))
 	cancelConnect()
 	if err != nil {
 		return err
@@ -66,7 +76,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	accounts := auth.NewRepository(pool)
-	hotels, searchChanged, closeHotels := newHotels(pool, cfg.RedisAddr, telemetry.CacheLookups(reg), logger)
+	hotels, searchChanged, closeHotels, err := newHotels(pool, cfg.RedisAddr, telemetry.CacheLookups(reg), tracing, logger)
+	if err != nil {
+		return err
+	}
 	defer closeHotels() // after the wait below: the last expiry still reports to it
 	holds := hold.NewRepository(pool)
 	holds.SearchChanged = searchChanged
@@ -128,24 +141,27 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Holds:    holds,
 		Bookings: bookings,
 
-		Metrics: telemetry.HTTPMetrics(reg),
+		Telemetry: telemetry.HTTPRequests(reg, tracing),
 	})
 	return server.Serve(ctx, ln, handler, cfg.ShutdownTimeout, logger)
 }
 
 // newHotels returns hotel search and detail on pool, with spec 013's search
 // cache in front when addr (REDIS_ADDR) is set. searchChanged tells the cache
-// about a write; it is nil without a cache. onLookup counts cache lookups.
-// newHotels never waits for Redis (R10).
-func newHotels(pool *pgxpool.Pool, addr string, onLookup func(string), logger *slog.Logger) (hotels httpapi.Hotels, searchChanged func(context.Context, []string), closeCache func()) {
+// about a write; it is nil without a cache. onLookup counts cache lookups, and
+// tp traces calls to Redis. newHotels never waits for Redis (R10).
+func newHotels(pool *pgxpool.Pool, addr string, onLookup func(string), tp trace.TracerProvider, logger *slog.Logger) (hotels httpapi.Hotels, searchChanged func(context.Context, []string), closeCache func(), err error) {
 	repo := hotel.NewRepository(pool)
 	if addr == "" {
 		logger.Warn("search cache disabled")
-		return repo, nil, func() {}
+		return repo, nil, func() {}, nil
 	}
 	cache := searchcache.New(addr, repo, logger)
 	cache.OnLookup = onLookup
-	return cache, cache.SearchChanged, func() { _ = cache.Close() }
+	if err := cache.Trace(tp); err != nil {
+		return nil, nil, nil, err
+	}
+	return cache, cache.SearchChanged, func() { _ = cache.Close() }, nil
 }
 
 // startRelay runs spec 012's outbox relay on wg until ctx is done. Without

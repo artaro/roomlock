@@ -13,6 +13,10 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
+	"github.com/artaro/roomlock/api/internal/telemetry"
 )
 
 type fakePinger struct{ err error }
@@ -95,8 +99,9 @@ func TestRouter_R7_UnknownRouteIs404(t *testing.T) {
 // Spec 001 R8: one JSON log line per request with the agreed fields.
 func TestRouter_R8_LogsEachRequestAsJSON(t *testing.T) {
 	var buf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	get(t, NewRouter(Deps{Logger: logger, DB: fakePinger{}}), "/healthz")
+	logger := slog.New(telemetry.LogHandler(slog.NewJSONHandler(&buf, nil))) // spec 014 R7 adds request_id
+	get(t, NewRouter(Deps{Logger: logger, DB: fakePinger{},
+		Telemetry: telemetry.HTTPRequests(prometheus.NewRegistry(), sdktrace.NewTracerProvider())}), "/healthz")
 
 	var line map[string]any
 	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &line); err != nil {

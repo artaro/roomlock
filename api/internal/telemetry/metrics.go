@@ -1,6 +1,7 @@
 // Package telemetry holds the metrics of the API and the worker (spec 014
-// section 6.1). Every function takes the registry to use, so each process and
-// each test has its own.
+// section 6.1), and the request IDs, spans and log fields of the API (6.2).
+// Every function takes the registry or tracer provider to use, so each process
+// and each test has its own.
 package telemetry
 
 import (
@@ -20,6 +21,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Results of a search's cache lookup.
@@ -70,9 +74,11 @@ func Serve(port string, reg *prometheus.Registry, healthz http.Handler, logger *
 	return func() { _ = srv.Close() }, nil
 }
 
-// HTTPMetrics returns the middleware that counts each finished request once
-// (R2). It goes around the recoverer, so that a panic counts as 500.
-func HTTPMetrics(reg prometheus.Registerer) func(http.Handler) http.Handler {
+// HTTPRequests returns the middleware that gives each request its ID and span
+// (R7), and counts it once when it is finished (R2). It goes around the request
+// logger, which logs the ID, and the recoverer, so that a panic counts as 500.
+func HTTPRequests(reg prometheus.Registerer, tp trace.TracerProvider) func(http.Handler) http.Handler {
+	tracer := tp.Tracer(tracerName)
 	duration := promauto.With(reg).NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "roomlock_http_request_duration_seconds",
 		Help:    "Time to answer an HTTP request, by method, route and status code.",
@@ -81,14 +87,28 @@ func HTTPMetrics(reg prometheus.Registerer) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
-				next.ServeHTTP(w, r)
+				// An ID for its log lines, but no trace: rootSampler drops this kind (R11).
+				ctx, span := tracer.Start(r.Context(), "health check", trace.WithSpanKind(trace.SpanKindInternal))
+				defer span.End()
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 			start := time.Now()
+			ctx, span := tracer.Start(withCaller(r.Context(), r), "request", trace.WithSpanKind(trace.SpanKindServer))
+			defer span.End()
+			r = r.WithContext(ctx)
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
-			duration.WithLabelValues(methodLabel(r.Method), routeLabel(r), codeLabel(r.Context(), ww.Status())).
-				Observe(time.Since(start).Seconds())
+			method, route, code := methodLabel(r.Method), routeLabel(r), statusCode(ctx, ww.Status())
+			duration.WithLabelValues(method, route, strconv.Itoa(code)).Observe(time.Since(start).Seconds())
+			span.SetName(method + " " + route)
+			span.SetAttributes(
+				attribute.String("http.request.method", method),
+				attribute.String("http.route", route),
+				attribute.Int("http.response.status_code", code))
+			if code >= 499 { // what R17 counts as failed
+				span.SetStatus(codes.Error, "")
+			}
 		})
 	}
 }
@@ -117,14 +137,14 @@ func routeLabel(r *http.Request) string {
 	return route
 }
 
-func codeLabel(ctx context.Context, status int) string {
+func statusCode(ctx context.Context, status int) int {
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled): // nothing but the caller leaving cancels it before this
 		status = 499
 	case status == 0: // the handler wrote nothing, and net/http sends 200
 		status = http.StatusOK
 	}
-	return strconv.Itoa(status)
+	return status
 }
 
 // CacheLookups returns the function that counts one search by its result.

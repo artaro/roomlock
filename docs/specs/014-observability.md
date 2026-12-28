@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 001, 002, 006, 007, 008, 009, 010, 011, 012, 013, 021 |
-| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165) |
+| Implementation PRs | [#165](https://github.com/artaro/roomlock/pull/165), [#166](https://github.com/artaro/roomlock/pull/166) |
 
 ## 1. Summary
 
@@ -167,7 +167,7 @@ sequenceDiagram
       tracestate: ""
 ```
 
-**API.** A middleware replaces chi's `RequestID`: it reads `traceparent`, starts the request span and records the metric. A small `slog.Handler` adds `request_id` from the context, so handlers log with `logger.ErrorContext(r.Context(), …)`. None does today.
+**API.** A middleware replaces chi's `RequestID`: it reads `traceparent`, starts the request span and records the metric. A small `slog.Handler` adds `request_id` from the context, so handlers log with `logger.ErrorContext(r.Context(), …)`. A panic becomes a log line too, instead of text on stderr. A health check gets an ID but no span.
 
 **Postgres and Redis.** `otelpgx` records SQL text with its `$1` placeholders, not the values. `redisotel` records whole commands by default, so the prototype put a stored 5 kB page in a span; `WithDBStatement(false)` keeps only the command's name (R12).
 
@@ -175,7 +175,7 @@ sequenceDiagram
 
 **The outbox.** `traceparent TEXT` is nullable and has no `CHECK`: a bad value must never roll back a booking. `writeEvent` stores the current context, or `NULL` without one (the reconciler). The relay copies it to a Kafka header, or adds none for `NULL`; the message body (012 R3) doesn't change. The consumer's span has the booking request as its parent.
 
-**Tempo down (R13).** A wrapper around each Go exporter logs an error at most once a minute and returns none, so the SDK has nothing to report through its global error handler. The web app's exporter fails silently. In the prototype, pages took the same time with Tempo closed or hanging.
+**Tempo down (R13).** A wrapper around each Go exporter logs an error at most once a minute and returns none, so the SDK has nothing to report through its global error handler. Each batch is tried once: the exporter's own retries would hold up its only sender for a minute while the queue fills. The web app's exporter fails silently. In the prototype, pages took the same time with Tempo closed or hanging.
 
 **Shutdown (P13).** The last flush runs after the server and the loops have stopped, on `context.WithoutCancel` with a 2-second limit. The API then needs at most 5 + 10 + 2 of its 20 seconds, the worker 5 + 5 + 2. The web app has no flush: it sends its spans every second, so 007's 5-second pause before `SIGTERM` covers them. In the prototype, spans 2 seconds old had arrived, and newer ones were lost.
 
@@ -319,7 +319,7 @@ Two API processes of one commit, with neither variable and with both, Tempo runn
 ## 9. Tasks
 
 - [x] PR 1: metrics, their port and the worker's `/healthz` (R1 to R6, and R14 for `METRICS_PORT`). 012 R16's "reads no other variable" gets a pointer here.
-- [ ] PR 2: request IDs, spans and logs in the Go API, with the exporter, sampler and flush (R7, R11 to R15).
+- [x] PR 2: request IDs, spans and logs in the Go API, with the exporter, sampler and flush (R7, R11 to R15).
 - [ ] PR 3: the web app's spans, Traefik's header rule and its check, migration `000007` and the worker's spans (R7 to R10, and R11 to R14 for the web, with the new probe path).
 - [ ] PR 4: rules and their tests, dashboards, the Compose profile and the CI step (R16 to R18, R23).
 - [ ] PR 5: staging: manifests, the two variables, the service account, the budget, checks, runbook and drill (R16, R19 to R22). 012 R21 gets a pointer to R20. After merging, Art re-runs `bootstrap.sh`; until then Prometheus has no pod.
@@ -360,3 +360,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-26: Review 1 (6 should-fix, 6 nits). R8 is limited to searches that run their own query and bookings settled in their own request. New probe path for the web app (R11), idle and never-committed cases in the rules (R17, R18), and tests for the web app without Tempo (R13) and for routes to monitoring (R21).
 - 2026-12-26: Review 2 was clean (3 nits, fixed). Status set to Approved; Art approves by merging.
 - 2026-12-26: Implementing (PR 1, #165). No requirement changed.
+- 2026-12-26: PR 2 (#166). No requirement changed. 6.2 now says that a batch of spans is tried once, that a panic is a log line, and that a health check has an ID.
