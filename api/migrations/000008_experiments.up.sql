@@ -37,8 +37,10 @@ CREATE TABLE visitor_bookings (
 );
 CREATE INDEX visitor_bookings_visitor_idx ON visitor_bookings (visitor_id, occurred_at);
 
-ALTER TABLE bookings ADD COLUMN visitor_id UUID; -- NULL without a valid header (R5)
-
 ALTER TABLE processed_events DROP CONSTRAINT processed_events_consumer_check;
 ALTER TABLE processed_events ADD CONSTRAINT processed_events_consumer_check
     CHECK (consumer IN ('email', 'analytics', 'experiments'));
+
+-- Last, because it locks bookings: the running worker locks processed_events
+-- first and then bookings, so the other order can deadlock with it.
+ALTER TABLE bookings ADD COLUMN visitor_id UUID; -- NULL without a valid header (R5)

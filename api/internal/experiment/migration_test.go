@@ -3,8 +3,11 @@ package experiment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -167,5 +170,86 @@ func TestMigration_R1_ExperimentsUpAndDown(t *testing.T) {
 	fill()
 	if got := code(addEvent, "other"); got != refused {
 		t.Errorf("unknown consumer: code %q, want %s", got, refused)
+	}
+}
+
+// Spec 015 R1: a deploy migrates while the old worker runs. The email
+// consumer locks processed_events and then bookings (the foreign key of
+// sent_emails), so a migration that locks them the other way round can be
+// cancelled as a deadlock, which blocks every later deploy. The test stops a
+// consumer between its two locks. It has its own database, so it needs no
+// test lock.
+func TestMigration_R1_NoDeadlockWithTheWorker(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, url)
+	must(err)
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	name := fmt.Sprintf("roomlock_experiment_%d", time.Now().UnixNano())
+	_, err = admin.Exec(ctx, "CREATE DATABASE "+name)
+	must(err)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	})
+	connect := func() *pgx.Conn {
+		t.Helper()
+		cfg := admin.Config().Copy()
+		cfg.Database = name
+		conn, err := pgx.ConnectConfig(ctx, cfg)
+		must(err)
+		return conn // closed by DROP DATABASE ... WITH (FORCE)
+	}
+	migrator, worker := connect(), connect()
+	run := func(file string) error {
+		sql, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		// Without arguments, a file runs as one transaction, as in a deploy.
+		_, err = migrator.Exec(ctx, string(sql))
+		return err
+	}
+	const up, down = "../../migrations/000008_experiments.up.sql", "../../migrations/000008_experiments.down.sql"
+	files, err := filepath.Glob("../../migrations/*.up.sql") // sorted
+	must(err)
+	for _, file := range files {
+		if file == up {
+			break // the schema that the old worker runs on
+		}
+		must(run(file))
+	}
+
+	for _, file := range []string{up, down} {
+		tx, err := worker.Begin(ctx)
+		must(err)
+		_, err = tx.Exec(ctx, `INSERT INTO processed_events (consumer, event_id) VALUES ('email', gen_random_uuid())`)
+		must(err)
+		done := make(chan error, 1)
+		go func() { done <- run(file) }()
+		for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+			must(admin.QueryRow(ctx, `SELECT cardinality(pg_blocking_pids($1::int)) > 0`, migrator.PgConn().PID()).Scan(&waiting))
+		}
+		// The lock that the foreign key takes; it needs no row to conflict.
+		_, workerErr := tx.Exec(ctx, `SELECT FROM bookings FOR KEY SHARE`)
+		if workerErr == nil {
+			workerErr = tx.Commit(ctx)
+		} else {
+			_ = tx.Rollback(ctx)
+		}
+		if err := <-done; err != nil || workerErr != nil {
+			t.Fatalf("%s: migration %v, worker %v; want both to succeed", filepath.Base(file), err, workerErr)
+		}
 	}
 }

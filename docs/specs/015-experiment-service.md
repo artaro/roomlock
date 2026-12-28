@@ -166,10 +166,11 @@ CREATE TABLE visitor_bookings (
 );
 CREATE INDEX visitor_bookings_visitor_idx ON visitor_bookings (visitor_id, occurred_at);
 
-ALTER TABLE bookings ADD COLUMN visitor_id UUID; -- NULL without a valid header (R5)
 ALTER TABLE processed_events DROP CONSTRAINT processed_events_consumer_check;
 ALTER TABLE processed_events ADD CONSTRAINT processed_events_consumer_check
     CHECK (consumer IN ('email', 'analytics', 'experiments'));
+-- Last: the running worker locks processed_events first, then bookings.
+ALTER TABLE bookings ADD COLUMN visitor_id UUID; -- NULL without a valid header (R5)
 ```
 
 Down: delete the `experiments` rows of `processed_events`, restore the old check, and drop the column and the three tables. Up, down, up ran on a seeded database. After `seed -reset`, one booking was gone and all 3 experiments, 109,001 exposures and 18,799 visitors' bookings were still there.
@@ -408,6 +409,7 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 | Requirement | How it is proven | Test name or measurement | Fails when |
 | --- | --- | --- | --- |
 | R1 | Up, down and up again, with rows from each consumer; the seed's `-reset` | `TestMigration_R1_ExperimentsUpAndDown`, `TestSeed_R1_ResetKeepsExperiments` | Down fails on a used table, or a foreign key lets the reseed delete results |
+| R1 | The migration, up and down, against a worker stopped between its locks on `processed_events` and `bookings` | `TestMigration_R1_NoDeadlockWithTheWorker` | A deploy can deadlock with the worker and block every later one |
 | R2 | 6.2's table; 1,000,000 visitors from a fixed seed | `TestAssign_R2_KnownBuckets`, `TestAssign_R2_SplitsEvenlyAndIndependently` | The hash changes, or leaves out the key |
 | R3 | HTTP on its own database: none, two running, one stopped | `TestAssignments_R3_RunningExperimentsOnly` | A stopped one is listed, `null` replaces `[]`, or a row is written |
 | R4 | HTTP: first, repeated, 50 at once, unknown, stopped, a repeat after the stop, and a stop between the read and the insert (`409`) | `TestExposure_R4_FirstOneCounts`, `TestExposure_R4_UnknownAndStopped` | A repeat moves the time or fails, or a stopped experiment grows or answers `204` |
@@ -432,7 +434,7 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 
 **Isolation (P11).** Tests run in parallel on one Postgres.
 
-- Each test makes its own experiment keys and visitor IDs, and reads only those. R3's list shows every running experiment, so that test gets its own database, like `TestAPI_R4_WritesReachTheCache`.
+- Each test makes its own experiment keys and visitor IDs, and reads only those. R3's list shows every running experiment, so that test gets its own database, like `TestAPI_R4_WritesReachTheCache`. So does the deadlock test of R1.
 - Every test that uses these tables holds catalog lock `20091` shared. The migration and seed tests hold it exclusively. Relay tests then take `20093`, as in 012.
 - Results take the time as an argument, so no test waits or changes a clock that others use.
 
@@ -480,3 +482,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 - 2026-12-28: Review 1's 3 findings and 7 nits fixed ([PR #175](https://github.com/artaro/roomlock/pull/175)): how an exposure tells a repeat from a stop (6.2), a repeatable test for R16, when the interval and the p-value disagree (6.4), and exact wording in R8, R9, R12, R13, R16 and R18.
 - 2026-12-28: Review 2 was clean. Status set to Approved; Art approves by merging.
 - 2026-12-28: Implementing (PR 1, #182). No requirement changed.
+- 2026-12-28: PR 1's review: migration `000008` changes `bookings` last (6.1), so it can't deadlock with the running worker. Section 8 gains its test.
