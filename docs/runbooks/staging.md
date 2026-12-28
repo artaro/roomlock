@@ -19,7 +19,7 @@ deploy/bootstrap.sh ubuntu@<server ip> staging.<domain> <your email>
 
 It opens the server's own firewall (Oracle images reject everything but SSH) and installs k3s and cert-manager at the pinned versions. It then creates the namespace, the deployer credential and the Let's Encrypt issuers, and generates the Postgres password, which never leaves the server. Finally it proves a test certificate can be issued, and prints a kubeconfig between two marker lines. Running it again changes only what differs from the repository.
 
-A deploy never applies `deploy/cluster/`, so after a merge that changes it, pull `main` and run the same command again. The printed kubeconfig is the same as before, so GitHub needs no change. For `traefik-config.yaml` (spec 021), k3s updates Traefik's service in the background within about a minute; new connections may fail for a few seconds meanwhile. Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `021 R3: Traefik keeps the client address` must pass.
+A deploy never applies `deploy/cluster/`, so after a merge that changes it, pull `main` and run the same command again. The printed kubeconfig is the same as before, so GitHub needs no change. For `traefik-config.yaml` (spec 021), k3s updates Traefik's service in the background within about a minute; new connections may fail for a few seconds meanwhile. For `prometheus.yaml` (spec 014), Prometheus has no pod until this has run once; [section 9](#9-open-the-dashboards) says how to start it at once. Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `021 R3: Traefik keeps the client address` must pass.
 
 Then, in GitHub:
 
@@ -29,7 +29,13 @@ Then, in GitHub:
 ## 3. Check it
 
 - From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC, and that the sign-in limit refuses an 11th attempt).
-- On the server (`sudo`): copy `deploy/` over and run `deploy/verify-staging.sh admin`. It checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, that a search on the site is stored in Redis, and that Traefik keeps the client's address.
+- On the server, from a fresh copy of the repository:
+
+  ```bash
+  d=$(mktemp -d) && git clone --depth 1 https://github.com/artaro/roomlock "$d" && sudo bash "$d/deploy/verify-staging.sh" admin
+  ```
+
+  It takes a few minutes and checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, that a search on the site is stored in Redis, and that Traefik keeps the client's address. For monitoring, it checks that every metric on the dashboards exists, that nobody can edit them or reach them from outside, and what Prometheus may read. Last, it restarts Prometheus and Tempo and looks for older data, so the dashboards have a gap of about a minute.
 
 ## 4. Fix things
 
@@ -124,3 +130,36 @@ $k rollout status deploy/redis --timeout=120s
 Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `013 R13: search pages are cached in Redis` passes once the API uses Redis again, which takes at most 5 seconds. The drill passes when the search, the hold and that check all work. Record the result in the spec's section 11.
 
 A deploy sets `replicas` back to 1, so don't merge during the drill. Redis restarting by itself is harmless: it comes back empty and fills again.
+
+## 9. Open the dashboards
+
+Grafana, Prometheus and Tempo (spec 014) have no address on the internet. This command, on your computer, opens a tunnel to Grafana until you press Ctrl+C:
+
+```bash
+ssh -t -L 3001:127.0.0.1:3001 ubuntu@<server ip> sudo k3s kubectl -n roomlock-staging port-forward service/grafana 3001:3000
+```
+
+Then open http://localhost:3001. There is no sign-in, and nobody can change anything: the dashboards are files in `deploy/base/monitoring/dashboards/`. Start with **Overview**, which lists the alerts that fire; nobody is told about them until spec 017. To follow one request, copy the `request_id` from a line of the API's, the worker's or the web app's log into the box on **Requests**.
+
+**Every panel says "No data".** Prometheus has no pod before the first bootstrap that knows its service account ([section 2](#2-bootstrap-k3s-once-and-after-changing-deployversionsenv-or-deploycluster)). After that bootstrap, Kubernetes can wait up to 17 minutes before it tries again. To start it at once, run on the server:
+
+```bash
+sudo k3s kubectl -n roomlock-staging rollout restart statefulset/prometheus
+```
+
+## 10. Drill: monitoring down
+
+This is spec 014 R22: the site works while Prometheus, Tempo and Grafana are all off. Run it on the server, with a signed-in test account on the site.
+
+```sh
+k="sudo k3s kubectl -n roomlock-staging"
+$k scale deploy/grafana statefulset/prometheus statefulset/tempo --replicas=0
+$k wait --for=delete pod/prometheus-0 pod/tempo-0 --timeout=90s
+# On the site: search a city, open a hotel and reserve a room. The results and the checkout page must appear.
+$k logs deploy/api --since=5m | grep 'traces not sent'    # at most one line a minute, not one per request
+$k scale deploy/grafana statefulset/prometheus statefulset/tempo --replicas=1
+$k rollout status statefulset/prometheus --timeout=120s
+$k rollout status statefulset/tempo --timeout=120s
+```
+
+The drill passes when the search and the hold work. Record the result in the spec's section 11. The dashboards keep their data from before the drill and show a gap for it. A deploy sets `replicas` back to 1, so don't merge during the drill.

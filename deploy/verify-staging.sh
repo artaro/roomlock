@@ -132,19 +132,25 @@ sign_in_limit_holds() {
   return 1
 }
 
-# Asks for a hotel that doesn't exist with a chosen request ID, then finds that request
-# in the API's log: it must be there, under another ID.
-visitor_cannot_choose_id() {
-  local id chosen line _
+# request_log <curl option...>: opens the page of a hotel that doesn't exist and prints
+# that request's line from the API's log. The random ID finds it among other visitors'.
+request_log() {
+  local id line="" _
   id=$(shuf -i 100000000000000000-999999999999999999 -n 1)
-  chosen=$(openssl rand -hex 16)
-  curl -sS -o /dev/null --max-time 15 -H "traceparent: 00-$chosen-00f067aa0ba902b7-01" -H "tracestate: visitor=1" \
-    "$BASE/hotels/$id" || return 1
+  curl -sS -o /dev/null --max-time 15 "$@" "$BASE/hotels/$id" || return 1
   for _ in $(seq 10); do
     line=$(kubectl -n "$NS" logs -l app=api -c api --since=5m --tail=-1 | grep -F "\"path\":\"/hotels/$id\"") && break
     sleep 1
   done
   [ -n "$line" ] || { echo "the API logged no request for /hotels/$id"; return 1; }
+  echo "$line"
+}
+
+# Sends a chosen request ID: the API's log must have the request, under another ID.
+visitor_cannot_choose_id() {
+  local chosen line
+  chosen=$(openssl rand -hex 16)
+  line=$(request_log -H "traceparent: 00-$chosen-00f067aa0ba902b7-01" -H "tracestate: visitor=1") || { echo "$line"; return 1; }
   echo "$line"
   grep -Eq '"request_id":"[0-9a-f]{32}"' <<<"$line" || { echo "the line has no request ID"; return 1; }
   ! grep -qF "$chosen" <<<"$line"
@@ -153,7 +159,7 @@ visitor_cannot_choose_id() {
 only_public_ports() {
   local ip port open=()
   ip=$(getent ahostsv4 "$HOST" | awk 'NR==1{print $1}')
-  for port in 22 80 443 6443 3000 5432 8080 10250 30000; do
+  for port in 22 80 443 3000 3200 4318 5432 6443 8080 9090 9464 10250 30000; do
     if timeout 3 bash -c "</dev/tcp/$ip/$port" 2>/dev/null; then open+=("$port"); fi
   done
   echo "open: ${open[*]}"
@@ -262,8 +268,8 @@ memory_budget() {
   limits=$(kubectl -n "$NS" get deploy,statefulset -o jsonpath='{range .items[*]}{range .spec.template.spec.containers[*]}{.resources.limits.memory}{"\n"}{end}{end}' |
     awk '/Mi$/{s+=$1} /Gi$/{s+=$1*1024} END{print s}')
   used=$(kubectl top node --no-headers | awk '{v=$4; if (v ~ /Gi$/) v=v*1024; sub(/Mi$/,"",v); s+=v} END{print int(s)}')
-  echo "limits ${limits} Mi (max 2560), node in use ${used} Mi (max 4608)"
-  [ "$limits" -le 2560 ] && [ "$used" -le 4608 ]
+  echo "limits ${limits} Mi (max 3584), node in use ${used} Mi (max 5632)" # spec 014 R20's numbers
+  [ "$limits" -le 3584 ] && [ "$used" -le 5632 ]
 }
 
 topic_has_3_partitions() {
@@ -295,6 +301,106 @@ traefik_keeps_client_address() {
   [ "$policy" = Local ]
 }
 
+# in_cluster <service:port> <path>: GET from a Service that has no way in from outside,
+# through the Kubernetes API. Fails on any status but 2xx.
+in_cluster() { kubectl get --raw "/api/v1/namespaces/$NS/services/$1/proxy$2"; }
+
+search_page() { curl -fsS -o /dev/null --max-time 15 "$BASE/search?city=Bangkok&checkIn=$(utc_date 7)&checkOut=$(utc_date 9)&guests=2"; }
+
+# Every metric that the dashboards and the rules name has been seen in the last hours.
+# The objectives need requests between two scrapes, so this searches until they exist.
+metrics_exist() {
+  local wanted found missing="" _
+  wanted=$(cat "$here"/base/monitoring/dashboards/*.json "$here/base/monitoring/rules.yaml" |
+    grep -oE '\b(roomlock[_:]|redpanda_kafka_|traefik_|certmanager_|container_(memory|spec|fs)_)[a-z0-9_:]+' | sort -u)
+  [ "$(wc -l <<<"$wanted")" -ge 20 ] || { echo "found too few metric names in $here/base/monitoring: $wanted"; return 1; }
+  for _ in $(seq 12); do
+    search_page || return 1
+    found=$(in_cluster prometheus:9090 "/api/v1/label/__name__/values?start=$(date -d '-1 hour' +%s)" | grep -oE '"[a-z0-9_:]+"' | tr -d '"') || return 1
+    missing=$(grep -vxF -f <(printf '%s\n' "$found") <<<"$wanted") || return 0
+    sleep 15
+  done
+  echo "not in Prometheus: $missing"
+  return 1
+}
+
+nobody_can_edit() {
+  local count code
+  count=$(in_cluster grafana:3000 "/api/search?type=dash-db" | grep -o '"type":"dash-db"' | wc -l)
+  [ "$count" -eq 3 ] || { echo "a visitor sees $count dashboards, want 3"; return 1; }
+  code=$(kubectl -n "$NS" exec deploy/grafana -- curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+    -d '{"dashboard":{"title":"check"},"overwrite":true}' http://localhost:3000/api/dashboards/db) || return 1
+  echo "saving a dashboard answered $code, want 403"
+  [ "$code" = 403 ]
+}
+
+dashboards_work() { metrics_exist && nobody_can_edit; }
+
+no_way_in() {
+  local name type routes bad=0
+  for name in prometheus tempo grafana; do
+    type=$(kubectl -n "$NS" get service "$name" -o jsonpath='{.spec.type}') || return 1
+    [ "$type" = ClusterIP ] || { echo "service $name is a $type"; bad=1; }
+  done
+  # Every Service name in every route of the cluster, one route a line.
+  routes=$(kubectl get ingresses.networking.k8s.io,ingressroutes.traefik.io,ingressroutetcps.traefik.io,ingressrouteudps.traefik.io -A \
+    -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}: {..service.name} {..services[*].name}{"\n"}{end}') || return 1
+  echo "$routes"
+  grep -q '^Ingress/web: web' <<<"$routes" || { echo "the site's own route isn't in the list"; return 1; }
+  ! grep -E ': .*\b(prometheus|tempo|grafana)\b' <<<"$routes" && [ "$bad" = 0 ]
+}
+
+prometheus_scope() {
+  local bad=0 v as="--as=system:serviceaccount:$NS:prometheus"
+  for v in "list nodes" "get nodes --subresource=metrics"; do
+    # shellcheck disable=SC2086
+    can $v "$as" || { echo "should be allowed: $v (re-run bootstrap.sh)"; bad=1; }
+  done
+  for v in "get nodes --subresource=proxy" "create nodes --subresource=proxy" "patch nodes" "get secrets" "list pods" \
+    "create pods" "create pods --subresource=exec" "get configmaps"; do
+    # shellcheck disable=SC2086
+    can $v "$as" -n "$NS" && { echo "should be refused: $v"; bad=1; }
+  done
+  return $bad
+}
+
+# has_sample <time>: Prometheus knows whether the API answered at that time.
+has_sample() { [[ "$(in_cluster prometheus:9090 "/api/v1/query?query=up%7Bjob%3D%22api%22%7D&time=$1")" = *'"value":'* ]]; }
+
+# has_trace <request ID>: Tempo has it, within 40 seconds.
+has_trace() {
+  local _
+  for _ in $(seq 20); do
+    [[ "$(in_cluster tempo:3200 "/api/traces/$1" 2>/dev/null)" = *'"spanId"'* ]] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# Restarts Prometheus and Tempo, then finds a sample and a trace from before.
+monitoring_survives_restart() {
+  local want settings line id at name
+  settings=$(in_cluster prometheus:9090 /api/v1/status/runtimeinfo && in_cluster tempo:3200 /status/config) || return 1
+  # Prometheus writes "1GB" as 1GiB. Tempo has the retention in two places.
+  for want in '"storageRetention":"15d or 1GiB"' 'rate_limit_bytes: 20000$' 'burst_size_bytes: 2000000$'; do
+    grep -qE "$want" <<<"$settings" || { echo "not set: $want"; return 1; }
+  done
+  [ "$(grep -cE '^ +block_retention: 168h0m0s$' <<<"$settings")" -eq 2 ] || { echo "Tempo doesn't keep 7 days"; return 1; }
+
+  line=$(request_log) || { echo "$line"; return 1; }
+  id=$(sed -n 's/.*"request_id":"\([0-9a-f]\{32\}\)".*/\1/p' <<<"$line")
+  [ -n "$id" ] || { echo "no request ID in: $line"; return 1; }
+  has_trace "$id" || { echo "Tempo didn't get trace $id"; return 1; }
+  at=$(date +%s)
+  has_sample "$at" || { echo "Prometheus has no sample of the API"; return 1; }
+
+  kubectl -n "$NS" delete pod prometheus-0 tempo-0 --timeout=120s || return 1
+  for name in prometheus tempo; do
+    kubectl -n "$NS" rollout status "statefulset/$name" --timeout=180s || return 1
+  done
+  has_sample "$at" || { echo "the sample from before the restart is gone"; return 1; }
+  has_trace "$id" || { echo "trace $id from before the restart is gone"; return 1; }
+}
 admin() {
   check "007 R17: a privileged pod is refused" privileged_refused
   check "007 R18: postgres secret exists and is not in git" secret_not_in_git
@@ -305,6 +411,11 @@ admin() {
   check "012 R21: booking-events exists with 3 partitions" topic_has_3_partitions
   check "013 R13: search pages are cached in Redis" search_is_cached
   check "021 R3: Traefik keeps the client address" traefik_keeps_client_address
+  check "014 R16: every metric exists and nobody can edit" dashboards_work
+  check "014 R21: monitoring has no way in from outside" no_way_in
+  check "014 R21: Prometheus can only read node metrics" prometheus_scope
+  # Last, because it restarts two pods that the checks above read.
+  check "014 R19: metrics and traces survive a restart" monitoring_survives_restart
 }
 
 case "${1:-}" in

@@ -1,0 +1,24 @@
+# What only a cluster has to read (spec 014 section 6.3). prometheus.yaml includes this file
+# where it is mounted, which is on staging and not in Docker Compose.
+scrape_configs:
+  # Memory of every container, and the node's disk, from the kubelet. The token goes only
+  # to a kubelet whose certificate the cluster's own CA signed.
+  - job_name: node
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    kubernetes_sd_configs:
+      - role: node
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    metric_relabel_configs: # of thousands of series, the four metrics that rules.yaml uses
+      - source_labels: [__name__]
+        regex: container_memory_working_set_bytes|container_spec_memory_limit_bytes|container_fs_usage_bytes|container_fs_limit_bytes
+        action: keep
+  - job_name: traefik # its Service comes from deploy/cluster/traefik-config.yaml
+    static_configs:
+      - targets: [traefik-metrics.kube-system:9100]
+  - job_name: cert-manager
+    static_configs:
+      - targets: [cert-manager.cert-manager:9402]

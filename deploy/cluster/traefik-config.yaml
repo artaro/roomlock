@@ -1,5 +1,10 @@
-# Keeps each visitor's real address (spec 021 R3). With k3s's default, Cluster, the
+# Our settings for the cluster's Traefik.
+#
+# externalTrafficPolicy keeps each visitor's real address (spec 021 R3). With k3s's default, Cluster, the
 # node rewrites it to a cluster address, so every visitor looks like the same client.
+#
+# metrics adds the Service that Prometheus reads (spec 014); Traefik counts already.
+#
 # k3s merges these values into its own Traefik chart and keeps them across upgrades.
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
@@ -11,3 +16,7 @@ spec:
     service:
       spec:
         externalTrafficPolicy: Local
+    metrics:
+      prometheus:
+        service:
+          enabled: true

@@ -32,6 +32,8 @@ configuration_valid() {
   echo "the monitoring profile adds: $added"
   [ "$added" = "grafana prometheus tempo" ] || return 1
   promtool check config /etc/prometheus/prometheus.yaml || return 1
+  # Staging's own scrape jobs. Syntax only: the service account's files exist only in a pod.
+  promtool check config --syntax-only /etc/prometheus/prometheus-cluster.yaml || return 1
   docker compose run --rm --no-deps -T tempo -config.file=/etc/tempo/tempo.yaml -config.verify=true
 }
 

@@ -1,6 +1,18 @@
 # The event worker (spec 012 R21): the API image running /worker, with the email and
-# analytics consumers. No Service: nothing connects to it. It exits at startup when
+# analytics consumers. Only Prometheus connects to it. It exits at startup when
 # KAFKA_BROKERS is bad (R16), which fails the deploy's rollout.
+# Where Prometheus finds every pod of the worker, both of them during a deploy (spec 014).
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-metrics
+spec:
+  clusterIP: None
+  selector:
+    app: worker
+  ports:
+    - port: 9464
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,8 +20,8 @@ metadata:
 spec:
   replicas: 1
   progressDeadlineSeconds: 240
-  # No probe fits a process with no port, so the pod must stay up for 10 s to count as
-  # available: a worker that exits at startup (R16) then fails the rollout, not passes it.
+  # No readiness probe, because no traffic goes to it. So the pod must stay up for 10 s to
+  # count as available: a worker that exits at startup (R16) then fails the rollout.
   minReadySeconds: 10
   strategy:
     type: RollingUpdate
@@ -43,6 +55,18 @@ spec:
                   key: database-url
             - name: KAFKA_BROKERS
               value: redpanda:9092
+            - name: METRICS_PORT # spec 014 R1
+              value: "9464"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT # spec 014: traces; the worker works without Tempo (R13)
+              value: http://tempo:4318
+          ports:
+            - containerPort: 9464
+          livenessProbe: # spec 014 R6: fails when a consumer's loop is stuck, not when the broker is down
+            httpGet:
+              path: /healthz
+              port: 9464
+            periodSeconds: 10
+            failureThreshold: 3
           resources:
             requests:
               cpu: 10m
