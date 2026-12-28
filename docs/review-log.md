@@ -344,4 +344,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #175 | 015 | nit | input-validation | R16's limit of 100,000 visitors doesn't say per variant or in total | In total, both variants together | P2 |
 | #175 | 015 | nit | missing-edge-test | R18's test covers only the API, not the consumer or `simulate` | A test for each, in PR 3 and PR 4 | - |
 | #175 | 015 | nit | docs-trail | ADR 0002 and BACKLOG's row for 016 still expect feature flags, which 015 leaves out | Both updated | - |
+| #175 | 015 | - | none | Review 2, of the fixes for review 1's 3 findings and 7 nits: no findings | - | - |
 <!-- review-log:end -->
