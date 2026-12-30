@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 008, 010, 012, 014 |
-| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182), [#184](https://github.com/artaro/roomlock/pull/184), [#186](https://github.com/artaro/roomlock/pull/186) |
+| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182), [#184](https://github.com/artaro/roomlock/pull/184), [#186](https://github.com/artaro/roomlock/pull/186), [#195](https://github.com/artaro/roomlock/pull/195) |
 
 ## 1. Summary
 
@@ -376,7 +376,7 @@ For the smaller experiment above, asked weeks later, inside `data`:
 These are the defaults, except `-key`, which is required. The first two make the plan, with an equal split. The next two are the true rates, 0 to 10000, which the test doesn't know. The visitor IDs come from a hash of the key, the seed and a counter, so two simulations never share a visitor.
 
 - **Same code:** it calls `Assign` for each visitor until both variants are full, spreads the exposures over 20 days that ended 9 days ago, and prints what the results endpoint would return.
-- **One transaction:** a failure leaves nothing.
+- **One transaction:** a failure leaves nothing. It includes an `ANALYZE` before the counts: in a table that Postgres still took for empty, a plan of 100,000 took 37 s to count, and 1.2 s with it.
 - **No new pod:** the binary is in the API's image and runs inside the API's pod, like 008's `/promote`. It refuses a plan of over 100,000 visitors, so that it can't use up that pod's memory.
 - **Stopped from the start,** so the site can never show a simulated experiment to anyone.
 - **Labelled:** the description is written by the command: `Simulated visitors. True booking rates 10.00% and 12.00%, seed 1.`
@@ -424,8 +424,9 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 | R13 | Values from `statsmodels`: a rise, a fall, no difference, 0 against 5, an unequal split where the interval includes 0 (6.4), nobody, everybody | `TestZTest_R13_KnownValues` | A standard error, tail or sign is wrong, or a value is `NaN` |
 | R14 | Known chi-square values; a full sample with 10% of treatment lost | `TestSplit_R14_KnownValues`, `TestResults_R14_InvalidSplit` | A broken split gets a verdict, or visitors after the sample change the check |
 | R15 | The Go functions, without a database, in seconds | `TestVerdict_R15_ErrorRates` | The plan and the test don't fit together |
-| R16 | The same key and flags twice, the first in a transaction that is rolled back; another key; a taken key; each bad flag; a plan of 100,000 and one just over; a failure halfway | `TestSimulate_R16_Repeatable`, `TestSimulate_R16_FailureLeavesNothing` | Counts differ between runs, or half an experiment stays |
-| R17 | Both refusals; `simulated` in every response; a simulated key asked for an exposure | `TestSimulated_R17_KeptApart` | A simulated experiment can look real |
+| R16 | The same key and flags twice, the first in a transaction that is rolled back; counts from a separate Python program; another key; a taken key; a plan of 100,000; a failure halfway; Postgres's own row estimates | `TestSimulate_R16_Repeatable`, `TestSimulate_R16_KnownCounts`, `TestSimulate_R16_FailureLeavesNothing`, `TestSimulate_R16_CountsWithFreshStatistics` | Counts differ between runs, half an experiment stays, or counting takes minutes |
+| R16, R17 | Each bad flag, a key without `sim-`, and a plan just over 100,000 | `TestSimulate_R17_ChecksItsFlags` | A bad flag reaches the database, or `simulate` can use a real key |
+| R17 | The API's refusal; `simulated` in every response; a simulated key asked for an exposure | `TestSimulated_R17_KeptApart` | A simulated experiment can look real |
 | R18 | 014 R12's test, with a known visitor ID in every new call. The consumer's and `simulate`'s output, with a success and a failure each | `TestTelemetry_R12_NoPrivateValues`, `TestConsumer_R18_NoVisitorID`, `TestSimulate_R18_NoVisitorID` | The ID is in a log line, span, metric, event or response |
 | R19 | Measured as in 6.6 | PR 4's body and section 11 | A p95 is over its limit |
 | R20 | The rules' unit test, with a group that never committed | `014 R18: alert rules fire when they should` | The new group can stop without an alert |
@@ -443,7 +444,7 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 - [x] PR 1: migration `000008` and the statistics: `Assign`, the plan, both tests, the verdict (R1, R2, R8, R13 to R15). Tests of older down migrations run `000008`'s first.
 - [x] PR 2: the endpoints except the results, OpenAPI first, and the visitor on `POST /bookings` (R3 to R5, R7, R9, R10, R17 and R18 for the API). 010's `POST /bookings` gets a pointer to R5.
 - [x] PR 3: the consumer, the lag rule and the results endpoint (R6, R11, R12, R14, R18 for the consumer, R20). 012's R1 and R10 get a pointer to R6.
-- [ ] PR 4: `cmd/simulate`, the runbook section and the measurements (R16, R17, R18 for `simulate`, R19). After merging, Art runs one simulation with an effect and one without on staging.
+- [x] PR 4: `cmd/simulate`, the runbook section and the measurements (R16, R17, R18 for `simulate`, R19). After merging, Art runs one simulation with an effect and one without on staging.
 
 ## 10. Risks and open questions
 
@@ -485,3 +486,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 - 2026-12-28: PR 1's review: migration `000008` changes `bookings` last (6.1), so it can't deadlock with the running worker. Section 8 gains its test.
 - 2026-12-30: PR 2 (#184). No requirement changed. `openapi.yaml` 0.10.0 gets the results endpoint in PR 3, with its handler.
 - 2026-12-30: PR 3 (#186). No requirement changed. Section 5 says when the new group can look late after its first deploy.
+- 2026-12-30: PR 4 (#195). No requirement changed. `simulate` runs `ANALYZE` before it counts (6.5), and section 8 names three more of its tests.
