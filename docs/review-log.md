@@ -375,4 +375,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #185 | 017 | nit | security | Review 2: a badly encoded path under `/photos/` still gets a page without a policy or limit | R19 names it as the exception | - |
 | #186 | 015 | should-fix | test-robustness | Two results tests take the shared catalog lock twice in one test, so an exclusive request from another package in between makes both wait until Go's timeout | Each case runs in its own `t.Run`, which releases the lock before the next, and the fixture's comment says to call it once per test | - |
 | #186 | 015 | - | none | Review 2, of the fix for review 1's finding: no findings | - | - |
+| #192 | 017 | blocker | security | cert-manager's annotations let staging's deployer get a certificate for production's host, and Traefik serves it to production's visitors | The policy lists the only annotations an Ingress may have; `own host only` tries two of cert-manager's | - |
+| #192 | 017 | should-fix | design-gap | A deploy and the PR's check accept a server where the bootstrap stopped before the host policy | The bootstrap applies the policy last, and a deploy stops unless the policy refuses two foreign hosts; a check removes the policy and expects that | - |
+| #192 | 017 | nit | design-gap | Production's first deploy starts Postgres before any network rule exists | `deploy.sh` applies `network.yaml` first; `listed connections only` compares the two creation times | - |
 <!-- review-log:end -->

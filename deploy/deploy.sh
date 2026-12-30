@@ -49,9 +49,26 @@ is_sha "$live" || live=""
 say "### Deploy to $ENV"
 say "- live before: \`${live:-nothing (first deploy)}\`"
 
-# A deploy needs what the bootstrap sets up. Without this check it would stop only after
-# ten minutes, at the first Job.
-[ "$(k auth can-i patch networkpolicies 2>/dev/null)" = yes ] || {
+# A deploy needs what the bootstrap sets up: the right to write network policies, and the
+# rule that keeps each environment to its own host, which the bootstrap applies last.
+# Without this check it would stop only after ten minutes, at the first Job, or not at all.
+# An Ingress that names another host, in its rule or in its certificate, must be refused.
+host_rule_refuses() { # <host> <annotation>
+  local out
+  out=$(k create --dry-run=server -f - 2>&1 <<YAML
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: host-rule-check, annotations: {$2}}
+spec:
+  ingressClassName: traefik
+  rules: [{host: "$1", http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 3000}}}}]}}]
+YAML
+  ) && return 1
+  [[ "$out" == *"ValidatingAdmissionPolicy 'own-host-only'"* ]]
+}
+{ [ "$(k auth can-i patch networkpolicies 2>/dev/null)" = yes ] &&
+  host_rule_refuses other-host.invalid "" &&
+  host_rule_refuses "$HOST" "cert-manager.io/alt-names: other-host.invalid"; } || {
   say "- **failed:** this server isn't ready for this version, so nothing changed: run \`deploy/bootstrap.sh $ENV\` first (docs/runbooks/staging.md, section 2)"
   exit 1
 }
@@ -125,7 +142,9 @@ fail() {
   exit 1
 }
 
-# The database first, so the migration has something to run against. It is
+# Who may connect comes before anything that listens (spec 017 R3).
+k apply -f "$here/base/network.yaml"
+# Then the database, so the migration has something to run against. It is
 # a StatefulSet, not a Deployment, and its spec doesn't depend on the commit.
 kubectl apply -k "$new" -l app=postgres
 k rollout status statefulset/postgres --timeout=180s || fail "Postgres is not ready"

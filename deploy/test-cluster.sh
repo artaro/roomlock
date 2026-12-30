@@ -44,6 +44,8 @@ check() {
   fi
 }
 
+not() { ! "$@"; }
+
 # until_ok <seconds> <command...>: repeats it until it works.
 until_ok() {
   local end=$((SECONDS + $1))
@@ -239,6 +241,10 @@ own_host_only() {
     ingress "$host" / "tls: [{secretName: x}]" | refused "$env" "TLS without a host" || bad=1
     ingress "$host" "/\`) || Host(\`$theirs" | refused "$env" "a second rule in the path" || bad=1
     ingress "$host" / "" "traefik.ingress.kubernetes.io/router.rulesyntax: v2" | refused "$env" "another Traefik annotation" || bad=1
+    # cert-manager would put these names in the certificate, and Traefik would then show it
+    # to the other host's visitors.
+    ingress "$host" / "" "cert-manager.io/cluster-issuer: letsencrypt, cert-manager.io/alt-names: $theirs" | refused "$env" "a certificate for the other host" || bad=1
+    ingress "$host" / "" "acme.cert-manager.io/http01-edit-in-place: \"true\"" | refused "$env" "another cert-manager annotation" || bad=1
     service "type: LoadBalancer" | refused "$env" "a LoadBalancer" || bad=1
     service "externalIPs: [\"$ip\"]" | refused "$env" "the server's address" || bad=1
     if as "$env" -n "roomlock-$env" patch ingress web --dry-run=server --type=json \
@@ -287,6 +293,24 @@ bootstrap_twice() {
 }
 check "017 R2: bootstrap twice" bootstrap_twice
 
+theirs_refused() { ingress "$production_host" | refused staging "the other host"; }
+
+# As when the bootstrap stopped before its last step: the deployer has its rights, but
+# nothing keeps it to its host.
+deploy_needs_bootstrap() {
+  local out bad=0
+  kubectl delete validatingadmissionpolicybinding own-host-only >/dev/null || return 1
+  until_ok 30 not theirs_refused || { echo "the rule is still there"; bad=1; }
+  if out=$(KUBECONFIG=$work/deployer-staging timeout 60 "$here/deploy.sh" staging "$sha" 2>&1) || [[ "$out" != *"nothing changed: run"* ]]; then
+    echo "the deploy didn't stop at once: $out"
+    bad=1
+  fi
+  bootstrap "${both[@]}" >"$work/bootstrap-4" 2>&1 || { tail -20 "$work/bootstrap-4"; return 1; }
+  until_ok 30 theirs_refused || { echo "a second bootstrap didn't bring the rule back"; bad=1; }
+  return $bad
+}
+check "017 R2: deploy needs the bootstrap" deploy_needs_bootstrap
+
 # --- R3 -------------------------------------------------------------------------
 
 # Section 6.2's table: who may connect to a service's port. Nobody may to Grafana's,
@@ -329,8 +353,12 @@ spec:
 EOY
 }
 
+created() { kubectl -n roomlock-production get "$1" -o jsonpath='{.metadata.creationTimestamp}'; }
+
 listed_connections_only() {
   local env source e t got want bad=0 open=0 log
+  # The rules are there before the first pod that listens.
+  [[ ! "$(created networkpolicy/refuse-everything-else)" > "$(created statefulset/postgres)" ]] || { echo "Postgres started before the network rules"; bad=1; }
   for env in staging production; do for source in $sources; do connection_pod "$env" "$source"; done; done | kubectl apply -f - >/dev/null || return 1
   for env in staging production; do
     kubectl -n "roomlock-$env" wait --for=jsonpath='{.status.phase}'=Succeeded pod -l check=connections --timeout=240s >/dev/null || return 1

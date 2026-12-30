@@ -4,7 +4,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - issuers.yaml
-  - own-host-only.yaml
   - priorities.yaml
   - prometheus.yaml
   - traefik-config.yaml
+  - own-host-only.yaml # last: deploy.sh takes it as the sign that the bootstrap got this far

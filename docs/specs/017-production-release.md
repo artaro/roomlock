@@ -150,25 +150,26 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md):
 
 ### 6.1 One base, two environments
 
-`deploy/overlays/production` stands beside `overlays/staging`. `deploy.sh`, `verify.sh` (today's `verify-staging.sh`), the Jobs and the bootstrap take the environment's name. The differences:
+`deploy/overlays/production` stands beside `overlays/staging`. `deploy.sh`, `verify.sh`, the Jobs and the bootstrap take the environment's name. The differences:
 
 | | Staging | Production |
 | --- | --- | --- |
 | Data | Reseeded every night (007 R20) | Seeded once if empty, then kept |
-| Database role | Superuser, as today | `roomlock` only owns its database. The superuser is `postgres`, whose password the application never gets |
-| StatefulSets | As today | `podManagementPolicy: Parallel`, so a corrected release replaces a pod that never became ready (P14). Staging's existing ones can't be changed |
+| Database role | Superuser, as today | `roomlock` only owns its database. The application never gets the superuser's password |
+| StatefulSets | As today | `podManagementPolicy: Parallel`, so a corrected release replaces a pod that never became ready (P14). Staging's can't be changed |
 | Memory (R6) | As today | Requests equal limits, and a `PriorityClass` made by the bootstrap. Kubernetes first stops pods that use more than they requested, then lower priorities |
 | Only here | `reseed` | `backup`, Alertmanager (64 MiB limit; it used 12), `rules-production.yaml` |
 
-**One Traefik, two hosts.** Traefik merges the routes of all namespaces, and the longest path wins. So a merge to `main` could have sent `roomlock.dev/login` to staging, without Art's approval. The bootstrap writes each namespace's host on it, and adds a `ValidatingAdmissionPolicy` that no deploy credential can change:
+**One Traefik, two hosts.** Traefik merges all namespaces' routes, and the longest path wins, so a merge to `main` could have sent `roomlock.dev/login` to staging. The bootstrap writes each namespace's host on it and adds a `ValidatingAdmissionPolicy` that no deploy credential can change:
 
 ```
 Ingress   every rule and TLS host is the namespace's own; no default backend; paths match ^/[A-Za-z0-9/._-]*$;
-          of Traefik's annotations, only router.middlewares
+          annotations only from a list: cert-manager's cluster-issuer, Traefik's router.middlewares,
+          and the two that kubectl and cert-manager's temporary Ingress add
 Service   no externalIPs, and not of type LoadBalancer
 ```
 
-On k3s it refused 10 ways around the rule, such as no host, a wildcard, or a path with a second rule in it. cert-manager's temporary Ingress and Service still passed.
+It refused 12 ways around this, such as a wildcard, or a second name in the certificate. cert-manager's temporary Ingress and Service still passed.
 
 **The nights in `/daily`.** The seed can't add them: its room counts depend on `-days`. A new night copies the room type's latest total and follows the seed's weekend prices:
 
@@ -251,7 +252,7 @@ The `backup` CronJob runs at minute 17 of each hour, in a new image: `postgres:1
 4. Encrypt for Art's public key, and upload as `production/2026-12-30T02-07-13Z.dump.age` to Cloudflare R2.
 5. Update `job_runs`.
 
-A run on the default seed took 1.6 seconds within 256 MiB. With 20,000 more accounts a backup has 1.9 MB, so 31 days take 1.4 GB of R2's free 10 GB. **A dump cut in half passed `pg_restore --list`, and only the restore refused it.**
+The default seed took 1.6 s within 256 MiB. With 20,000 more accounts a backup has 1.9 MB, so 31 days take 1.4 GB of R2's free 10 GB. **A dump cut in half passed `pg_restore --list`, and only the restore refused it.**
 
 **Who can destroy them?** Not someone who takes over the server: an [R2 bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) refuses that for 30 days, whoever asks. And they can't read them. A lifecycle rule deletes them after 31.
 
@@ -398,9 +399,10 @@ The runbook's checklist. Every step is Art's:
 
 | Requirement | How it is proven | Test name or measurement | Fails when |
 | --- | --- | --- | --- |
-| R1 | k3s, as each deployer: the other namespace, 6.1's 10 ways, changing the policy; cert-manager's Ingress and Service | `check "017 R1: own host only"` | Staging can take a page of production, or no certificate is issued |
+| R1 | k3s, as each deployer: the other namespace, 6.1's 12 ways, changing the policy; cert-manager's Ingress and Service | `check "017 R1: own host only"` | Staging can take a page of production, or no certificate is issued |
 | R1 | The rendered production overlay | `check "017 R1: no staging names"` | A namespace or host is hard-coded |
 | R2 | k3s: the bootstrap for both, twice; its output | `check "017 R2: bootstrap twice"` | The second run replaces a password, or a secret is shown |
+| R2 | k3s: a deploy without the host policy, then the bootstrap again | `check "017 R2: deploy needs the bootstrap"` | The deploy runs |
 | R3 | k3s: each row of 6.2 from an allowed pod, another pod, and the other namespace | `check "017 R3: listed connections only"` | A policy is missing or too wide |
 | R3 | k3s: 20 migration Jobs in a row | `check "017 R3: jobs wait"` | The init container is missing |
 | R4 | Seeded database: 2 days removed, all present, a night with bookings, a changed total, midnight UTC; run twice | `TestDaily_R4_AddsMissingNights` | An existing night changes, a price differs from the seed's, or the date is local |
@@ -475,4 +477,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: Art chose a public production site beside staging, Cloudflare R2 for backups and Discord for alerts.
 - 2026-12-30: Review 1 fixed: each namespace keeps to its own host (R1), release tools from `main` (R7, R8), the sample's order survives unlinking (R24), withdrawn IDs stay gone after a restore (R15), and a closed policy for files (R19).
 - 2026-12-30: Review 2 was clean. Its 4 nits are fixed: the smoke test comes from the deployed version and staging's result from CI's run (6.3), `restore.sh` stops running experiments (6.4), and R19 names its exception. Approved.
-- 2026-12-30: PR 1 (#192). No requirement changed. The bootstrap also needs the server's SSH address and an email: `bootstrap.sh staging|production|both <ssh-target> <email>`. It makes a `PriorityClass` for each environment, so that the same Job templates serve both. Production's database role is created at every start of Postgres, not only the first, so a first start that broke off repairs itself (P14). 6.2's row for `alertmanager` and the metric for `job_runs` come with the alerts, in PR 3.
+- 2026-12-30: PR 1 (#192). No requirement changed. The bootstrap also needs the server's SSH address and an email: `bootstrap.sh staging|production|both <ssh-target> <email>`. It makes a `PriorityClass` for each environment, so that the same Job templates serve both. Production's database role is created at every start of Postgres, not only the first, so a first start that broke off repairs itself (P14). The review found that cert-manager's annotations could give staging a certificate for production's host: 6.1 now lists the allowed annotations, and a deploy stops at once when the policy is missing. 6.2's row for `alertmanager` and the metric for `job_runs` come with the alerts, in PR 3.

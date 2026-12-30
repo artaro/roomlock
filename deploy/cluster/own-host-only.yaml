@@ -25,8 +25,10 @@ spec:
       expression: namespaceObject.metadata.annotations['roomlock/host']
   validations:
     # The path is checked too, because Traefik copies it into its own rule, where a
-    # backtick could end it and start another.
-    - message: an Ingress may only use its own namespace's host, with plain paths
+    # backtick could end it and start another. Annotations are a list of the allowed ones,
+    # because Traefik and cert-manager take orders from many: cert-manager.io/alt-names adds
+    # a host to the certificate. The nginx one is on cert-manager's temporary Ingress.
+    - message: an Ingress may only use its own namespace's host, with plain paths and the listed annotations
       expression: >-
         object.kind != 'Ingress' || (
         !has(object.spec.defaultBackend) && has(object.spec.rules) &&
@@ -34,7 +36,8 @@ spec:
           r.http.paths.all(p, has(p.path) && p.path.matches('^/[A-Za-z0-9/._-]*$'))) &&
         (!has(object.spec.tls) || object.spec.tls.all(t, has(t.hosts) && t.hosts.all(h, h == variables.host))) &&
         (!has(object.metadata.annotations) || object.metadata.annotations.all(a,
-          !a.startsWith('traefik.ingress.kubernetes.io/') || a == 'traefik.ingress.kubernetes.io/router.middlewares')))
+          a in ['cert-manager.io/cluster-issuer', 'traefik.ingress.kubernetes.io/router.middlewares',
+          'kubectl.kubernetes.io/last-applied-configuration', 'nginx.ingress.kubernetes.io/whitelist-source-range'])))
     # NodePort stays allowed: cert-manager's temporary Service is one, and the cloud
     # network's security list closes those ports.
     - message: a Service may not take an address of the server
