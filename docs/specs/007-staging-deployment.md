@@ -321,7 +321,7 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 | R5 | Shell check | `007 R5: deployed images are the commit's SHA tags`, `007 R5: images have amd64 and arm64 variants` |
 | R6 | Unit + shell check | `007 R6: commit header comes from COMMIT_SHA`, `007 R6: live commit header matches the deployed SHA` |
 | R7 | Measurement | The `failing-migration` drill (section 6.6), run link in section 11 |
-| R8 | Shell check + measurement | `probe.sh` counts in the job summary; 5 deploys listed in section 11 |
+| R8 | Shell check + measurement | `probe.sh` counts in the job summary; 5 deploys listed in section 11. On a test cluster: `007 R8: a new middleware loses no request` |
 | R9 | Measurement | The fire drill run (section 6.6), link in section 11 |
 | R10 | Shell check | `007 R10: home, search and hotel pages work` |
 | R11 | Measurement | Two merges within a minute; run links and the final live SHA in section 11 |
@@ -420,3 +420,4 @@ Shipped in #41 (GitHub tracking), #42 (faster CI), #43 (images, manifests, boots
 - 2026-12-19: Spec 012 PR 4 raises R21's numbers to 2,560 MiB of limits and 4,608 MiB of node memory in use, for Redpanda and the worker. The shell check is now named `012 R21: memory limits and node usage fit the budget`; section 11's 2026-12-09 run measured the old numbers.
 - 2026-12-28: The change filter runs the web jobs for `api/openapi.yaml` and `deploy/base/web.yaml`, and counts a moved file at both paths (6.2). Each gap let a pull request skip a job that its change could break. The self-test now looks for such files (rule P15).
 - 2026-12-30: Spec 017 PR 1 makes the scripts take the environment's name: `verify-staging.sh` is now `verify.sh staging`, and `bootstrap.sh staging <ssh-target> <acme-email>` reads the host from the overlay. The namespace and the deployer moved from `deploy/cluster/` to `deploy/environment/`, and the deployer may also apply NetworkPolicies (R16). Two checks lost the word "staging" from their names. No requirement changed.
+- 2026-12-30: A deploy applies Traefik's middlewares before the Ingresses (6.5, step 6). Before, a deploy that added a middleware answered 404 for about a second: #193's lost 2 of 45 requests (R8). No requirement changed.

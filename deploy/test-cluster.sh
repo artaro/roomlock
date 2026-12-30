@@ -77,6 +77,7 @@ export KUBECONFIG=$work/admin
 until_ok 60 docker exec "$name" test -s /etc/rancher/k3s/k3s.yaml || die "k3s didn't start"
 docker exec "$name" cat /etc/rancher/k3s/k3s.yaml | sed "s/127.0.0.1/$ip/" >"$KUBECONFIG"
 chmod 600 "$KUBECONFIG"
+until_ok 60 docker exec "$name" ctr -n k8s.io version || die "containerd didn't start"
 docker save "ghcr.io/artaro/roomlock-api:$sha" "ghcr.io/artaro/roomlock-migrate:$sha" "ghcr.io/artaro/roomlock-web:$sha" |
   docker exec -i "$name" ctr -n k8s.io images import - >/dev/null || die "import the images"
 until_ok 180 kubectl -n kube-system get service traefik || die "Traefik wasn't installed"
@@ -463,6 +464,34 @@ print(f"{count} production pods, {total:.0f} MiB without Jobs (max 3712); stagin
 sys.exit(bad or count < 12 or total > 3712 or highest != 0)'
 }
 check "017 R6: memory budget" memory_budget
+
+# --- 007 R8 -----------------------------------------------------------------------
+
+# A deploy that adds a middleware which the site's Ingress names. deploy.sh's own probe asks
+# twice a second and can miss the gap, so this asks all the time.
+web_middlewares() { kubectl -n roomlock-staging get ingress web -o jsonpath='{.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares}'; }
+
+new_middleware() {
+  local pid bad=0 names lost
+  names=$(web_middlewares)
+  [[ "$names" = *,roomlock-staging-limit@kubernetescrd ]] || { echo "unexpected middlewares: $names"; return 1; }
+  kubectl -n roomlock-staging annotate --overwrite ingress web "traefik.ingress.kubernetes.io/router.middlewares=${names%,*}" || return 1
+  sleep 3
+  kubectl -n roomlock-staging delete middleware limit || return 1
+  sleep 3
+  while :; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$staging_host/login"; done >"$work/codes" &
+  pid=$!
+  KUBECONFIG=$work/deployer-staging "$here/deploy.sh" staging "$sha" || bad=1
+  kill "$pid"
+  wait "$pid" 2>/dev/null
+  # 429 is the new limit at work, when this asks more often than it allows.
+  lost=$(grep -cvxE '200|429' "$work/codes")
+  sort "$work/codes" | uniq -c
+  [ "$(web_middlewares)" = "$names" ] || { echo "the deploy didn't bring the limit back"; bad=1; }
+  [ "$lost" -eq 0 ] || { echo "$lost requests failed"; bad=1; }
+  return $bad
+}
+check "007 R8: a new middleware loses no request" new_middleware
 
 step "Done"
 echo "$failed check(s) failed"
