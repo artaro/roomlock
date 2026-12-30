@@ -30,7 +30,21 @@ The contract is [spec 015](../specs/015-experiment-service.md). This file explai
 
 ## Interview notes
 
-Written when the spec is Done.
+"I wanted my booking site to answer questions like: does showing the total price first make more people book? The hard part isn't splitting visitors in two. It's not fooling yourself with the result.
+
+"The most common mistake is looking at the numbers every day and stopping when they look good. I simulated it: with no real difference, looking 20 times found a 'significant' one in 25% of experiments instead of 5%. So my API plans the number of visitors before the start, and shows no rates until they have all come and had 7 days to book. After that, the verdict doesn't change.
+
+"A visitor's variant comes from a hash of the experiment's name and a random visitor ID, so there is nothing to store or look up. The API records who really saw the change. Bookings arrive through the event stream I already had, in a new Kafka consumer. Then a two-proportion z-test gives the verdict, and a second test checks that the split itself isn't broken.
+
+"My site has no real visitors, and I say so. Instead I proved the method with simulated ones, where I know the true answer. Over 10,000 experiments with no difference, it raised a false alarm in 5.03%. With a rise from 10% to 12%, it found it in 80.07%, and the plan was 80%. The simulated experiments are labelled everywhere, so nobody can mistake them for real results."
+
+**Questions to expect**
+
+- **Why not a live p-value?** It is wrong far more often than it says. A sequential test allows looking at any time and stays honest, but it is harder to explain and needs more visitors for the same power. It is what I would try next.
+- **What does `no_clear_difference` mean?** That this experiment can't tell. It doesn't mean that the designs are equal.
+- **Why does the hash include the experiment's name?** Without it, the same people would be in the treatment of every experiment, and I couldn't tell which change made them book.
+- **What if a bug loses visitors of one variant?** The split check gives `invalid_split` and hides the rates, because the missing visitors aren't random.
+- **What was the hardest bug?** Counting 100,000 visitors sometimes took 37 seconds instead of one. Postgres still believed that a table was empty and chose a slow query plan. Fresh statistics (`ANALYZE`) in the same transaction fixed it.
 
 ## Further reading
 
