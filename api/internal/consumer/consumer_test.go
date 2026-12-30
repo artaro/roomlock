@@ -176,16 +176,18 @@ func TestAnalytics_R12_StatsEqualBookings(t *testing.T) {
 	}
 }
 
-// runBoth runs the email and analytics consumers over topic until both
-// have handled every record in it, duplicates included, then stops them.
-func (f *fixture) runBoth(addrs []string, topic string) {
+// runAll runs the three consumers over topic until each of them has
+// handled every record in it, duplicates included, then stops them.
+func (f *fixture) runAll(addrs []string, topic string) {
 	f.t.Helper()
-	ge, ga := "e-"+uniq(), "a-"+uniq()
+	ge, ga, gx := "e-"+uniq(), "a-"+uniq(), "x-"+uniq()
 	stopE := f.startConsumer(emailConsumer(), addrs, topic, ge)
 	stopA := f.startConsumer(analyticsConsumer(), addrs, topic, ga)
-	waitCaughtUp(f.t, addrs, topic, 20*time.Second, ge, ga)
+	stopX := f.startConsumer(experimentsConsumer(), addrs, topic, gx)
+	waitCaughtUp(f.t, addrs, topic, 20*time.Second, ge, ga, gx)
 	stopE()
 	stopA()
+	stopX()
 }
 
 // workload makes confirmed and cancelled bookings and returns their messages.
@@ -205,9 +207,11 @@ func (f *fixture) workload(n int) []msg {
 }
 
 // Spec 012 R10: every event delivered twice, in reverse order the second
-// time, gives the same emails and stats as each delivered once in order.
+// time, gives the same emails, stats and visitors' bookings (spec 015 R6) as
+// each delivered once in order.
 func TestConsumers_R10_IdempotentAndOrderInsensitive(t *testing.T) {
 	f := newFixture(t, fixtureOpts{})
+	f.visitor = strp(testVisitor)
 	cluster := newCluster(t)
 	ms := f.workload(6)
 	clean, messy := "r10a-"+uniq(), "r10b-"+uniq()
@@ -218,15 +222,15 @@ func TestConsumers_R10_IdempotentAndOrderInsensitive(t *testing.T) {
 	f.must(err)
 
 	produce(t, cluster.ListenAddrs(), clean, ms...)
-	f.runBoth(cluster.ListenAddrs(), clean)
+	f.runAll(cluster.ListenAddrs(), clean)
 	once := f.snapshot()
 
 	f.resetConsumed()
 	produce(t, cluster.ListenAddrs(), messy, append(slices.Clone(ms), reversed(ms)...)...)
-	f.runBoth(cluster.ListenAddrs(), messy)
+	f.runAll(cluster.ListenAddrs(), messy)
 	twice := f.snapshot()
 
-	if len(once) == 0 || !slices.Equal(once, twice) {
+	if !strings.Contains(strings.Join(once, "\n"), testVisitor) || !slices.Equal(once, twice) {
 		t.Errorf("once in order:\n%s\ntwice, reversed:\n%s", strings.Join(once, "\n"), strings.Join(twice, "\n"))
 	}
 	if _, missing, extra := f.statsOracle(); missing != 0 || extra != 0 {
@@ -247,13 +251,13 @@ func TestConsumers_R9_DuplicatesChangeNothing(t *testing.T) {
 		f.must(err)
 	}
 	produce(t, cluster.ListenAddrs(), clean, ms...)
-	f.runBoth(cluster.ListenAddrs(), clean)
+	f.runAll(cluster.ListenAddrs(), clean)
 	want := f.snapshot()
 
 	f.resetConsumed()
 	// The relay's retry produces the whole batch again, after the first copy.
 	produce(t, cluster.ListenAddrs(), dup, append(slices.Clone(ms), ms...)...)
-	f.runBoth(cluster.ListenAddrs(), dup)
+	f.runAll(cluster.ListenAddrs(), dup)
 	if got := f.snapshot(); len(want) == 0 || !slices.Equal(got, want) {
 		t.Errorf("over the duplicated topic:\n%s\nover the clean one:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -528,12 +532,13 @@ func TestConsumers_R13_PoisonMessagesSkipped(t *testing.T) {
 	produce(t, cluster.ListenAddrs(), topic, ms...)
 
 	logger, logs := newLogger()
-	for _, c := range []*Consumer{emailConsumer(), analyticsConsumer()} {
+	for _, c := range []*Consumer{emailConsumer(), analyticsConsumer(), experimentsConsumer()} {
 		c.Logger = logger
 		f.startConsumer(c, cluster.ListenAddrs(), topic, "g-"+c.Name+"-"+uniq())
 	}
 	f.waitProcessed(NameEmail, eventIDs(valid), 15*time.Second)
 	f.waitProcessed(NameAnalytics, eventIDs(valid), 15*time.Second)
+	f.waitProcessed(NameExperiments, eventIDs(valid), 15*time.Second)
 
 	type line struct {
 		Level, Msg, Consumer, Topic, Reason string
@@ -553,7 +558,7 @@ func TestConsumers_R13_PoisonMessagesSkipped(t *testing.T) {
 		}
 		offsets[x.Consumer] = append(offsets[x.Consumer], *x.Offset)
 	}
-	for _, c := range []string{NameEmail, NameAnalytics} {
+	for _, c := range []string{NameEmail, NameAnalytics, NameExperiments} {
 		want := make([]int64, len(names))
 		for i := range want {
 			want[i] = int64(i)
@@ -602,12 +607,13 @@ func TestConsumers_R13_ForeignKeyViolationSkipped(t *testing.T) {
 	produce(t, cluster.ListenAddrs(), topic, gone, noUser, valid[0])
 
 	logger, logs := newLogger()
-	for _, c := range []*Consumer{emailConsumer(), analyticsConsumer()} {
+	for _, c := range []*Consumer{emailConsumer(), analyticsConsumer(), experimentsConsumer()} {
 		c.Logger = logger
 		f.startConsumer(c, cluster.ListenAddrs(), topic, "g-"+c.Name+"-"+uniq())
 	}
 	f.waitProcessed(NameEmail, eventIDs(valid), 15*time.Second)
 	f.waitProcessed(NameAnalytics, eventIDs(valid), 15*time.Second)
+	f.waitProcessed(NameExperiments, eventIDs(valid), 15*time.Second)
 
 	want := map[string]string{
 		NameEmail + " " + gone.eventID:     "sent_emails_booking_id_fkey",
@@ -640,6 +646,11 @@ func TestConsumers_R13_ForeignKeyViolationSkipped(t *testing.T) {
 	// noUser's analytics applies: the hotel exists.
 	if f.processed(NameAnalytics, []string{noUser.eventID}) != 1 {
 		t.Error("the analytics consumer did not apply the event whose user is missing")
+	}
+	// The experiments consumer needs neither the hotel nor the user, and a
+	// booking that is gone has no visitor (spec 015 R6).
+	if n := f.processed(NameExperiments, []string{gone.eventID, noUser.eventID}); n != 2 {
+		t.Errorf("the experiments consumer applied %d of the 2 events", n)
 	}
 }
 
