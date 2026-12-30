@@ -65,7 +65,9 @@ func postExperiment(token, body string) req {
 	return q
 }
 
-const experimentBody = `{"key":"price-display","description":"Total first","treatmentPercent":50,"baselineBps":1000,"minimumEffectBps":200}`
+// An unequal split, so that a test notices a wrong percentage or swapped
+// variants.
+const experimentBody = `{"key":"price-display","description":"Total first","treatmentPercent":10,"baselineBps":1000,"minimumEffectBps":200}`
 
 // experimentContractCases produce every documented status of the spec 015
 // endpoints.

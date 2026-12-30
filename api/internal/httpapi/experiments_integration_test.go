@@ -131,7 +131,7 @@ func TestExposure_R4_FirstOneCounts(t *testing.T) {
 	}
 	var want []string
 	variants := map[string]bool{}
-	for i := 0; i < 8 || len(variants) < 2; i++ { // until both variants have a visitor
+	for i := 0; i < 20 || len(variants) < 2; i++ { // until both variants have a visitor
 		visitor := newVisitor()
 		q := expose(key, visitor)
 		q.body = "ignored"
@@ -343,7 +343,7 @@ func TestExperiments_R7_CreateChecksItsBody(t *testing.T) {
 	type fields map[string]any
 	// body is a valid body with some fields replaced; "absent" leaves one out.
 	body := func(key string, change fields) string {
-		m := fields{"key": key, "description": "Total first", "treatmentPercent": 50, "baselineBps": 1000, "minimumEffectBps": 200}
+		m := fields{"key": key, "description": "Total first", "treatmentPercent": 10, "baselineBps": 1000, "minimumEffectBps": 200}
 		for k, v := range change {
 			if m[k] = v; v == "absent" {
 				delete(m, k)
@@ -429,20 +429,20 @@ func TestExperiments_R7_CreateChecksItsBody(t *testing.T) {
 	key := it.experimentKey("t-")
 	rec := postExperiment(admin, body(key, fields{"description": "  Total first\n"})).do(it.h)
 	want := experimentJSON{
-		Key: key, Description: "Total first", TreatmentPercent: 50, BaselineBps: 1000, MinimumEffectBps: 200,
-		PlannedVisitors: variantCountsJSON{3841, 3841}, StartedAt: "2030-05-01T10:00:00Z",
+		Key: key, Description: "Total first", TreatmentPercent: 10, BaselineBps: 1000, MinimumEffectBps: 200,
+		PlannedVisitors: variantCountsJSON{Control: 18691, Treatment: 2077}, StartedAt: "2030-05-01T10:00:00Z",
 	}
 	if got := decodeExperiment(t, rec.Body.Bytes()); rec.Code != 201 || got != want {
 		t.Errorf("created %d %+v, want %+v", rec.Code, got, want)
 	}
 	// Used once, forever: also after the stop, and with another plan.
 	for _, state := range []string{"running", "stopped"} {
-		rec := postExperiment(admin, body(key, fields{"treatmentPercent": 10})).do(it.h)
+		rec := postExperiment(admin, body(key, fields{"treatmentPercent": 50})).do(it.h)
 		if e := decodeError(t, rec.Body); rec.Code != 409 || e.Error != "conflict" || e.Details == nil || e.Details.Field != "key" {
 			t.Errorf("key of a %s experiment: %d %s", state, rec.Code, rec.Body)
 		}
 		stopped := it.stopExperiment(admin, key)
-		if stopped.TreatmentPercent != 50 {
+		if stopped.TreatmentPercent != 10 {
 			t.Errorf("a refused create changed the experiment: %+v", stopped)
 		}
 	}
