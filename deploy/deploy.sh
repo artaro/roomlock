@@ -50,7 +50,7 @@ say "### Deploy to $ENV"
 say "- live before: \`${live:-nothing (first deploy)}\`"
 
 # A deploy needs what the bootstrap sets up: the right to write network policies, and the
-# rule that keeps each environment to its own host, which the bootstrap applies last.
+# rule that keeps each environment to its own host, which comes after the priority classes.
 # Without this check it would stop only after ten minutes, at the first Job, or not at all.
 # An Ingress that names another host, in its rule or in its certificate, must be refused.
 host_rule_refuses() { # <host> <annotation>
