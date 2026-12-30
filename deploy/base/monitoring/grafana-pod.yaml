@@ -1,4 +1,4 @@
-# Grafana for staging (spec 014 R16). Everything it shows comes from git, so it has no
+# Grafana (spec 014 R16). Everything it shows comes from git, so it has no
 # volume. No Ingress: docs/runbooks/staging.md has the command that opens it (R21).
 apiVersion: v1
 kind: Service

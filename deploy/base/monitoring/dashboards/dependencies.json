@@ -522,7 +522,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Disk used",
-      "description": "DiskAlmostFull fires above the red line. Staging only.",
+      "description": "DiskAlmostFull fires above the red line. Server only.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -590,7 +590,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Memory of each container, against its limit",
-      "description": "MemoryNearLimit fires above the red line. Staging only.",
+      "description": "MemoryNearLimit fires above the red line. Server only.",
       "gridPos": {
         "x": 0,
         "y": 35,

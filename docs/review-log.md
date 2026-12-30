@@ -379,4 +379,9 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #193 | 017 | should-fix | spec-sql-mismatch | `?probe` on any page, not only `/`, leaves no trace, against R20 | The middleware checks the path too, and R20's test asks for a page with `?probe` | - |
 | #193 | 017 | nit | docs-trail | The self-check says a rollback restores 021's policy, but `deploy.sh` applies the new manifests with the old images | The PR's Risk line and self-check say what a rollback leaves | - |
 | #193 | 017 | - | none | Review 2, of the fixes for review 1's findings: no findings | - | - |
+| #192 | 017 | blocker | security | cert-manager's annotations let staging's deployer get a certificate for production's host, and Traefik serves it to production's visitors | The policy lists the only annotations an Ingress may have; `own host only` tries two of cert-manager's | - |
+| #192 | 017 | should-fix | design-gap | A deploy and the PR's check accept a server where the bootstrap stopped before the host policy | The bootstrap applies the policy last, and a deploy stops unless the policy refuses two foreign hosts; a check removes the policy and expects that | - |
+| #192 | 017 | nit | design-gap | Production's first deploy starts Postgres before any network rule exists | `deploy.sh` applies `network.yaml` first; `listed connections only` compares the two creation times | - |
+| #192 | 017 | nit | naming-style | Review 2: two comments and the PR say that the host policy is applied last, but kustomize sorts the issuers and Traefik's settings after it | Both comments and the PR now say that it comes after the priority classes, which is what a deploy needs | - |
+| #192 | 017 | - | none | Review of the merge with `main` after #193: no findings | - | - |
 <!-- review-log:end -->

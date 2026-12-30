@@ -1,4 +1,4 @@
-# Tempo's settings (spec 014 section 6.3), locally and on staging.
+# Tempo's settings (spec 014 section 6.3), locally and on the server.
 server:
   http_listen_port: 3200
 

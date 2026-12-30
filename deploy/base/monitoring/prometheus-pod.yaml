@@ -1,5 +1,5 @@
-# Prometheus for staging (spec 014 R19): one pod, data on the node's disk (k3s local-path).
-# Its service account comes from deploy/cluster/, which only bootstrap.sh applies. Without
+# Prometheus (spec 014 R19): one pod, data on the node's disk (k3s local-path).
+# Its service account comes from deploy/environment/, which only bootstrap.sh applies. Without
 # it there is no pod, and the deploy, which doesn't wait for this one (R22), still passes.
 apiVersion: v1
 kind: Service

@@ -1,0 +1,9 @@
+# What one environment needs before its first deploy (spec 017 R2). bootstrap-cluster.sh
+# replaces NAMESPACE and HOST and applies it as the cluster admin, never a deploy: the
+# deployer can't create namespaces or roles (007 R16).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - deployer.yaml
+  - prometheus.yaml

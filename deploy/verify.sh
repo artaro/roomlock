@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
-# Spec 007 checks, each named "007 Rn: …" so scripts/check_spec_tests.py can find
-# it (R23). Three modes, each running only what its credential can run (6.8):
+# Checks one environment, staging or production. Each check is named "007 Rn: …" so
+# scripts/check_spec_tests.py can find it (007 R23). Three modes, each running only what
+# its credential can run (007 section 6.8):
 #
-#   verify-staging.sh smoke <sha>   public HTTPS only            (deploy job, R10)
-#   verify-staging.sh deployer      the deploy kubeconfig        (deploy job, after success)
-#   verify-staging.sh admin         k3s admin, on the server     (runbook; `sudo` on the server)
+#   verify.sh <environment> smoke <sha>   public HTTPS only       (deploy, 007 R10)
+#   verify.sh <environment> deployer      the deploy kubeconfig   (after a deploy)
+#   verify.sh <environment> admin         k3s admin, on the server (runbook; `sudo` on the server)
 #
-# HOST defaults to the overlay's staging.env. Exit status: number of failed checks.
+# HOST defaults to the one in the environment's overlay. Exit status: number of failed checks.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-HOST=${HOST:-$(sed -n 's/^HOST=//p' "$here/overlays/staging/staging.env")}
+usage() { echo "usage: $0 staging|production smoke <sha> | deployer | admin" >&2; exit 2; }
+ENV=${1:-}
+case "$ENV" in
+  staging) other=production ;;
+  production) other=staging ;;
+  *) usage ;;
+esac
+shift
+HOST=${HOST:-$(sed -n 's/^HOST=//p' "$here/overlays/$ENV/$ENV.env")}
 BASE="https://$HOST"
-NS=roomlock-staging
+NS=roomlock-$ENV
 failed=0
 
 # check "<id: title>" <command...>: runs the command, prints PASS or FAIL.
@@ -52,7 +61,7 @@ smoke_pages() { home_has_commit "$1" && pages_work; }
 
 smoke() {
   local sha=$1
-  check "007 R10: home, search and hotel pages work on staging" smoke_pages "$sha"
+  check "007 R10: home, search and hotel pages work" smoke_pages "$sha"
 }
 
 # --- deployer (R5, R6, R13–R16) ---------------------------------------------
@@ -191,7 +200,7 @@ can() { [ "$(kubectl auth can-i "$@" 2>/dev/null)" = yes ]; }
 deployer_scope() {
   local bad=0 v
   for v in "create deployments" "patch deployments" "patch statefulsets" "create services" "patch ingresses" \
-    "patch middlewares.traefik.io" "patch configmaps" "create jobs" "delete jobs" "patch cronjobs" \
+    "patch middlewares.traefik.io" "patch networkpolicies" "patch configmaps" "create jobs" "delete jobs" "patch cronjobs" \
     "get pods" "get pods --subresource=log" "list events"; do
     # shellcheck disable=SC2086
     can $v -n "$NS" || { echo "should be allowed: $v"; bad=1; }
@@ -202,6 +211,7 @@ deployer_scope() {
     can $v -n "$NS" && { echo "should be refused: $v"; bad=1; }
   done
   can get pods -n kube-system && { echo "should be refused: another namespace"; bad=1; }
+  can get pods -n "roomlock-$other" && { echo "should be refused: $other"; bad=1; }
   can list nodes && { echo "should be refused: cluster-wide objects"; bad=1; }
   can create namespaces && { echo "should be refused: namespaces"; bad=1; }
   return $bad
@@ -210,11 +220,11 @@ deployer_scope() {
 environment_main_only() {
   # Needs GH_TOKEN (the deploy job's GITHUB_TOKEN can read this).
   local policy
-  policy=$(gh api repos/artaro/roomlock/environments/staging --jq '.deployment_branch_policy | "\(.protected_branches) \(.custom_branch_policies)"') || return 1
+  policy=$(gh api "repos/artaro/roomlock/environments/$ENV" --jq '.deployment_branch_policy | "\(.protected_branches) \(.custom_branch_policies)"') || return 1
   echo "deployment_branch_policy: $policy"
   # "true false" (protected branches) lets every branch deploy under Rulesets (spec 007 §11), so only a custom main policy passes.
   [ "$policy" = "false true" ] || return 1
-  gh api repos/artaro/roomlock/environments/staging/deployment-branch-policies --jq '[.branch_policies[].name] | join(",")' | grep -qx main
+  gh api "repos/artaro/roomlock/environments/$ENV/deployment-branch-policies" --jq '[.branch_policies[].name] | join(",")' | grep -qx main
 }
 
 deployer() {
@@ -232,7 +242,7 @@ deployer() {
   check "021 R7: spoofed forwarding headers don't escape the sign-in limit" sign_in_limit_holds
   check "014 R10: a visitor can't choose the request ID" visitor_cannot_choose_id
   check "007 R16: deployer can deploy and nothing more" deployer_scope
-  check "007 R16: staging environment accepts main only" environment_main_only
+  check "007 R16: environment accepts main only" environment_main_only
 }
 
 # --- admin (R17, R18, R20, R21), on the server --------------------------------
@@ -277,12 +287,15 @@ ids_survive_reseed() {
 }
 
 memory_budget() {
-  local limits used
+  local limits used max
   limits=$(kubectl -n "$NS" get deploy,statefulset -o jsonpath='{range .items[*]}{range .spec.template.spec.containers[*]}{.resources.limits.memory}{"\n"}{end}{end}' |
     awk '/Mi$/{s+=$1} /Gi$/{s+=$1*1024} END{print s}')
   used=$(kubectl top node --no-headers | awk '{v=$4; if (v ~ /Gi$/) v=v*1024; sub(/Mi$/,"",v); s+=v} END{print int(s)}')
-  echo "limits ${limits} Mi (max 3584), node in use ${used} Mi (max 5632)" # spec 014 R20's numbers
-  [ "$limits" -le 3584 ] && [ "$used" -le 5632 ]
+  # The limits of 014 R20 and 017 R6. The node's number is for both environments together.
+  max=3584
+  [ "$ENV" = production ] && max=3712
+  echo "limits ${limits} Mi (max $max), node in use ${used} Mi (max 8192)"
+  [ "$limits" -le "$max" ] && [ "$used" -le 8192 ]
 }
 
 topic_has_3_partitions() {
@@ -419,8 +432,12 @@ admin() {
   check "007 R18: postgres secret exists and is not in git" secret_not_in_git
   check "007 R18: secrets are encrypted at rest" secrets_encrypted
   check "007 R20: inventory covers today to today plus 89" inventory_window
-  check "007 R20: hotel ids survive a reseed" ids_survive_reseed
-  check "012 R21: memory limits and node usage fit the budget" memory_budget
+  if [ "$ENV" = staging ]; then
+    check "007 R20: hotel ids survive a reseed" ids_survive_reseed
+    check "012 R21: memory limits and node usage fit the budget" memory_budget
+  else
+    check "017 R6: memory budget" memory_budget
+  fi
   check "012 R21: booking-events exists with 3 partitions" topic_has_3_partitions
   check "013 R13: search pages are cached in Redis" search_is_cached
   check "021 R3: Traefik keeps the client address" traefik_keeps_client_address
@@ -432,13 +449,13 @@ admin() {
 }
 
 case "${1:-}" in
-  smoke) [ -n "${2:-}" ] || { echo "usage: $0 smoke <sha>" >&2; exit 2; }; smoke "$2" ;;
+  smoke) [ -n "${2:-}" ] || usage; smoke "$2" ;;
   deployer) deployer ;;
   admin)
     kubectl() { k3s kubectl "$@"; }
     admin
     ;;
-  *) echo "usage: $0 smoke <sha> | deployer | admin" >&2; exit 2 ;;
+  *) usage ;;
 esac
 echo "$failed check(s) failed"
 exit "$failed"

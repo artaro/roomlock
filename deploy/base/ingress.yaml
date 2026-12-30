@@ -1,4 +1,5 @@
-# Only the web app is public (R14). The host and issuer come from the overlay.
+# Only the web app is public (R14). The host comes from the overlay, and so do the names of
+# the middlewares, which contain the namespace.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -43,8 +44,6 @@ metadata:
   name: web
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
-    # headers before limit, or a 429 has no security headers.
-    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd,roomlock-staging-limit@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:
@@ -68,8 +67,6 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: web-files
-  annotations:
-    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:

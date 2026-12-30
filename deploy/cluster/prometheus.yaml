@@ -1,11 +1,5 @@
 # What Prometheus may do in the cluster (spec 014 R21): find the nodes and read their
 # metrics. Not nodes/proxy, which also allows running commands in pods.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: prometheus
-  namespace: roomlock-staging
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -26,6 +20,9 @@ subjects:
   - kind: ServiceAccount
     name: prometheus
     namespace: roomlock-staging
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: roomlock-production
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

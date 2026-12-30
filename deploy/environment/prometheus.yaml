@@ -1,0 +1,6 @@
+# Prometheus's account (spec 014 R21). ../cluster/prometheus.yaml says what it may read.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: NAMESPACE

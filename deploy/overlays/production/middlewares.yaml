@@ -1,0 +1,15 @@
+# Traefik wants a middleware's namespace in its name, so each overlay lists them.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  annotations:
+    # headers before limit, or a 429 has no security headers.
+    traefik.ingress.kubernetes.io/router.middlewares: roomlock-production-redirect-https@kubernetescrd,roomlock-production-headers@kubernetescrd,roomlock-production-limit@kubernetescrd
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-files
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: roomlock-production-redirect-https@kubernetescrd,roomlock-production-headers@kubernetescrd

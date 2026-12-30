@@ -9,17 +9,17 @@ How to create, check and fix the staging environment of [spec 007](../specs/007-
 3. **VM.** Compute → Instances → Create: image **Canonical Ubuntu 24.04** (aarch64), shape **VM.Standard.A1.Flex** with **2 OCPU and 12 GB** memory, the public subnet, a public IPv4, and your SSH public key. If it says "Out of host capacity", try another availability domain, or try again later. If it keeps failing, fall back to Hetzner CX23 (x86, about €6/month): the images are multi-arch, so nothing else changes.
 4. **DNS.** In Cloudflare DNS for your domain, add an **A record** `staging` → the VM's public IP, **DNS only** (grey cloud: cert-manager must reach the server directly). Check it: `dig +short staging.<domain>` prints the IP.
 
-## 2. Bootstrap k3s (once, and after changing `deploy/versions.env` or `deploy/cluster/`)
+## 2. Bootstrap k3s (once, and after changing `deploy/versions.env`, `deploy/cluster/` or `deploy/environment/`)
 
 From a checkout of the repository:
 
 ```bash
-deploy/bootstrap.sh ubuntu@<server ip> staging.<domain> <your email>
+deploy/bootstrap.sh staging ubuntu@<server ip> <your email>
 ```
 
-It opens the server's own firewall (Oracle images reject everything but SSH) and installs k3s and cert-manager at the pinned versions. It then creates the namespace, the deployer credential and the Let's Encrypt issuers, and generates the Postgres password, which never leaves the server. Finally it proves a test certificate can be issued, and prints a kubeconfig between two marker lines. Running it again changes only what differs from the repository.
+It opens the server's own firewall (Oracle images reject everything but SSH) and installs k3s and cert-manager at the pinned versions. It then creates the namespace, the deployer credential and the Let's Encrypt issuers, keeps each environment to its own host name (spec 017 R1), and generates the Postgres password, which never leaves the server. Finally it proves a test certificate can be issued, and prints a kubeconfig between two marker lines. Running it again changes only what differs from the repository.
 
-A deploy never applies `deploy/cluster/`, so after a merge that changes it, pull `main` and run the same command again. The printed kubeconfig is the same as before, so GitHub needs no change. For `traefik-config.yaml` (spec 021), k3s updates Traefik's service in the background within about a minute; new connections may fail for a few seconds meanwhile. For `prometheus.yaml` (spec 014), Prometheus has no pod until this has run once; [section 9](#9-open-the-dashboards) says how to start it at once. Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `021 R3: Traefik keeps the client address` must pass.
+A deploy never applies `deploy/cluster/` or `deploy/environment/`, so after a merge that changes it, pull `main` and run the same command again. The printed kubeconfig is the same as before, so GitHub needs no change. For `traefik-config.yaml` (spec 021), k3s updates Traefik's service in the background within about a minute; new connections may fail for a few seconds meanwhile. For `deploy/environment/prometheus.yaml` (spec 014), Prometheus has no pod until this has run once; [section 9](#9-open-the-dashboards) says how to start it at once. Then run `deploy/verify.sh staging admin` as in [section 3](#3-check-it): `021 R3: Traefik keeps the client address` must pass.
 
 Then, in GitHub:
 
@@ -28,14 +28,14 @@ Then, in GitHub:
 
 ## 3. Check it
 
-- From anywhere: `deploy/verify-staging.sh smoke <sha>` (public pages), and `deploy/verify-staging.sh deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC, and that the sign-in limit refuses an 11th attempt).
+- From anywhere: `deploy/verify.sh staging smoke <sha>` (public pages), and `deploy/verify.sh staging deployer` with `KUBECONFIG` set to the deploy kubeconfig (certificate, headers, ports, RBAC, and that the sign-in limit refuses an 11th attempt).
 - On the server, from a fresh copy of the repository:
 
   ```bash
-  d=$(mktemp -d) && git clone --depth 1 https://github.com/artaro/roomlock "$d" && sudo bash "$d/deploy/verify-staging.sh" admin
+  d=$(mktemp -d) && git clone --depth 1 https://github.com/artaro/roomlock "$d" && sudo bash "$d/deploy/verify.sh" staging admin
   ```
 
-  It takes a few minutes and checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, that a search on the site is stored in Redis, and that Traefik keeps the client's address. For monitoring, it checks that every metric on the dashboards exists, that nobody can edit them or reach them from outside, and what Prometheus may read. Last, it restarts Prometheus and Tempo and looks for older data, so the dashboards have a gap of about a minute.
+  It takes a few minutes and checks Pod Security, the Secret, encryption at rest, the inventory window, a reseed keeping hotel ids, memory, that a search on the site is stored in Redis, and that Traefik keeps the client's address. For monitoring, it checks that every metric on the dashboards exists, that nobody can edit them or reach them from outside, and what Prometheus may read. It counts the memory of the whole server, so production is in that number too. Last, it restarts Prometheus and Tempo and looks for older data, so the dashboards have a gap of about a minute.
 
 ## 4. Fix things
 
@@ -50,10 +50,13 @@ Let's Encrypt allows 5 certificates for the same host per week, so fix the cause
 
 ```bash
 sudo k3s kubectl -n roomlock-staging logs job/<migrate job name>
+# The label lets the pod reach Postgres, and the sleep waits until that rule is in place.
 # after fixing the migration in a PR, force the version back to the last good one:
-sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
-  --image=ghcr.io/artaro/roomlock-migrate:<live sha> --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"m","image":"ghcr.io/artaro/roomlock-migrate:<live sha>","args":["-database","postgres://roomlock:<password>@postgres:5432/roomlock?sslmode=disable","force","<last good version>"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never --labels db=true \
+  --image=ghcr.io/artaro/roomlock-migrate:<live sha> --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"m","image":"ghcr.io/artaro/roomlock-migrate:<live sha>","command":["sh","-c","sleep 5; migrate -path /migrations -database \"postgres://roomlock:<password>@postgres:5432/roomlock?sslmode=disable\" force <last good version>"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
 ```
+
+**A pod can't reach another one.** `deploy/base/network.yaml` lists who may connect to whom (spec 017 R3). A deploy adds those rules but never removes one, so after going back to a version from before them, its Jobs can't reach Postgres. Remove them by hand, and the next deploy of a newer version adds them again: `sudo k3s kubectl -n roomlock-staging delete networkpolicy --all`.
 
 **Rotate the deploy credential** (or after a suspected leak). Run `sudo k3s kubectl -n roomlock-staging delete secret deployer-token`, re-run the bootstrap, and paste the new kubeconfig into the `staging` Environment. A pod can mount the Postgres Secret, so rotate the database password too: run `ALTER USER roomlock PASSWORD '<new hex>'` in `psql`, then replace both keys of Secret `postgres` and run `kubectl -n roomlock-staging rollout restart deploy/api deploy/worker`, which both read the password when they start.
 
@@ -129,7 +132,7 @@ $k scale deploy/redis --replicas=1
 $k rollout status deploy/redis --timeout=120s
 ```
 
-Then run `deploy/verify-staging.sh admin` as in [section 3](#3-check-it): `013 R13: search pages are cached in Redis` passes once the API uses Redis again, which takes at most 5 seconds. The drill passes when the search, the hold and that check all work. Record the result in the spec's section 11.
+Then run `deploy/verify.sh staging admin` as in [section 3](#3-check-it): `013 R13: search pages are cached in Redis` passes once the API uses Redis again, which takes at most 5 seconds. The drill passes when the search, the hold and that check all work. Record the result in the spec's section 11.
 
 A deploy sets `replicas` back to 1, so don't merge during the drill. Redis restarting by itself is harmless: it comes back empty and fills again.
 
@@ -143,7 +146,7 @@ ssh -t -L 3001:127.0.0.1:3001 ubuntu@<server ip> sudo k3s kubectl -n roomlock-st
 
 Then open http://localhost:3001. There is no sign-in, and nobody can change anything: the dashboards are files in `deploy/base/monitoring/dashboards/`. Start with **Overview**, which lists the alerts that fire; nobody is told about them until spec 017. To follow one request, copy the `request_id` from a line of the API's, the worker's or the web app's log into the box on **Requests**.
 
-**Every panel says "No data".** Prometheus has no pod before the first bootstrap that knows its service account ([section 2](#2-bootstrap-k3s-once-and-after-changing-deployversionsenv-or-deploycluster)). After that bootstrap, Kubernetes can wait up to 17 minutes before it tries again. To start it at once, run on the server:
+**Every panel says "No data".** Prometheus has no pod before the first bootstrap that knows its service account ([section 2](#2-bootstrap-k3s-once-and-after-changing-deployversionsenv-deploycluster-or-deployenvironment)). After that bootstrap, Kubernetes can wait up to 17 minutes before it tries again. To start it at once, run on the server:
 
 ```bash
 sudo k3s kubectl -n roomlock-staging rollout restart statefulset/prometheus
