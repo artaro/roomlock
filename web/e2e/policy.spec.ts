@@ -24,11 +24,15 @@ test("017 R19: injected scripts do not run", async ({ page, violations }) => {
       <a href="javascript:void(window.name += 'link')">x</a>`;
     document.body.append(box);
     box.querySelector("a")!.click();
+  });
+  await expect.poll(() => violations.length).toBe(2);
+  // Only now: writing starts a new document, which would stop the image's request.
+  await page.evaluate(() => {
     // As the HTML parser would meet it: a script that a script creates may run.
     document.write("<script>window.name += 'inline'</script>");
     document.write("<script src='/photos/none.js'></script>");
   });
-  // The handler, the link, the inline script and the file.
+  // The handler and the link, then the inline script and the file.
   await expect.poll(() => violations.length).toBe(4);
   expect(await page.evaluate(() => window.name)).toBe("");
   violations.length = 0;
