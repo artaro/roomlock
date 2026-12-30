@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 008, 010, 012, 014 |
-| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182), [#184](https://github.com/artaro/roomlock/pull/184) |
+| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182), [#184](https://github.com/artaro/roomlock/pull/184), [#186](https://github.com/artaro/roomlock/pull/186) |
 
 ## 1. Summary
 
@@ -484,4 +484,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 - 2026-12-28: Implementing (PR 1, #182). No requirement changed.
 - 2026-12-28: PR 1's review: migration `000008` changes `bookings` last (6.1), so it can't deadlock with the running worker. Section 8 gains its test.
 - 2026-12-30: PR 2 (#184). No requirement changed. `openapi.yaml` 0.10.0 gets the results endpoint in PR 3, with its handler.
-- 2026-12-30: PR 3. No requirement changed. Section 5 says when the new group can look late after its first deploy.
+- 2026-12-30: PR 3 (#186). No requirement changed. Section 5 says when the new group can look late after its first deploy.
