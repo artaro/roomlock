@@ -67,37 +67,44 @@ ORDER BY v.variant`
 
 // Results returns the experiment's result at now, or ErrNotFound (R11 to R14).
 func (r *Repository) Results(ctx context.Context, key string, now time.Time) (Result, error) {
+	var res Result
+	// One snapshot, so that a stop between the two queries can't mix two answers.
+	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
+		res, err = resultsIn(ctx, tx, key, now)
+		return err
+	})
+	return res, err
+}
+
+// resultsIn is Results inside the caller's transaction.
+func resultsIn(ctx context.Context, tx pgx.Tx, key string, now time.Time) (Result, error) {
 	var e Experiment
 	var arrived, sample, booked Counts
 	var res Result
 	var fullAt *time.Time
-	// One snapshot, so that a stop between the two queries can't mix two answers.
-	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var id int64
-		err := tx.QueryRow(ctx, `SELECT id, `+experimentColumns+` FROM experiments WHERE key = $1`, key).
-			Scan(&id, &e.Key, &e.Description, &e.TreatmentPercent, &e.BaselineBps, &e.MinimumEffectBps,
-				&e.Planned.Control, &e.Planned.Treatment, &e.StartedAt, &e.StoppedAt)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+	var id int64
+	err := tx.QueryRow(ctx, `SELECT id, `+experimentColumns+` FROM experiments WHERE key = $1`, key).
+		Scan(&id, &e.Key, &e.Description, &e.TreatmentPercent, &e.BaselineBps, &e.MinimumEffectBps,
+			&e.Planned.Control, &e.Planned.Treatment, &e.StartedAt, &e.StoppedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, ErrNotFound
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	rows, err := tx.Query(ctx, countsSQL, id, now)
+	if err != nil {
+		return Result{}, err
+	}
+	var variant string
+	var v, a, s, b int
+	_, err = pgx.ForEachRow(rows, []any{&variant, &v, &a, &s, &b, &fullAt}, func() error {
+		if variant == Treatment {
+			res.Visitors.Treatment, arrived.Treatment, sample.Treatment, booked.Treatment = v, a, s, b
+		} else {
+			res.Visitors.Control, arrived.Control, sample.Control, booked.Control = v, a, s, b
 		}
-		if err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, countsSQL, id, now)
-		if err != nil {
-			return err
-		}
-		var variant string
-		var v, a, s, b int
-		_, err = pgx.ForEachRow(rows, []any{&variant, &v, &a, &s, &b, &fullAt}, func() error {
-			if variant == Treatment {
-				res.Visitors.Treatment, arrived.Treatment, sample.Treatment, booked.Treatment = v, a, s, b
-			} else {
-				res.Visitors.Control, arrived.Control, sample.Control, booked.Control = v, a, s, b
-			}
-			return nil
-		})
-		return err
+		return nil
 	})
 	if err != nil {
 		return Result{}, err

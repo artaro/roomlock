@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -552,7 +553,7 @@ func TestSimulated_R17_KeptApart(t *testing.T) {
 	if e := decodeError(t, rec.Body); rec.Code != 400 || e.Details == nil || e.Details.Field != "key" {
 		t.Errorf("create %s: %d %s", simulated, rec.Code, rec.Body)
 	}
-	// What simulate will store: stopped from the start.
+	// Like simulate's: stopped from the start.
 	_, err := it.pool.Exec(context.Background(), `
 		INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps,
 		                         planned_control, planned_treatment, started_at, stopped_at)
@@ -576,6 +577,15 @@ func TestSimulated_R17_KeptApart(t *testing.T) {
 		it.must(json.Unmarshal(rec.Body.Bytes(), &result))
 		if got := result.Data.Experiment; got.Key != key || got.Simulated != want {
 			t.Errorf("results of %s: %d %s", key, rec.Code, rec.Body)
+		}
+		// simulate prints the same body, only indented.
+		res, err := experiment.NewRepository(it.pool).Results(context.Background(), key, time.Now())
+		it.must(err)
+		var printed, compact bytes.Buffer
+		it.must(PrintExperimentResult(&printed, res))
+		it.must(json.Compact(&compact, printed.Bytes()))
+		if got, want := compact.String(), strings.TrimSpace(rec.Body.String()); got != want {
+			t.Errorf("printed %s, answered %s", got, want)
 		}
 		rec = authed("GET", "/admin/experiments", admin).do(it.h)
 		var body struct{ Data []experimentJSON }

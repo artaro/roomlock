@@ -37,7 +37,7 @@ Run tests with `make test`. Integration tests run against Postgres when `TEST_DA
 ## Repository layout
 
 ```
-api/                Go service: cmd/api, cmd/worker, cmd/seed, cmd/daily, cmd/promote, internal packages, SQL migrations
+api/                Go service: cmd/api, cmd/worker, cmd/seed, cmd/daily, cmd/promote, cmd/simulate, internal packages, SQL migrations
 web/                Next.js frontend
 docs/specs/         One spec per feature, and BACKLOG.md, the order they are built in
 docs/adr/           Architecture decision records
