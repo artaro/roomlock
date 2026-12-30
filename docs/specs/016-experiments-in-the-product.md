@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006, 008, 011, 014, 015, 021 |
-| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202) |
+| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#206](https://github.com/artaro/roomlock/pull/206) |
 
 ## 1. Summary
 
@@ -393,4 +393,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - 2026-12-30: Review 1's finding and 4 nits fixed ([PR #183](https://github.com/artaro/roomlock/pull/183)): both variants now take the same space at every width (R3, 6.2), the form's ranges and texts (6.3), tests for a silent failure, log lines and caching (section 8), what happens without JavaScript (section 5), and 015's measurement (6.2).
 - 2026-12-30: Review 2 was clean; its 2 wording nits are fixed. Status set to Approved; merging approves it.
 - 2026-12-30: Implementing (PR 1, #202). No requirement changed. The plan endpoint's `500` is written down (6.3), and R6 gains a test on the real API (section 8).
-- 2026-12-30: PR 3 (#PRNUM). No requirement changed. The experiment's page comes in PR 3 without its result (section 9), because the list links to it and a start opens it.
+- 2026-12-30: PR 3 (#206). No requirement changed. The experiment's page comes in PR 3 without its result (section 9), because the list links to it and a start opens it.
