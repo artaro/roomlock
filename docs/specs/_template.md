@@ -58,10 +58,11 @@ What happens at the boundaries and when things go wrong: empty results, invalid 
 
 -
 
-**Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P2, P4):
+**Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P2, P4, P16):
 
 - [ ] P2: for every input, the spec says what happens when it is repeated, empty (`x=`), malformed, too long, or at each boundary, and in what order the checks run when several fail at once.
 - [ ] P4: every performance requirement names the exact request (all parameters), the data it runs on, the number of requests and warm-up, so anyone can re-measure it.
+- [ ] P16: for every guard (a limit, a security header, an approval, an access rule), the spec lists every way to reach what it guards, and the test plan tries each.
 
 ### Assumptions
 
