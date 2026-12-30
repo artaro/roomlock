@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006, 008, 011, 014, 015, 021 |
-| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#PRNUM](https://github.com/artaro/roomlock/pull/PRNUM) |
+| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#207](https://github.com/artaro/roomlock/pull/207) |
 
 ## 1. Summary
 
@@ -378,4 +378,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - 2026-12-30: Review 1's finding and 4 nits fixed ([PR #183](https://github.com/artaro/roomlock/pull/183)): both variants now take the same space at every width (R3, 6.2), the form's ranges and texts (6.3), tests for a silent failure, log lines and caching (section 8), what happens without JavaScript (section 5), and 015's measurement (6.2).
 - 2026-12-30: Review 2 was clean; its 2 wording nits are fixed. Status set to Approved; merging approves it.
 - 2026-12-30: Implementing (PR 1, #202). No requirement changed. The plan endpoint's `500` is written down (6.3), and R6 gains a test on the real API (section 8).
-- 2026-12-30: PR 2 (#PRNUM). No requirement changed. 017's middleware came first and runs for every page, so 6.1's matcher became a check in it, and a repeated cookie has one rule (section 5).
+- 2026-12-30: PR 2 (#207). No requirement changed. 017's middleware came first and runs for every page, so 6.1's matcher became a check in it, and a repeated cookie has one rule (section 5).
