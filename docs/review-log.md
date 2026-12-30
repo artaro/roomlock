@@ -383,4 +383,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #192 | 017 | should-fix | design-gap | A deploy and the PR's check accept a server where the bootstrap stopped before the host policy | The bootstrap applies the policy last, and a deploy stops unless the policy refuses two foreign hosts; a check removes the policy and expects that | - |
 | #192 | 017 | nit | design-gap | Production's first deploy starts Postgres before any network rule exists | `deploy.sh` applies `network.yaml` first; `listed connections only` compares the two creation times | - |
 | #192 | 017 | nit | naming-style | Review 2: two comments and the PR say that the host policy is applied last, but kustomize sorts the issuers and Traefik's settings after it | Both comments and the PR now say that it comes after the priority classes, which is what a deploy needs | - |
+| #192 | 017 | - | none | Review of the merge with `main` after #193: no findings | - | - |
 <!-- review-log:end -->
