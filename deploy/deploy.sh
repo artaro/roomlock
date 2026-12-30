@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # The deploy of spec 007 (section 6.5) to one environment, staging or production
-# (spec 017 section 6.1). CI's "Deploy to staging" job runs it.
+# (spec 017 section 6.1). CI's "Deploy to staging" job and the release workflow run it.
 #
-#   deploy.sh <environment> <sha>                  deploy that commit's images
+#   deploy.sh staging <sha>                        deploy that commit
+#   deploy.sh production <sha> "<state>"           release it, or roll back to it (017 6.3)
 #   deploy.sh <environment> --drill missing-image  fire drills on the live commit (6.6)
 #   deploy.sh <environment> --drill failing-migration
 #
-# Needs KUBECONFIG (the deploy credential), kubectl, curl and the full git history.
+# <state> is what release-checks.sh found: production must still run the same (017 R12).
+# This script is the checkout's, but the manifests, the Jobs, the smoke test and the images
+# are those of the commit that it deploys, or goes back to.
+#
+# Needs KUBECONFIG (the deploy credential), kubectl, curl and the full git history. For
+# production also gh, jq, and a GH_TOKEN that may write commit statuses. ROLLOUT_SECONDS
+# and SMOKE_TRIES are for test-cluster.sh, which has no time to wait for failures.
 # Writes result=deployed|superseded to $GITHUB_OUTPUT and a report to
 # $GITHUB_STEP_SUMMARY when they are set. Exits non-zero when anything failed,
 # including after a successful rollback (R9).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: deploy.sh staging|production <40-character sha> | --drill <name>" >&2; exit 2; }
+usage() { echo "usage: deploy.sh staging <40-character sha> | production <sha> <state> | staging|production --drill <name>" >&2; exit 2; }
 ENV=${1:-}
 case "$ENV" in staging | production) shift ;; *) usage ;; esac
 NS=roomlock-$ENV
@@ -26,9 +33,10 @@ work=$(mktemp -d)
 say() { printf '%s\n' "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 output() { if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >>"$GITHUB_OUTPUT"; fi; }
 k() { kubectl -n "$NS" "$@"; }
-is_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
+# shellcheck source=release-state.sh
+. "$here/release-state.sh"
 
-drill=""
+drill="" expected=""
 case "${1:-}" in
   --drill)
     drill=${2:-}
@@ -40,13 +48,26 @@ case "${1:-}" in
   *)
     sha=${1:-}
     is_sha "$sha" || usage
+    expected=${2:-}
+    [ "$ENV" = staging ] || [ -n "$expected" ] || usage
     ;;
 esac
 
 # --- 1. What is live? ----------------------------------------------------------
-live=$(k get deploy web --ignore-not-found -o jsonpath='{.metadata.annotations.roomlock/commit}')
-is_sha "$live" || live=""
 say "### Deploy to $ENV"
+schema=none
+if [ "$ENV" = production ]; then
+  # What the site serves, not what the cluster was told: a deploy may have died halfway.
+  state=$(production_state) || { say "- **failed:** GitHub didn't say what is live, so nothing changed"; exit 1; }
+  if [ -z "$drill" ] && [ "$state" != "$expected" ]; then
+    say "- **failed:** production changed after the checks, so nothing changed now (017 R12). Then: \`$expected\`. Now: \`$state\`. Start a new run"
+    exit 1
+  fi
+  read -r live schema <<<"$state"
+else
+  live=$(k get deploy web --ignore-not-found -o jsonpath='{.metadata.annotations.roomlock/commit}')
+fi
+is_sha "$live" || live=""
 say "- live before: \`${live:-nothing (first deploy)}\`"
 
 # A deploy needs what the bootstrap sets up: the right to write network policies, and the
@@ -83,22 +104,33 @@ web_tag=$sha
 [ "$drill" = missing-image ] && web_tag="drill-does-not-exist"
 
 # --- 2. Skip a commit that a newer live commit already contains (R11) -------------
-if [ -z "$drill" ] && [ -n "$live" ] && [ "$live" != "$sha" ] && git merge-base --is-ancestor "$sha" "$live"; then
+# In production, Art asked for it: it is a rollback (017 R11).
+if [ "$ENV" = staging ] && [ -z "$drill" ] && [ -n "$live" ] && [ "$live" != "$sha" ] && git merge-base --is-ancestor "$sha" "$live"; then
   say "- superseded: \`$short\` is an ancestor of the live \`${live:0:7}\`, nothing to do"
   output result=superseded
   exit 0
 fi
 say "- deploying: \`$sha\`"
 
-# render <dir> <api tag> <web tag> <commit>: an overlay on top of overlays/$ENV
-# that pins the image tags and the roomlock/commit annotation.
+# An older version doesn't know a newer schema's number, so its migration would fail. 017 R10
+# has shown that it works there.
+migrates=1
+if [ "$schema" != none ] && older_than "$sha" "$schema"; then
+  migrates=""
+  say "- **no backup, migration or seed:** the database is already newer, from \`${schema:0:7}\` (017 R11)"
+fi
+
+# render <dir> <commit> <web tag>: that commit's own deploy/ folder in <dir>, with an overlay
+# on top of overlays/$ENV that pins the image tags and the roomlock/commit annotation.
 render() {
   mkdir -p "$1"
-  cat >"$1/kustomization.yaml" <<YAML
+  git -C "$(git rev-parse --show-toplevel)" archive "$2" deploy | tar -x -C "$1" --strip-components=1
+  mkdir "$1/overlays/pinned"
+  cat >"$1/overlays/pinned/kustomization.yaml" <<YAML
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - $(realpath --relative-to="$1" "$here/overlays/$ENV")
+  - ../$ENV
 images:
   - name: $REG/roomlock-api
     newTag: "$2"
@@ -110,15 +142,15 @@ patches:
     patch: |-
       - op: replace
         path: /metadata/annotations/roomlock~1commit
-        value: "$4"
+        value: "$2"
 YAML
 }
-new=$here/overlays/.deploy-$ENV-new live_dir=$here/overlays/.deploy-$ENV-live
-trap 'rm -rf "$work" "$new" "$live_dir"' EXIT
-render "$new" "$sha" "$web_tag" "$sha"
+new=$work/new
+probe_pid=""
+trap '[ -z "$probe_pid" ] || kill "$probe_pid" 2>/dev/null; rm -rf "$work"' EXIT
+render "$new" "$sha" "$web_tag"
 
 # --- 3. The request probe (R8), only when there is a site to probe ----------------
-probe_pid=""
 if [ -n "$live" ]; then
   "$here/probe.sh" "$ENV" "$work/probe" 2>"$work/probe.log" &
   probe_pid=$!
@@ -142,24 +174,9 @@ fail() {
   exit 1
 }
 
-# Who may connect comes before anything that listens (spec 017 R3).
-k apply -f "$here/base/network.yaml"
-# Then the database, so the migration has something to run against. It is
-# a StatefulSet, not a Deployment, and its spec doesn't depend on the commit.
-kubectl apply -k "$new" -l app=postgres
-k rollout status statefulset/postgres --timeout=180s || fail "Postgres is not ready"
-
-# run_job <template> <name> <image> <seconds>: create a Job and wait until it
-# completes or fails; print its logs when it fails.
-run_job() {
-  local template=$1 name=$2 image=$3 seconds=$4 state i
-  "$here/render-job.sh" "$ENV" "$template" "$name" "$image" >"$work/$name.yaml"
-  if [ "$template" = migrate.yaml ] && [ "$drill" = failing-migration ]; then
-    # A version that doesn't exist: migrate fails without touching the schema.
-    # shellcheck disable=SC2016 # $(DATABASE_URL) is Kubernetes syntax, not shell
-    sed -i 's|"\$(DATABASE_URL)", "up"\]|"$(DATABASE_URL)", "goto", "99999999"]|' "$work/$name.yaml"
-  fi
-  k apply -f "$work/$name.yaml"
+# wait_job <name> <seconds>: wait until a Job completes or fails; print its logs when it fails.
+wait_job() {
+  local name=$1 seconds=$2 state i
   for ((i = 0; i < seconds / 3; i++)); do
     state=$(k get job "$name" -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}/{.status.conditions[?(@.type=="Failed")].status}')
     case "$state" in
@@ -173,28 +190,27 @@ run_job() {
   return 1
 }
 
-# --- 3b. Pull the web image onto the node before anything changes ---------------
-# A slow registry once took 4 minutes for this pull, which used up the rollout's
-# whole readiness limit (R9). The real image, even in the missing-image drill, so
-# the drill still fails in the rollout. Nothing is migrated or rolled out if it fails.
-run_job prepull-web.yaml "prepull-$short-$RUN" "$REG/roomlock-web:$sha" 600 ||
-  fail "the web image could not be pulled within 10 minutes; nothing changed"
-say "- web image pulled"
+# run_job <template> <name> <image> <seconds>: create a Job and wait for it.
+run_job() {
+  local template=$1 name=$2 image=$3 seconds=$4
+  JOBS=$new/jobs "$here/render-job.sh" "$ENV" "$template" "$name" "$image" >"$work/$name.yaml"
+  if [ "$template" = migrate.yaml ] && [ "$drill" = failing-migration ]; then
+    # A version that doesn't exist: migrate fails without touching the schema.
+    # shellcheck disable=SC2016 # $(DATABASE_URL) is Kubernetes syntax, not shell
+    sed -i 's|"\$(DATABASE_URL)", "up"\]|"$(DATABASE_URL)", "goto", "99999999"]|' "$work/$name.yaml"
+  fi
+  k apply -f "$work/$name.yaml" && wait_job "$name" "$seconds"
+}
 
-# --- 4. Migrate (R7) and 5. seed an empty database (R24) ---------------------------
-run_job migrate.yaml "migrate-$short-$RUN" "$REG/roomlock-migrate:$sha" 200 ||
-  fail "the migration failed; nothing was rolled out and the old pods still serve (R7)"
-say "- migrated"
-run_job seed-if-empty.yaml "seed-$short-$RUN" "$REG/roomlock-api:$sha" 320 || fail "the seed-if-empty Job failed (R24)"
-
-# --- 6. Apply and 7. wait for the rollout -----------------------------------------
-rollout() { timeout 240 bash -c "kubectl -n $NS rollout status deploy/api && kubectl -n $NS rollout status deploy/worker && kubectl -n $NS rollout status deploy/web"; }
+rollout() {
+  timeout "${ROLLOUT_SECONDS:-240}" bash -c "for w in statefulset/postgres deploy/api deploy/worker deploy/web; do kubectl -n $NS rollout status \$w || exit 1; done"
+}
 
 rollback() {
   say "- **rolling back** to \`${live:-nothing}\`: $*"
   [ -n "$live" ] || fail "this was the first deploy, so there is nothing to roll back to (R9)"
-  render "$live_dir" "$live" "$live" "$live"
-  kubectl apply -k "$live_dir"
+  render "$work/live" "$live" "$live"
+  kubectl apply -k "$work/live/overlays/pinned" || say "- not every manifest of the live version could be applied"
   rollout || say "- the rollback's rollout did not finish within 4 minutes"
   local i got=""
   for ((i = 0; i < 36; i++)); do
@@ -207,29 +223,74 @@ rollback() {
   fail "rollback did not bring \`${live:0:7}\` back within 3 minutes; $ENV serves '${got}'"
 }
 
+# --- 3b. Pull the web image onto the node before anything changes ---------------
+# A slow registry once took 4 minutes for this pull, which used up the rollout's
+# whole readiness limit (R9). The real image, even in the missing-image drill, so
+# the drill still fails in the rollout. Nothing is migrated or rolled out if it fails.
+run_job prepull-web.yaml "prepull-$short-$RUN" "$REG/roomlock-web:$sha" 600 ||
+  fail "the web image could not be pulled within 10 minutes; nothing changed"
+say "- web image pulled"
+
+# --- 3c. Back up production before anything changes in it (spec 017 R9, R13) -------
+if [ "$ENV" = production ] && [ -n "$live" ] && [ -n "$migrates" ] && [ -z "$drill" ]; then
+  k create job "backup-$short-$RUN" --from=cronjob/backup && wait_job "backup-$short-$RUN" 600 ||
+    fail "the backup failed; nothing changed"
+  say "- backed up"
+fi
+
+# Who may connect comes before anything that listens (spec 017 R3).
+k apply -f "$new/base/network.yaml" || fail "the network rules could not be applied"
+# Then the database, so the migration has something to run against. It is
+# a StatefulSet, not a Deployment, and its spec doesn't depend on the commit.
+kubectl apply -k "$new/overlays/pinned" -l app=postgres || rollback "Postgres could not be applied"
+k rollout status statefulset/postgres --timeout=180s || rollback "Postgres is not ready"
+
+# --- 4. Migrate (R7) and 5. seed an empty database (R24) ---------------------------
+if [ -n "$migrates" ]; then
+  # Before, not after: a migration that breaks off may have changed the schema.
+  if [ "$ENV" = production ] && [ -z "$drill" ]; then
+    set_status production/schema "$sha" || fail "GitHub didn't store which version migrates, so nothing was migrated"
+  fi
+  run_job migrate.yaml "migrate-$short-$RUN" "$REG/roomlock-migrate:$sha" 200 ||
+    fail "the migration failed; nothing was rolled out and the old pods still serve (R7)"
+  say "- migrated"
+  run_job seed-if-empty.yaml "seed-$short-$RUN" "$REG/roomlock-api:$sha" 320 || fail "the seed-if-empty Job failed (R24)"
+fi
+
+# --- 6. Apply and 7. wait for the rollout -----------------------------------------
 # `apply -k` sends the Ingresses first, so an Ingress would name a new middleware before it
 # exists, and the site would answer 404 for a second.
-k apply -f "$here/base/middlewares.yaml"
+k apply -f "$new/base/middlewares.yaml" || fail "the middlewares could not be applied; the old pods still serve"
 sleep 3 # Traefik takes the first change at once, and further ones up to 2 seconds later
-kubectl apply -k "$new"
+kubectl apply -k "$new/overlays/pinned" || rollback "not every manifest could be applied"
 rollout || rollback "the rollout was not ready within 4 minutes"
 
 # --- 8. Smoke test (R10) ----------------------------------------------------------
 # Retried for up to 3 minutes: on a first deploy, the certificate is issued only
 # after the Ingress exists, and Traefik needs a moment to pick up new endpoints.
 smoke_ok=""
-for ((i = 0; i < 12; i++)); do
-  if "$here/verify.sh" "$ENV" smoke "$sha"; then smoke_ok=1; break; fi
+for ((i = 0; i < ${SMOKE_TRIES:-12}; i++)); do
+  if "$new/verify.sh" "$ENV" smoke "$sha"; then smoke_ok=1; break; fi
   sleep 15
 done
 [ -n "$smoke_ok" ] || rollback "the smoke test failed for 3 minutes"
 
 stop_probe
-merged=$(git show -s --format=%ct "$sha")
-say "- **live**: \`$short\`, $(( $(date +%s) - merged )) s after the commit landed (R12)"
 output result=deployed
+if [ "$ENV" = production ]; then
+  say "- **live**: \`$short\`"
+else
+  merged=$(git show -s --format=%ct "$sha")
+  say "- **live**: \`$short\`, $(( $(date +%s) - merged )) s after the commit landed (R12)"
+fi
 
 # Keep the last 5 prepull, migrate and seed Jobs; the rest are history.
 for app in prepull migrate seed; do
   k get jobs -l "app=$app" --sort-by=.metadata.creationTimestamp -o name | head -n -5 | xargs -r kubectl -n "$NS" delete
 done
+
+# Last, because it can fail while the site is fine.
+if [ "$ENV" = production ] && ! set_status production/live "$sha"; then
+  say "- **failed:** \`$short\` is live, but GitHub didn't store that. Run the workflow by hand with the same tag"
+  exit 1
+fi

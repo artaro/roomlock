@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
-| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192) |
+| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192), [#205](https://github.com/artaro/roomlock/pull/205) |
 
 ## 1. Summary
 
@@ -234,13 +234,13 @@ flowchart TD
 
 **Why R10 exists.** During a rollout, and after a rollback, the older code runs on the newer schema. Production skips commits, so one release can hold both "stop using the column" and "drop the column", each safe alone on staging.
 
-The workflow checks out both versions, migrates an empty database with the newer one's migrations, and runs the older one's `go test ./...` there, without `TestMigration_*` and 012 R19's broker test. In the prototype they passed on the next real migration (version 8) and on a new column that may be null, in under 2 minutes. They failed on a new `NOT NULL` column without a default, and on a dropped column that the old code reads. Tests that create their own database, as `cmd/api`'s do, take the migrations from `TEST_MIGRATIONS_DIR`, which the workflow points at the newer version's.
+The workflow migrates an empty database with the newer version's migrations, and runs the older one's `go test ./...` there, without `TestMigration_*` and 012 R19's broker test. In the prototype they passed on a real migration and on a column that may be null, in 2 minutes. They failed on a new `NOT NULL` column without a default, and on a dropped column that the old code reads. Tests that create their own database, as `cmd/api`'s do, take the migrations from `TEST_MIGRATIONS_DIR`, which the workflow points at the newer version's.
 
 When R10 fails, release the commit in between first. When a test fails for a harmless reason, a PR adds its name and the reason to `deploy/release-skip-tests.txt`.
 
-**Why a rollback skips the migration.** The older image fails on a version number that it doesn't know. R10 has shown that the schema can stay as it is.
+**Why a rollback skips the migration.** The older image fails on a number that it doesn't know. R10 has shown that it works on the schema of the newest version that migrated, which the status `production/schema` names.
 
-**On GitHub,** Art sets up the environment `production` once, with Art as required reviewer, `main` only and no bypass for administrators, and a rule that protects `v*` tags. `verify.sh` checks both after each release.
+**On GitHub,** Art sets up the environment `production`, with Art as required reviewer, `main` only and no bypass for administrators, and a rule that protects `v*` tags. `verify.sh` checks both around each release.
 
 ### 6.4 Backup and restore
 
@@ -410,8 +410,8 @@ The runbook's checklist. Every step is Art's:
 | R5 | Every page state, and the sign-up form | `'017 R5: demo notice'`, 007 R15's check | A page has a layout without the notice |
 | R6 | `verify.sh admin` on the server; the rendered overlay's requests and priority | `check "017 R6: memory budget"` | The limits grew, or a production pod can use more than it reserved |
 | R7 | The check script against a small Git repository and a fake GitHub API: each check failing alone, and two at once; an unmerged tag that changes the workflow; a skipped deploy | `check "017 R7: refused tags"` | A bad tag reaches the approval, or the wrong reason is shown |
-| R8 | GitHub's settings, read after each release | `check "017 R8: approved tags only"` | The reviewer, the branch or tag rule, or the bypass setting changed |
-| R9 | k3s: a release, a failing backup, 007's two drills | `check "017 R9: a failed release"` | The order is wrong, or live doesn't come back |
+| R8 | GitHub's settings, read before and after each release | `check "017 R8: approved tags only"` | The reviewer, the branch or tag rule, or the bypass setting changed |
+| R9 | k3s: a release, a failing backup, 007's two drills, a failing smoke test | `check "017 R9: a failed release"` | The order is wrong, or live doesn't come back |
 | R10 | 6.3's four schemas, and a renamed column that only `cmd/api`'s own database would show | `check "017 R10: old code, new schema"` | The tests run on the older schema, or are skipped without a database |
 | R11 | k3s: release A, then B with a migration, back to A, then B again | `check "017 R11: back and forward"` | The rollback runs the migration and fails |
 | R12 | k3s: live changes after the checks; a deploy killed halfway | `check "017 R12: live changed"` | An outdated run goes back in time, or a killed deploy blocks every later one |
@@ -432,12 +432,12 @@ The runbook's checklist. Every step is Art's:
 | R24 | 015's results before and after, with several visitors in the second that fills the sample; 179, 180 and 181 days; run twice; `sim-` experiments | `TestDaily_R24_ResultsStay` | A count changes, or old rows get a new ID every day |
 | R25 | The banner, and 6.6's three states | `'017 R25: no axe violations'`, `check_first_load_js.py` | A state isn't accessible, or `/search` is over 170 kB |
 
-**Isolation (P11).** R18's row has its own: `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. It always removes the cluster at the end. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` stores nothing.
+**Isolation (P11).** R7, R8 and R10 run in `deploy/test-release.sh`, R18 in `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` stores nothing.
 
 ## 9. Tasks
 
 - [x] PR 1: two environments: scripts, overlay, network policies, `/daily` with the nights (R1 to R4, R6). Art runs the bootstrap for staging before it merges, because the deploy credential needs a new right.
-- [ ] PR 2: the release workflow, the checks, the older version's tests, rollback (R7 to R12). CONTRIBUTING.md's Environments section says that only Art approves a production deploy.
+- [x] PR 2: the release workflow, the checks, the older version's tests, rollback (R7 to R12). CONTRIBUTING.md's Environments section says that only Art approves a production deploy.
 - [ ] PR 3: backup, restore, alerts and the outside check, with the runbook (R13 to R17).
 - [x] PR 4: the middleware, the policy and the limit (R18 to R20). 021 R1 and 014 R10 get a pointer here.
 - [ ] PR 5: consent, `/privacy`, unlinking and the notice (R5, R21 to R25), after 016. 015 R12 and 016 R1 get a pointer here.
@@ -480,3 +480,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: PR 4 was built before PRs 1 to 3, because it needs nothing from them. No requirement changed. 6.5: the web server drops a visitor's `traceparent` before the middleware, whose own trace would otherwise use it. R18's check has its own script (section 8).
 - 2026-12-30: PR 4, review 1 (1 blocker, 1 should-fix, 1 nit). No requirement changed. With a middleware, Next.js keeps a copy of each request's body, so `next.config.ts` limits it to 32 kB (011 R17). Only `/?probe` goes untraced, not every page with that query.
 - 2026-12-30: PR 1 (#192). No requirement changed. The bootstrap also needs the server's SSH address and an email: `bootstrap.sh staging|production|both <ssh-target> <email>`. It makes a `PriorityClass` for each environment, so that the same Job templates serve both. Production's database role is created at every start of Postgres, not only the first, so a first start that broke off repairs itself (P14). The review found that cert-manager's annotations could give staging a certificate for production's host: 6.1 now lists the allowed annotations, and a deploy stops at once when the policy is missing. 6.2's row for `alertmanager` and the metric for `job_runs` come with the alerts, in PR 3.
+- 2026-12-30: PR 2 (#205). No requirement changed, and four things are stricter than 6.3 said. (1) After a rollback, or a release that failed after its migration, the database is newer than the live version. So each release writes the status `production/schema` just before it migrates, R10 tests against that version, R12 compares it too, and any version older than it is deployed without a migration. (2) The settings of R8 are also checked before the approval, because GitHub creates a missing environment without protection. (3) A failed release goes back to the live version's own manifests, not only its images, on staging too. (4) When the new version's Postgres doesn't start, the live one comes back. Until PR 3 adds the `backup` job, a second release stops at its backup.

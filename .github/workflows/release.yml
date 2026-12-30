@@ -1,0 +1,161 @@
+name: Release
+
+# Spec 017 section 6.3: production gets a version tag's commit, after the checks and Art's
+# approval. A pushed tag only starts this workflow again on main, so a tag on an unmerged
+# commit can't bring its own checks. Start it by hand on main to go back to an older tag.
+on:
+  push:
+    tags: ["v**"] # also names that the first check refuses, so that it can say why
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag, such as v1.4.0. Older than live: roll back to it. Any other: release it."
+        required: true
+
+run-name: ${{ github.event_name == 'push' && format('Start the release of {0}', github.ref_name) || format('Production to {0}', inputs.tag) }}
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    name: Start on main
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f "tag=$TAG"
+
+  checks:
+    name: Checks (R7)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      sha: ${{ steps.checks.outputs.sha }}
+      state: ${{ steps.checks.outputs.state }}
+      older: ${{ steps.checks.outputs.older }}
+      newer: ${{ steps.checks.outputs.newer }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all of main, and the tags
+      - name: The tag can be released, or rolled back to
+        id: checks
+        env:
+          TAG: ${{ inputs.tag }}
+          # The job above starts it as this account, and a pushed tag never rolls back (R11).
+          STARTED: ${{ github.actor == 'github-actions[bot]' && 'pushed' || 'by-hand' }}
+        run: deploy/release-checks.sh "$TAG" "$STARTED"
+      # GitHub creates a missing environment without any protection when a job names it.
+      - name: Only Art can approve (R8)
+        run: deploy/verify.sh production github
+
+  old-tests:
+    name: Older version on the newer schema (R10)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: roomlock
+          POSTGRES_PASSWORD: roomlock
+          POSTGRES_DB: roomlock
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U roomlock -d roomlock"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8.12.2-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: api/go.mod # Go itself fetches another version if the older code needs it
+          cache-dependency-path: api/go.sum
+      - env:
+          TEST_DATABASE_URL: postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable
+          TEST_REDIS_ADDR: localhost:6379
+          OLDER: ${{ needs.checks.outputs.older }}
+          NEWER: ${{ needs.checks.outputs.newer }}
+        run: deploy/old-tests.sh "$OLDER" "$NEWER"
+
+  deploy:
+    name: Deploy to production
+    needs: [checks, old-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Holds PRODUCTION_KUBECONFIG. It waits here for Art, and accepts main only (R8).
+    environment:
+      name: production
+      url: https://roomlock.dev
+    # R12: one at a time, never cancelled midway. One that waited meanwhile finds another
+    # version live than its checks did, and stops.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      statuses: write
+    outputs:
+      result: ${{ steps.deploy.outputs.result }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.checks.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install kubectl
+        run: |
+          deploy/install-kubectl.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Write the deploy credential
+        env:
+          PRODUCTION_KUBECONFIG: ${{ secrets.PRODUCTION_KUBECONFIG }}
+        run: |
+          [ -n "$PRODUCTION_KUBECONFIG" ] || { echo "::error::The production Environment has no PRODUCTION_KUBECONFIG secret"; exit 1; }
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s\n' "$PRODUCTION_KUBECONFIG" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Deploy (R9, R11)
+        id: deploy
+        env:
+          STATE: ${{ needs.checks.outputs.state }}
+        run: deploy/deploy.sh production "$SHA" "$STATE"
+      - name: Check the environment, as this version expects it
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/released" "$SHA"
+          "$RUNNER_TEMP/released/deploy/verify.sh" production deployer
+
+  github-release:
+    name: GitHub Release (R9)
+    needs: deploy
+    # Also when only a check after the deploy failed: this version is live.
+    if: always() && needs.deploy.outputs.result == 'deployed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes

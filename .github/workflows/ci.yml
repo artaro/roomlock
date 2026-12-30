@@ -348,6 +348,42 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: deploy/test-cluster.sh
 
+  release:
+    name: Release checks, and old code on a new schema (spec 017)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || needs.changes.outputs.api == 'true'
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: roomlock
+          POSTGRES_PASSWORD: roomlock
+          POSTGRES_DB: roomlock
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U roomlock -d roomlock"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8.12.2-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # it tests an older version
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - env:
+          TEST_DATABASE_URL: postgres://roomlock:roomlock@localhost:5432/roomlock?sslmode=disable
+          TEST_REDIS_ADDR: localhost:6379
+        run: deploy/test-release.sh
+
   page-limit:
     name: Page limit on k3s (spec 017 R18)
     runs-on: ubuntu-latest
@@ -363,7 +399,7 @@ jobs:
   ci-ok:
     name: CI ok
     if: always()
-    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring, cluster, page-limit]
+    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring, cluster, release, page-limit]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

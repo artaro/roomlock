@@ -2,12 +2,13 @@
 # Runs both environments on a throwaway k3s in Docker and checks them (spec 017 section 8,
 # "Isolation"). CI runs it when deploy/ changes; on a computer it needs Docker and kubectl.
 #
-#   deploy/test-cluster.sh          about 10 minutes
+#   deploy/test-cluster.sh          about 15 minutes
 #   KEEP=1 deploy/test-cluster.sh   leaves the cluster running, to look at a failure
 #
 # It uses the server's own scripts: the bootstrap, then a deploy of each environment with
 # images built from this checkout. Pebble, Let's Encrypt's test server, issues the
-# certificates. The checks run in this order, because later ones need the deploys.
+# certificates. The checks run in this order, because later ones need the deploys. The
+# committed files are deployed, so commit before you run it.
 # K3S_DOCKER_ARGS adds arguments to the cluster's `docker run`.
 set -uo pipefail
 
@@ -148,12 +149,23 @@ resolve = "$production_host:80:$ip"
 resolve = "$staging_host:80:$ip"
 EOC
 
+# Releases need version tags and GitHub's commit statuses: a copy of the repository and a
+# fake `gh` have them.
+export FAKE_GH=$work/github PATH=$here/fake-gh:$PATH
+mkdir "$FAKE_GH"
+releases=$work/repo
+git clone -q --shared "$here/.." "$releases" && git -C "$releases" checkout -q --detach "$sha" && git -C "$releases" tag v0.1.0 "$sha" || die "copy the repository"
+# release <sha> <state> [setting=value...]: deploy.sh as the release workflow runs it.
+release() {
+  (cd "$releases" && exec env "KUBECONFIG=$work/deployer-production" "GITHUB_RUN_ID=$(date +%s)" "${@:3}" "$here/deploy.sh" production "$1" "$2")
+}
+
 step "Deploy both, each with its own credential"
 pids=()
-for env in staging production; do
-  KUBECONFIG=$work/deployer-$env "$here/deploy.sh" "$env" "$sha" >"$work/deploy-$env" 2>&1 &
-  pids+=($!)
-done
+KUBECONFIG=$work/deployer-staging "$here/deploy.sh" staging "$sha" >"$work/deploy-staging" 2>&1 &
+pids+=($!)
+release "$sha" "none none" >"$work/deploy-production" 2>&1 &
+pids+=($!)
 wait "${pids[0]}" || { tail -40 "$work/deploy-staging"; die "deploy of staging"; }
 wait "${pids[1]}" || { tail -40 "$work/deploy-production"; die "deploy of production"; }
 for env in staging production; do
@@ -494,6 +506,163 @@ new_middleware() {
   return $bad
 }
 check "007 R8: a new middleware loses no request" new_middleware
+
+# --- R9, R11 and R12: releases ----------------------------------------------------
+
+step "Two more versions, the second with a smoke test that fails"
+# version <tag> <number>: a commit after the last one, whose manifests have that number.
+version() {
+  sed -i "s/^  progressDeadlineSeconds: .*/  progressDeadlineSeconds: $2/" "$releases/deploy/base/web.yaml"
+  git -C "$releases" add -A &&
+    git -C "$releases" -c user.name=test -c user.email=test@example.com commit -qm "$1" && git -C "$releases" tag "$1" && git -C "$releases" rev-parse HEAD
+}
+# images <sha>: this checkout's images as that version's, with its migrations and header.
+images() {
+  local reg=ghcr.io/artaro/roomlock
+  docker tag "$reg-api:$sha" "$reg-api:$1" &&
+    docker build -q -t "$reg-migrate:$1" -f "$releases/api/migrations.Dockerfile" "$releases/api" &&
+    printf 'FROM %s\nUSER root\nRUN sed -i s/%s/%s/g .next/routes-manifest.json\nUSER node\n' "$reg-web:$sha" "$sha" "$1" | docker build -q -t "$reg-web:$1" - &&
+    docker save "$reg-api:$1" "$reg-migrate:$1" "$reg-web:$1" | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null
+}
+echo "ALTER TABLE hotels ADD COLUMN release_test TEXT;" >"$releases/api/migrations/999999_release_test.up.sql"
+second=$(version v0.2.0 241) && images "$second" >/dev/null || die "the second version"
+printf '#!/bin/sh\nexit 1\n' >"$releases/deploy/verify.sh"
+broken=$(version v0.3.0 242) && images "$broken" >/dev/null || die "the third version"
+
+# What release-checks.sh would find now.
+state_now() { (cd "$releases" && HOST=$production_host bash -c '. "$1" && production_state' - "$here/release-state.sh"); }
+state_is() { [ "$(state_now)" = "$1" ] || { echo "the state is '$(state_now)', want '$1'"; bad=1; }; }
+# serves <sha> <number>: the site has that version's images and manifests.
+serves() {
+  local got
+  got=$(kubectl -n roomlock-production get deploy web -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.progressDeadlineSeconds}')
+  [ "$got" = "ghcr.io/artaro/roomlock-web:$1 $2" ] || { echo "web is $got, want $1 $2"; bad=1; }
+  got=$(curl -fsS -o /dev/null -D - --max-time 10 "https://$production_host/" | tr -d '\r' | sed -n 's/^x-roomlock-commit: //Ip')
+  [ "$got" = "$1" ] || { echo "the site serves $got, want $1"; bad=1; }
+}
+# Everything that a deploy could have changed, for "nothing changed".
+objects() {
+  kubectl -n roomlock-production get deploy,statefulset,cronjob,networkpolicy,ingress,service,configmap,job \
+    -o jsonpath='{range .items[*]}{.kind}/{.metadata.name} {.metadata.generation}{"\n"}{end}' | grep -vE "^Job/(backup|prepull)-"
+}
+jobs_of() { kubectl -n roomlock-production get job -o name | grep -c "/$1-"; }
+# must_fail <text> <command...>: it fails and says why.
+must_fail() {
+  local out
+  if out=$("${@:2}" 2>&1) || [[ "$out" != *"$1"* ]]; then
+    echo "want a failure with '$1': $(tail -25 <<<"$out")"
+    bad=1
+  fi
+}
+
+# must_work <command...>: it succeeds; only a failure's output is shown.
+must_work() {
+  local out
+  out=$("$@" 2>&1) || { echo "failed: ${*:1:2}: $(tail -25 <<<"$out")"; bad=1; }
+}
+
+# The backup itself is PR 3's; a release only starts it and waits. <command>: true or false.
+backup_job() {
+  kubectl -n roomlock-production apply -f - <<EOY
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: backup}
+spec:
+  schedule: "0 0 1 1 *"
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 70, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: backup
+              image: postgres:17-alpine
+              command: ["$1"]
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+EOY
+}
+born() { kubectl -n roomlock-production get "$1" -o jsonpath='{range .items[*]}{.metadata.creationTimestamp} {.metadata.name}{"\n"}{end}' | grep " $2" | sort | tail -1 | cut -d' ' -f1; }
+
+failed_release() {
+  local bad=0 before seen
+  state_is "$sha $sha"
+  before=$(objects)
+  must_fail "the backup failed" release "$second" "$sha $sha" # there is no backup job at all
+  backup_job false || return 1
+  before=$(objects)
+  must_fail "the backup failed" release "$second" "$sha $sha"
+  [ "$before" = "$(objects)" ] || { echo "a failed backup changed something"; diff <(echo "$before") <(objects); bad=1; }
+  state_is "$sha $sha"
+
+  backup_job true || return 1
+  must_work release "$second" "$sha $sha"
+  serves "$second" 241
+  state_is "$second $second"
+  seen="$(born job backup-) $(born job migrate-) $(born replicaset web-)"
+  [ "$(xargs -n1 <<<"$seen" | sort -c 2>&1)" = "" ] && [ "$(wc -w <<<"$seen")" = 3 ] || { echo "backup, migration and rollout started at $seen"; bad=1; }
+
+  # 007's drills.
+  must_fail "the migration failed" release --drill failing-migration
+  serves "$second" 241
+  must_fail "rolled back" release --drill missing-image ROLLOUT_SECONDS=30
+  serves "$second" 241
+  return $bad
+}
+check "017 R9: a failed release" failed_release
+
+back_and_forward() {
+  local bad=0 migrations backups before
+  migrations=$(jobs_of migrate) backups=$(jobs_of backup)
+  must_work release "$sha" "$second $second"
+  serves "$sha" 240
+  state_is "$sha $second"
+  [ "$migrations $backups" = "$(jobs_of migrate) $(jobs_of backup)" ] || { echo "a rollback made a backup or a migration"; bad=1; }
+  # A run whose checks were done before that rollback.
+  before=$(objects)
+  must_fail "production changed after the checks" release "$second" "$second $second"
+  [ "$before" = "$(objects)" ] || { echo "a stopped deploy changed something"; bad=1; }
+  must_work release "$second" "$sha $second"
+  serves "$second" 241
+  state_is "$second $second"
+  return $bad
+}
+check "017 R11: back and forward" back_and_forward
+
+# It runs after R11's, which needs a database that no newer version has migrated.
+failed_smoke_test() {
+  local bad=0
+  must_fail "rolled back" release "$broken" "$second $second" SMOKE_TRIES=1
+  serves "$second" 241
+  state_is "$second $broken"
+  return $bad
+}
+check "017 R9: a version that fails its own smoke test" failed_smoke_test
+
+live_changed() {
+  local bad=0 pid state before
+  # The database has changed since the checks, although the same version is live.
+  before=$(objects)
+  must_fail "production changed after the checks" release "$sha" "$second $sha"
+  must_fail "production changed after the checks" release "$sha" "$sha $second"
+  [ "$before" = "$(objects)" ] || { echo "a stopped deploy changed something"; bad=1; }
+
+  # GitHub's runner dies in the middle of a deploy. The next one must work.
+  set -m
+  release "$broken" "$second $broken" >"$work/killed" 2>&1 &
+  pid=$!
+  set +m
+  until_ok 120 grep -q "^- migrated" "$work/killed" || { cat "$work/killed"; bad=1; }
+  sleep 3
+  kill -9 -- "-$pid"
+  state=$(state_now)
+  echo "after the kill: $state"
+  must_work release "$second" "$state"
+  serves "$second" 241
+  return $bad
+}
+check "017 R12: live changed" live_changed
 
 step "Done"
 echo "$failed check(s) failed"
