@@ -30,6 +30,9 @@ type resultsFixture struct {
 // the time as an argument.
 var start = time.Date(2031, 5, 1, 0, 0, 0, 0, time.UTC)
 
+// newResultsFixture holds the catalog lock until t ends, so call it once per t:
+// a second call would wait for whoever asked for the lock exclusively in between,
+// who waits for the first. Cases that each need a fixture run in t.Run.
 func newResultsFixture(t *testing.T, treatmentPercent int, planned Counts) *resultsFixture {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -217,15 +220,17 @@ func TestResults_R12_StopAtTheResult(t *testing.T) {
 		early time.Duration
 		want  Verdict
 	}{{0, NoClearDifference}, {time.Second, StoppedEarly}} {
-		f := newResultsFixture(t, 40, Counts{Control: 6, Treatment: 4})
-		resultAt := f.fillWindow().Add(7*day + time.Hour)
-		if _, err := f.repo.Stop(context.Background(), f.key, resultAt.Add(-tc.early)); err != nil {
-			t.Fatal(err)
-		}
-		res := f.results(resultAt.Add(365 * day))
-		if res.Verdict != tc.want || (res.Test != nil) != (tc.early == 0) || (res.ResultAt != nil) != (tc.early == 0) {
-			t.Errorf("stopped %s early: %+v, want %s", tc.early, res, tc.want)
-		}
+		t.Run(fmt.Sprintf("%s early", tc.early), func(t *testing.T) {
+			f := newResultsFixture(t, 40, Counts{Control: 6, Treatment: 4})
+			resultAt := f.fillWindow().Add(7*day + time.Hour)
+			if _, err := f.repo.Stop(context.Background(), f.key, resultAt.Add(-tc.early)); err != nil {
+				t.Fatal(err)
+			}
+			res := f.results(resultAt.Add(365 * day))
+			if res.Verdict != tc.want || (res.Test != nil) != (tc.early == 0) || (res.ResultAt != nil) != (tc.early == 0) {
+				t.Errorf("%+v, want %s", res, tc.want)
+			}
+		})
 	}
 }
 
@@ -250,21 +255,23 @@ func TestResults_R14_InvalidSplit(t *testing.T) {
 		{"10% of treatment lost", planned * 10 / 9, 0, 2000, InvalidSplit},
 		{"healthy, then only control comes", planned, 2000, 0, NoClearDifference},
 	} {
-		f := newResultsFixture(t, 50, Counts{Control: planned, Treatment: planned})
-		add(f, Control, 0, tc.control)
-		add(f, Treatment, tc.control-planned, planned) // the last one completes the sample
-		full := start.Add(time.Duration(tc.control-1) * time.Second)
-		add(f, Control, tc.control, tc.laterControl)
-		add(f, Treatment, tc.control, tc.laterTmt)
-		res := f.results(full.Add(30 * day))
-		if res.Verdict != tc.want || (res.Test == nil) != (tc.want == InvalidSplit) {
-			t.Errorf("%s: %s with test %+v, want %s", tc.name, res.Verdict, res.Test, tc.want)
-		}
-		if want := SplitPValue(Counts{Control: tc.control, Treatment: planned}, 50); res.SplitPValue == nil || *res.SplitPValue != *want {
-			t.Errorf("%s: split p-value %v, want %v", tc.name, res.SplitPValue, *want)
-		}
-		if res.ResultAt == nil || !res.ResultAt.Equal(full.Add(7*day+time.Hour)) {
-			t.Errorf("%s: result at %v", tc.name, res.ResultAt)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			f := newResultsFixture(t, 50, Counts{Control: planned, Treatment: planned})
+			add(f, Control, 0, tc.control)
+			add(f, Treatment, tc.control-planned, planned) // the last one completes the sample
+			full := start.Add(time.Duration(tc.control-1) * time.Second)
+			add(f, Control, tc.control, tc.laterControl)
+			add(f, Treatment, tc.control, tc.laterTmt)
+			res := f.results(full.Add(30 * day))
+			if res.Verdict != tc.want || (res.Test == nil) != (tc.want == InvalidSplit) {
+				t.Errorf("%s with test %+v, want %s", res.Verdict, res.Test, tc.want)
+			}
+			if want := SplitPValue(Counts{Control: tc.control, Treatment: planned}, 50); res.SplitPValue == nil || *res.SplitPValue != *want {
+				t.Errorf("split p-value %v, want %v", res.SplitPValue, *want)
+			}
+			if res.ResultAt == nil || !res.ResultAt.Equal(full.Add(7*day+time.Hour)) {
+				t.Errorf("result at %v", res.ResultAt)
+			}
+		})
 	}
 }
