@@ -65,8 +65,8 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 | ID | Requirement |
 | --- | --- |
 | R1 | WHEN `/search` or a path under `/hotels/` is requested without a valid visitor ID in the cookie `roomlock_visitor`, THE web server SHALL make a random one, use it for that same response, and set it with `Path=/`, `HttpOnly`, `SameSite=Lax`, `Max-Age=15552000` (180 days), and `Secure` exactly when `X-Forwarded-Proto` is `https`. A valid ID SHALL never be replaced or renewed. WHEN the `User-Agent` is missing, matches Next.js's `isBot`, or contains `bot`, `crawl`, `spider` or `headless` in any case, IT SHALL set none. |
-| R2 | THE price experiment SHALL be the first running one in 015 R3's list whose key is `price-display` or `price-display-N`, with N a whole number from 2 without a leading zero. WHEN the hotel page's dates are valid and at least 2 nights apart, THE page SHALL ask the API for the visitor's variant at the same time as the hotel, and show it in the first HTML. WHEN there is no visitor ID or no such experiment, or the call fails or takes over 300 ms, THE page SHALL show the control and never record an exposure. |
-| R3 | THE control SHALL be today's price: the total, and "total, 3 nights" under it. THE treatment SHALL differ only in that second line, on every room with a price: "total, 3 nights at avg ฿4,167", the total divided by the nights, rounded to whole baht with halves up, without floating point. At 375 and 1280 px, the first price SHALL have the same top and height in both variants, and Reserve SHALL stay beside it with 30 nights and a five-digit average. |
+| R2 | THE price experiment SHALL be the first running one in 015 R3's list whose key is `price-display` or `price-display-N`, with N a whole number from 2 without a leading zero. WHEN the hotel page's dates are valid and at least 2 nights apart, THE page SHALL ask the API for the visitor's variant at the same time as the hotel, and show it in the first HTML. WHEN there is no visitor ID or no such experiment, or the call fails or takes over 300 ms, THE page SHALL be exactly as it is today and never record an exposure. |
+| R3 | THE control SHALL look like today's price: the total, and "total, 3 nights" under it. THE treatment SHALL add a line under those, on every room with a price: "avg ฿4,167 a night", the total divided by the nights, rounded to whole baht with halves up, without floating point. In the control that line SHALL take its space but be invisible, to screen readers too. So at every width from 320 to 1280 px, each room's price, Reserve button and row SHALL have the same position and size in both variants. |
 | R4 | WHEN the whole price of the first available room is inside the window for the first time after the page loads or shows another stay, THE browser SHALL send one `POST /exposures` with the experiment's key and the variant shown. It SHALL send none before that, and none on a page that R2 gave no variant. Reserve and leaving the page SHALL NOT wait for it, and a failure SHALL be neither shown nor retried. |
 | R5 | `POST /exposures` SHALL record the exposure at the API only when the variant shown is the one that the API gives this visitor now, and answer as in 6.2. |
 | R6 | WHEN the API receives `POST /experiments/{key}/exposures`, IT SHALL first take one token from the client key's exposure bucket (021 R7's key; 20 tokens, refilled at 1 per 5 minutes) and, when it is empty, answer 021's `429` with `Retry-After` and store nothing. The bucket SHALL be separate from sign-in and sign-up. The web server SHALL pass `X-Real-Ip` on with this call too. |
@@ -102,7 +102,7 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - **One night:** the average would repeat the total, so both variants would look the same. Nothing is asked or recorded (R2).
 - **No dates, dates the API refuses, or no available room:** no price, so no exposure.
 - **The experiment starts or stops while a page is open:** the page keeps its variant until it loads again. After a stop, the exposure is refused (015 R4).
-- **No JavaScript:** the visitor sees their variant and isn't counted. That is as likely in both variants.
+- **No JavaScript:** the rooms never replace the loading state, because the page streams them in (006). Nobody sees a price or is counted.
 - **The price is under the sticky date bar** when the browser restores a scroll position: counted. The bar is the same in both variants.
 - **The API fails between R5's two calls:** nothing is recorded, or it is and the answer is lost. The next hotel page reports again, and a repeat changes nothing (015 R4).
 - **Many people behind one address:** after 20 exposures in a burst, some visitors aren't counted. The bucket doesn't know the variant, so this can't favour one.
@@ -110,7 +110,7 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 **The admin screens**
 
 - **Order of checks:** a malformed key gives the not-found page without an API call. Then the session, the role, and whether the experiment exists. A form's fields are checked before any call.
-- **Form fields:** each exactly once, else "Something went wrong on our side. Please try again." The share is a whole number. The two rates are percentages such as `2.5`, with at most two decimals (`^[0-9]{1,2}(\.[0-9]{1,2})?$` after trimming), sent as whole basis points. A bad value, or the API's `400`, shows the web's own text under its field, because the API's text counts in basis points.
+- **Form fields:** each exactly once, else "Something went wrong on our side. Please try again." The share is a whole number. The two rates are percentages such as `2.5` (`^[0-9]{1,2}(\.[0-9]{1,2})?$` after trimming), sent as whole basis points. 6.3 has the ranges and the texts.
 - **Two presses of "Start experiment", or two admins:** the second finds it running, or gets `409` for the key and "Someone just started this experiment. Reload the page."
 - **Start gets no answer:** "We don't know if it started. Reload the page before you try again." It isn't retried. A second press is safe, because R13 looks first.
 - **Stop gets no answer:** retried once, since stopping twice is harmless (015 R9), then "We couldn't stop it. Please try again."
@@ -206,19 +206,15 @@ It is a route handler and not a Server Action, because Next.js sends a page's Se
 
 Another site can't send exposures for a visitor, because a `SameSite=Lax` cookie isn't sent with a cross-site `POST`.
 
-**Same place in both variants.** If the treatment moved the price, its visitors would be counted more or less often, and 015's split check would refuse the result. So R3 changes only the text of a line that already exists. Measured in the prototype with 30 nights, for the first price on the page:
+**Same place in both variants.** If the treatment moved the price, its visitors would be counted more or less often, and the test would compare two layouts instead of two texts. So both variants hold the same three lines, and in the control the third is invisible (R3). Their sizes can't differ, whatever the width or the price.
 
-| Window | Control: top, height | Treatment: top, height |
-| --- | --- | --- |
-| 320 × 640 | 1152, 44 | 1152, 44 |
-| 375 × 812 | 1162, 44 | 1162, 44 |
-| 1280 × 800 | 900, 44 | 900, 44 |
+This was checked on the real API and the default seed: 83 rooms in 40 hotels, stays of 2, 3, 7 and 30 nights, at 16 widths from 320 to 1280 px. The position and size of the price, Reserve and the row were the same in both variants in all 1,328 comparisons. An earlier version put the average into the existing line. It matched at 375 and 1280 px, but review 1 found that it moved the price in 37 of 124 hotels at 820 px.
 
-The price is below the fold in all three, and nothing was sent before scrolling to it. "total, 3 nights · avg ฿4,167 a night" was too wide: with 30 nights it pushed Reserve to its own line at 375 px. The shorter text fits from 360 px. At 320 px, Reserve moves under the price in the treatment.
+The extra line makes a row at most 36 px taller than today. Between 640 and 853 px, Reserve already sits under the price for some rooms. That gets more common at two of the measured widths, in both variants: 68 rooms and not 51 at 640 px, and 22 and not 8 at 800 px. A page without the experiment keeps today's layout.
 
 **Bots and floods.** A visitor is counted only with a cookie, JavaScript and a price scrolled into view, which already excludes simple bots. R1 excludes the ones that say what they are. R6 is for the rest. One address can add at most 20 visitors at once and 288 a day, against 7,682 in the default plan. That slows an attacker down and doesn't stop one with many addresses. A person who opens 30 hotels loses nothing, because their first exposure is the one that counts.
 
-R6 uses 021's `limit` middleware and a third `ratelimit.Limiter`.
+R6 uses 021's `limit` middleware and a third `ratelimit.Limiter`. 015's measurement (b) sends 100 exposures, so from then on each needs its own `X-Real-Ip`.
 
 ### 6.3 Starting an experiment (R12, R13)
 
@@ -232,6 +228,16 @@ R6 uses 021's `limit` middleware and a third `ratelimit.Limiter`.
 | `POST /experiments/{key}/exposures` | Gains `429`, before every other check |
 
 The form starts with a share of 50%, a usual rate of 10% and a rise of 2 points. It works in two steps, without JavaScript too: "Check the plan" shows the plan with the values as text and hidden fields, and "Change" goes back. The action checks every field again.
+
+| Field | Allowed | Text under the field |
+| --- | --- | --- |
+| Description | 1 to 200 characters after trimming, no control characters | "Write 1 to 200 characters, without line breaks." |
+| Visitors who see the treatment (%) | 10 to 90 | "Enter a whole number from 10 to 90." |
+| Usual booking rate (%) | 0.1 to 90 | "Enter a rate from 0.1 to 90, with at most two decimals." |
+| Smallest rise worth finding (points) | 0.1 to 50 | "Enter 0.1 to 50 points, with at most two decimals." |
+| The same, when it and the usual rate are both allowed | Together at most 99 | "The usual rate and the rise can't add up to more than 99%." |
+
+Every wrong field shows its text at once. These are the limits of 015's 6.3, checked in the web before any call. If the API still answers `400`, the field it names shows its first text, because the API's own text counts in basis points.
 
 ### 6.4 The results page (R15 to R17)
 
@@ -290,7 +296,7 @@ So nights of one stay often have different prices, and "avg" has to be there. Th
 
 ### 6.5 Checked states (R18)
 
-At 375 × 812 and 1280 × 800, in both themes: the hotel page in the treatment; the list empty and full; the form empty, with an error, and with a plan; the stop dialog; the guest's message; the error state; and the results page for each row of 6.4's table, borderline, without an interval, with a split warning, and simulated.
+At 375 × 812 and 1280 × 800, in both themes: the hotel page in each variant; the list empty and full; the form empty, with an error, and with a plan; the stop dialog; the guest's message; the error state; and the results page for each row of 6.4's table, borderline, without an interval, with a split warning, and simulated.
 
 ### 6.6 Measurements (R9)
 
@@ -299,7 +305,7 @@ At 375 × 812 and 1280 × 800, in both themes: the hotel page in the treatment; 
 
 ### 6.7 Going live
 
-PR 2 can go out with nothing running: everyone sees the control. After PR 4, Art starts the experiment on staging from the new page. With few visitors, it will honestly say "No result yet" for a long time (015, section 2). The finished states can be seen there with 015's `simulate`.
+PR 2 can go out with nothing running: everyone sees today's price. After PR 4, Art starts the experiment on staging from the new page. With few visitors, it will honestly say "No result yet" for a long time (015, section 2). The finished states can be seen there with 015's `simulate`.
 
 ## 7. Alternatives and trade-offs
 
@@ -320,18 +326,18 @@ PR 2 can go out with nothing running: everyone sees the control. After PR 4, Art
 | --- | --- | --- | --- |
 | R1 | Playwright: none, valid, each malformed kind, `https`, bot and missing `User-Agent`; the exposure after a first visit has the cookie's ID | `'016 R1: a visitor gets one lasting ID'`, `'016 R1: bots get no ID'` | A valid ID is replaced, the first page uses another ID than the cookie, or a bot gets one |
 | R2 | Fake API: both variants, no experiment, another key, two running, `500`, no answer, one night, stale dates | `'016 R2: the variant is in the first HTML'`, `'016 R2: control when in doubt'` | The variant arrives late, or a failure shows the treatment |
-| R3 | Vitest: exact, half and `.99` totals, 2 to 30 nights. Playwright: position and height in both variants at both sizes, and 30 nights | `'016 R3: average per night'`, `'016 R3: both variants take the same space'` | Rounding uses floating point, or the treatment moves the price or Reserve |
-| R4 | Playwright: before scrolling, after, scrolling twice, another stay; Reserve pressed while the exposure hangs | `'016 R4: counted once the price is seen'`, `'016 R4: Reserve does not wait'` | It fires on load or twice, or Reserve waits |
+| R3 | Vitest: exact, half and `.99` totals, 2 to 30 nights. Playwright: R3's positions and sizes of every room, in both variants, at 320, 375, 640, 700, 820, 1024 and 1280 px, with 2 and 30 nights and a room with every perk; the control's third line is invisible | `'016 R3: average per night'`, `'016 R3: both variants take the same space'` | Rounding uses floating point, the variants differ in size at any of the widths, or the control shows the average |
+| R4 | Playwright: before scrolling, after, scrolling twice, another stay; Reserve pressed while the exposure hangs; an exposure that answers `502`, and one that never arrives | `'016 R4: counted once the price is seen'`, `'016 R4: Reserve does not wait'`, `'016 R4: a failed exposure stays silent'` | It fires on load or twice, Reserve waits, or a failure is shown or sent again |
 | R5 | Each row of 6.2's table, with the fake API's calls | `'016 R5: exposure answers'` | A variant that wasn't shown is recorded, or a bad request reaches the API |
 | R6 | HTTP with a fixed clock: 20, the 21st, 5 minutes later, another address, sign-in after; then `X-Real-Ip` through the web | `TestExposure_R6_LimitedPerAddress`, `'016 R6: the address reaches the API'` | A bucket is shared, a refused exposure is stored, or all visitors share one address |
 | R7 | Fake API: one valid ID, none, two; the retried payment | `'016 R7: a booking carries the visitor'` | A booking can't be matched, or a bad cookie stops a payment |
-| R8 | 014 R12's stack test with a visitor, and the pages' HTML and RSC payloads | `'016 R8: the visitor ID stays private'` | The ID becomes a prop, or reaches a log or span |
+| R8 | 014 R12's stack test with a visitor, and the pages' HTML and RSC payloads. Vitest: the log lines of every call that carries the ID, when it fails | `'016 R8: the visitor ID stays private'`, `'016 R8: log lines leave the visitor out'` | The ID becomes a prop, or reaches a log line or span |
 | R9 | 6.6 | PR 4's body and section 11 | A p95 is over 300 ms |
 | R9 | Fake API that never answers | `'016 R9: a hanging assignment does not hold the page'` | The page waits for `API_TIMEOUT_MS` |
-| R10 | Both pages and each action, signed out and as a guest; the header for each role | `'016 R10: admins only'` | A guest sees data, or an action trusts the page |
+| R10 | Both pages and each action, signed out and as a guest; the header for each role; the `Cache-Control` header and robots tag of both pages | `'016 R10: admins only'`, `'016 R10: no-store and noindex'` | A guest sees data, an action trusts the page, or a page can be cached or indexed |
 | R11 | Fake API: none, and one each of running, stopped and simulated | `'016 R11: list of experiments'` | The order changes, or a state is missing |
 | R12 | HTTP: 015 R7's table against the new endpoint, a used key, no new row | `TestPlan_R12_SameChecksAsCreate` | A plan is shown for a body that a create refuses, or something is stored |
-| R12 | Playwright: each field empty, repeated, malformed and out of range; with and without JavaScript | `'016 R12: plan before start'` | "Start" appears without a plan, or for other values |
+| R12 | Playwright: each row of 6.3's table, each field repeated, two wrong at once; with and without JavaScript. Vitest: the ranges against `api/openapi.yaml` | `'016 R12: plan before start'`, `'016 R12: field texts'`, `'016 R12: limits match the contract'` | "Start" appears without a plan or for other values, or a text is under the wrong field |
 | R13 | Fake API: no key used, two used, one running, `409`, `500` on each of the two calls, no answer | `'016 R13: start under the next key'` | A second one starts, or a used key is tried |
 | R14 | Fake API: both dialogs, cancel, `200`, no answer once and twice | `'016 R14: stop asks first'` | It shows stopped without the API's answer, or the dialog promises a result |
 | R15 | Fake API: each row of 6.4's table, and the page searched for rates and p-values without a verdict | `'016 R15: one headline per verdict'`, `'016 R15: nothing to peek at'` | A headline doesn't match its verdict, or early numbers show |
@@ -349,7 +355,7 @@ PR 2 can go out with nothing running: everyone sees the control. After PR 4, Art
 
 ## 9. Tasks
 
-- [ ] PR 1: the API: the plan endpoint and the exposure limit, OpenAPI first (R6, and R12 for the API). 015 R4 gets a pointer to R6.
+- [ ] PR 1: the API: the plan endpoint and the exposure limit, OpenAPI first (R6, and R12 for the API). 015 R4 gets a pointer to R6, and 015's measurement (b) an address per request.
 - [ ] PR 2: the visitor, the two prices, the exposure and the booking header (R1 to R5, R7 to R9, and R6 and R18 for these pages). 021 R7 gets a pointer to R6.
 - [ ] PR 3: the list, the form and the header link (R10 to R13, R17 and R18 for the list). 011 R6 gets a pointer to R10.
 - [ ] PR 4: the results page, Stop, the real-stack test and the measurements (R9, R10 and R14 to R18). A runbook section says how to start, read and stop an experiment.
@@ -384,3 +390,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 ## Changelog
 
 - 2026-12-30: Draft created and opened for review.
+- 2026-12-30: Review 1's finding and 4 nits fixed ([PR #183](https://github.com/artaro/roomlock/pull/183)): both variants now take the same space at every width (R3, 6.2), the form's ranges and texts (6.3), tests for a silent failure, log lines and caching (section 8), what happens without JavaScript (section 5), and 015's measurement (6.2).
