@@ -388,5 +388,9 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #196 | 017 | nit | design-gap | A deploy that changes two middlewares can still answer 404 when the Ingress follows within Traefik's 2-second throttle | `deploy.sh` waits 3 seconds between the two, and the check now changes two middlewares | - |
 | #202 | 016 | - | none | Review 1, light and security: no findings | - | - |
 | #204 | 007 | - | none | Light review: no findings | - | - |
+| #206 | 016 | nit | missing-edge-test | No test presses a form button with a session that the API answers `401`, so the action's redirect to sign in can be removed unnoticed | The test of each button has a third case: a session that expired under the open form | P10 |
+| #206 | 016 | nit | design-gap | After Enter in a field with a mistake, the fields are made again and the keyboard focus falls to the page's body | The focus moves to the first wrong field, and a test presses Enter | - |
+| #207 | 016 | nit | test-robustness | `'016 R2: unchanged page when in doubt'` never has a price on screen, so its check that no exposure is sent can't fail | The test's window is tall enough to show every price, and it now fails when the page reports without a variant | P10 |
+| #207 | 016 | - | none | Review of the merge with `main` after #206: no findings | - | - |
 | #205 | 017 | should-fix | design-gap | `production/schema` is written before the migration, so after a migration that failed, an older tag is deployed without backup, migration or seed on a schema that never changed | `deploy.sh` asks the database for its migration number and stops when the status disagrees; the cluster check breaks a real release's migration | - |
 <!-- review-log:end -->

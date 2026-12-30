@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import type { HotelDetail, RoomType } from "@/fixtures/types";
 import { plural } from "@/lib/dates";
+import type { PriceVariant } from "@/lib/experiments";
 
 import { Rating, Stars } from "./rating";
 import type { ReserveStay } from "./reserve-button";
@@ -58,12 +59,16 @@ export function RoomList({
   nights,
   guests,
   reserve,
+  experiment,
 }: {
   rooms: RoomType[];
   nights: number | null;
   guests: number;
   reserve?: ReserveStay;
+  /** The visitor's variant, when the price experiment runs for this stay (016 R2). */
+  experiment?: PriceVariant;
 }) {
+  const firstPriced = rooms.find((r) => r.availability?.totalPrice);
   if (rooms.length === 0) {
     return (
       <p className="text-muted-foreground rounded-xl border border-dashed px-6 py-10 text-center text-sm">
@@ -76,7 +81,13 @@ export function RoomList({
       {rooms.map((r, i) => (
         <div key={r.id}>
           {i > 0 && <Separator />}
-          <RoomTypeRow room={r} nights={nights} reserve={reserve} />
+          <RoomTypeRow
+            room={r}
+            nights={nights}
+            reserve={reserve}
+            experiment={experiment}
+            reportSeen={r === firstPriced}
+          />
         </div>
       ))}
     </Card>

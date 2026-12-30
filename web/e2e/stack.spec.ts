@@ -484,10 +484,24 @@ test("014 R12: web spans hold no private values", async ({ page, context }) => {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: "My trips" })).toBeVisible();
-  const session = (await context.cookies()).find(
-    (c) => c.name === "roomlock_session"
-  )!;
+  // A visitor with an ID, on every path that carries it (016 R8).
+  await go(page, "/search");
+  const cookie = async (name: string) =>
+    (await context.cookies()).find((c) => c.name === name)!;
+  const session = await cookie("roomlock_session");
+  const visitor = await cookie("roomlock_visitor");
+  const stay = `/hotels/1?checkIn=${utcDay(14)}&checkOut=${utcDay(16)}&guests=1&visit=${rand()}`;
+  await go(page, stay);
+  // No experiment runs, so the page reports nothing by itself.
+  const answer = await page.evaluate(async () => {
+    const body = '{"experimentKey":"price-display","variant":"control"}';
+    return (await fetch("/exposures", { method: "POST", body })).status;
+  });
+  expect(answer).toBe(409);
   await traceOf(login, (all) => all.some(apiRequest("POST /auth/login")));
+  const asked = apiRequest("GET /experiments/assignments");
+  await traceOf(stay, (all) => all.some(asked));
+  await traceOf("/exposures", (all) => all.some(asked));
   const raw = await (await fetch(`${OTLP_RECEIVER}/raw`)).text();
   expect(raw).toContain("/auth/login"); // the fetch span: there is something to search
   for (const secret of [
@@ -497,6 +511,8 @@ test("014 R12: web spans hold no private values", async ({ page, context }) => {
     address,
     session.value,
     "roomlock_session",
+    visitor.value,
+    "roomlock_visitor",
   ])
     expect(raw.includes(secret), secret).toBe(false);
 });

@@ -17,3 +17,5 @@ export type SearchResponse = Json<operations["searchHotels"]["responses"][200]>;
 export type DetailResponse = Json<operations["getHotel"]["responses"][200]>;
 export type Hold = components["schemas"]["Hold"];
 export type Booking = components["schemas"]["Booking"];
+export type Experiment = components["schemas"]["Experiment"];
+export type ExperimentResult = components["schemas"]["ExperimentResult"];

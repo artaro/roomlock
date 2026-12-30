@@ -54,6 +54,8 @@ describe("the API client", () => {
       "Availability",
       "Booking",
       "DetailResponse",
+      "Experiment",
+      "ExperimentResult",
       "Hold",
       "HotelDetail",
       "HotelSummary",
@@ -211,5 +213,29 @@ describe("the API client", () => {
     await api.getHotel("007", {});
     expect(urls[2].pathname).toBe("/hotels/007");
     expect(urls[2].search).toBe("");
+  });
+});
+
+describe("the visitor's ID", () => {
+  const VISITOR = "7f3c1e52-9a4b-4d6e-8c21-5b0f9e7a1d34";
+
+  test("016 R8: log lines leave the visitor out", async () => {
+    const answers: [string, () => Response | Promise<Response>][] = [
+      ["500", () => json(500, { error: "internal_error" })],
+      ["400", () => json(400, { error: "invalid_request", details: {} })],
+      ["html", () => html(200)],
+      // An error that names what it was sending.
+      ["network", () => Promise.reject(new TypeError(`fetch ${VISITOR}`))],
+    ];
+    for (const [name, respond] of answers) {
+      const { api, urls, log } = fake(respond);
+      await api.listAssignments(VISITOR);
+      await api.recordExposure("price-display", VISITOR, {});
+      const body = { holdId: 1, paymentMethod: "pm_card_ok" };
+      await api.createBooking(body, "k", { session: "s" }, VISITOR);
+      expect(log, name).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(log.mock.calls), name).not.toContain(VISITOR);
+      expect(urls.join(), name).not.toContain(VISITOR);
+    }
   });
 });

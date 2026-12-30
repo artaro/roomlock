@@ -54,6 +54,8 @@ test("017 R19: one policy per response", async ({ request }) => {
     "/signup",
     "/trips",
     "/checkout/1",
+    "/admin/experiments",
+    "/admin/experiments/price-display",
     "/design",
     mockupUrl("search", "results"),
     mockupUrl("hotel", "available"),

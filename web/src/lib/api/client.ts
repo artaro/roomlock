@@ -15,13 +15,15 @@ import type { paths } from "./schema";
 /**
  * Every API call ends in exactly one of these (006 R3), so a page switches on
  * the answer instead of on status numbers. Spec 011 section 6.2 added the
- * cases for accounts and bookings, spec 021 the one for sign-in limits.
+ * cases for accounts and bookings, spec 021 the one for sign-in limits, spec
+ * 016 the one for admins only.
  */
 export type Outcome<T> =
   | { kind: "ok"; status: 200 | 201 | 202 | 204; data: T }
   | { kind: "invalid"; field: string; message: string } // 400
   | { kind: "unauthorized" } // 401
   | { kind: "declined"; message: string } // 402
+  | { kind: "forbidden" } // 403
   | { kind: "not_found" } // 404
   | { kind: "conflict"; code: string; message?: string } // 409
   | { kind: "rate_limited" } // 429
@@ -31,7 +33,7 @@ export type Outcome<T> =
 export type CallOptions = {
   /** The browser's roomlock_session token, from readSession() only. */
   session?: string;
-  /** The visitor's address as Traefik sent it; for signUp and logIn only (021 R7). */
+  /** The visitor's address as Traefik sent it; for signUp, logIn (021 R7) and recordExposure (016 R6) only. */
   clientAddress?: string;
   /** Sees the raw response, e.g. to relay its Set-Cookie (011 R2). */
   onResponse?: (r: Response) => void;
@@ -115,7 +117,8 @@ export function makeApi(
         cache: "no-store",
         signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs()),
         // Of the browser's headers, only the session cookie (011 R1) and, for
-        // sign-up and sign-in, the visitor's address (021 R7).
+        // sign-up, sign-in and exposures, the visitor's address (021 R7, 016
+        // R6). The calls that need the visitor's ID set it themselves (016 R7).
         headers: {
           ...traceHeaders,
           ...(opts.session
@@ -132,6 +135,7 @@ export function makeApi(
         return done({ kind: "ok", status, data: data as T }, { status });
       if (status === 404) return done({ kind: "not_found" }, { status });
       if (status === 401) return done({ kind: "unauthorized" }, { status });
+      if (status === 403) return done({ kind: "forbidden" }, { status });
       if (status === 429) return done({ kind: "rate_limited" }, { status });
       if (status === 402 && isErrorBody(error))
         return done(
@@ -313,14 +317,18 @@ export function makeApi(
   function createBooking(
     body: { holdId: number; paymentMethod: string },
     key: string,
-    opts: CallOptions
+    opts: CallOptions,
+    visitor?: string
   ) {
     return call<BookingResponse>(
       "createBooking",
       (c, init) =>
         c.POST("/bookings", {
           ...init,
-          params: { header: { "Idempotency-Key": key } },
+          // Without a visitor, no X-Visitor-Id is sent (016 R7).
+          params: {
+            header: { "Idempotency-Key": key, "X-Visitor-Id": visitor },
+          },
           body,
         }),
       opts
@@ -356,6 +364,76 @@ export function makeApi(
     );
   }
 
+  // Experiments (spec 016 R2, R5). Keys match PRICE_KEY.
+  function listAssignments(visitor: string, opts: CallOptions = {}) {
+    return call<Json<"/experiments/assignments", "get", 200>>(
+      "listAssignments",
+      (c, init) =>
+        c.GET("/experiments/assignments", {
+          ...init,
+          params: { header: { "X-Visitor-Id": visitor } },
+        }),
+      opts
+    );
+  }
+
+  function recordExposure(key: string, visitor: string, opts: CallOptions) {
+    return call<undefined>(
+      "recordExposure",
+      (c, init) =>
+        c.POST("/experiments/{key}/exposures", {
+          ...init,
+          params: { header: { "X-Visitor-Id": visitor }, path: { key } },
+        }),
+      opts
+    );
+  }
+
+  // The admin's experiments (spec 016 R10 to R13). The API checks the role.
+  type ExperimentBody = {
+    key: string;
+    description: string;
+    treatmentPercent: number;
+    baselineBps: number;
+    minimumEffectBps: number;
+  };
+
+  function listExperiments(opts: CallOptions) {
+    return call<Json<"/admin/experiments", "get", 200>>(
+      "listExperiments",
+      (c, init) => c.GET("/admin/experiments", init),
+      opts
+    );
+  }
+
+  function planExperiment(body: ExperimentBody, opts: CallOptions) {
+    return call<Json<"/admin/experiments/plan", "post", 200>>(
+      "planExperiment",
+      (c, init) => c.POST("/admin/experiments/plan", { ...init, body }),
+      opts
+    );
+  }
+
+  function createExperiment(body: ExperimentBody, opts: CallOptions) {
+    return call<Json<"/admin/experiments", "post", 201>>(
+      "createExperiment",
+      (c, init) => c.POST("/admin/experiments", { ...init, body }),
+      opts
+    );
+  }
+
+  function getExperimentResults(key: string, opts: CallOptions) {
+    return call<Json<"/admin/experiments/{key}/results", "get", 200>>(
+      "getExperimentResults",
+      (c, init) =>
+        c.GET("/admin/experiments/{key}/results", {
+          ...init,
+          params: { path: { key } },
+        }),
+      opts
+    );
+  }
+
   return {
     searchHotels,
     getHotel,
@@ -370,6 +448,12 @@ export function makeApi(
     listBookings,
     getBooking,
     cancelBooking,
+    listAssignments,
+    recordExposure,
+    listExperiments,
+    planExperiment,
+    createExperiment,
+    getExperimentResults,
   };
 }
 

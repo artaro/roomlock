@@ -1,4 +1,9 @@
-import { type Browser, expect, type Page } from "@playwright/test";
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+} from "@playwright/test";
 
 import {
   axeViolations,
@@ -11,7 +16,9 @@ import {
 import {
   ACCOUNT_STATES,
   BOOKING_STATES,
+  EXPERIMENT_STATES,
   HOTEL_STATES,
+  PRICE_STATES,
   SEARCH_STATES,
 } from "./pages";
 
@@ -64,6 +71,11 @@ for (const theme of THEMES) {
         browser,
       }) => axeState(browser, s, size, theme));
     }
+    for (const s of [...PRICE_STATES, ...EXPERIMENT_STATES]) {
+      test(`016 R18: no axe violations (${s.name}, ${size.name}, ${theme})`, ({
+        browser,
+      }) => axeState(browser, s, size, theme));
+    }
   }
 }
 
@@ -93,3 +105,41 @@ test("006 R25: no horizontal scroll and targets at least 24px at 375px", ({
 test("011 R21: no horizontal scroll and targets at least 24px at 375px", ({
   browser,
 }) => noScrollSmallTargets(browser, [...ACCOUNT_STATES, ...BOOKING_STATES]));
+
+test("016 R18: layout and origins with an exposure", async ({
+  browser,
+  page,
+  baseURL,
+}) => {
+  await noScrollSmallTargets(browser, PRICE_STATES);
+  const paths: string[] = [];
+  const elsewhere: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    paths.push(url.pathname);
+    if (url.protocol !== "data:" && url.origin !== new URL(baseURL!).origin)
+      elsewhere.push(r.url());
+  });
+  for (const s of PRICE_STATES) {
+    const exposure = page.waitForRequest("**/exposures");
+    await open(page, s);
+    await page.getByText("total, 2 nights").last().scrollIntoViewIfNeeded();
+    await exposure;
+  }
+  expect(paths.filter((p) => p === "/exposures")).toHaveLength(2);
+  expect(elsewhere).toEqual([]);
+});
+
+test("016 R18: layout and origins", async ({ browser, baseURL }) => {
+  const foreign: string[] = [];
+  const watch = (context: BrowserContext) =>
+    context.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.protocol.startsWith("http") && url.origin !== baseURL)
+        foreign.push(r.url());
+    });
+  browser.on("context", watch);
+  await noScrollSmallTargets(browser, EXPERIMENT_STATES);
+  browser.off("context", watch);
+  expect(foreign).toEqual([]);
+});
