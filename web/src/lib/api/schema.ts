@@ -284,7 +284,7 @@ export interface paths {
         put?: never;
         /**
          * Record that the visitor has seen their variant
-         * @description Only the first exposure counts; a repeat changes nothing and also answers 204 (spec 015 R4). Any body is ignored.
+         * @description Only the first exposure counts; a repeat changes nothing and also answers 204 (spec 015 R4). Any body is ignored. Every request first takes one token from the bucket of the client's address: 20 at once, then one every 5 minutes (spec 016 R6).
          */
         post: operations["recordExposure"];
         delete?: never;
@@ -308,6 +308,26 @@ export interface paths {
          * @description It runs from now until it is stopped, and nothing else about it can change. The answer says how many visitors each variant needs (spec 015 R7, R8).
          */
         post: operations["createExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/experiments/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How many visitors an experiment would need (admin only)
+         * @description Takes the body of POST /admin/experiments and checks it the same way, except whether the key was used. Stores nothing (spec 016 R12).
+         */
+        post: operations["planExperiment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -501,11 +521,7 @@ export interface components {
             treatmentPercent: number;
             baselineBps: number;
             minimumEffectBps: number;
-            /** @description How many visitors each variant needs, fixed when the experiment was created (spec 015 R8) */
-            plannedVisitors: {
-                control: number;
-                treatment: number;
-            };
+            plannedVisitors: components["schemas"]["PlannedVisitors"];
             /** @description True when the visitors are invented, which the key's sim- prefix marks (spec 015 R17) */
             simulated: boolean;
             /** Format: date-time */
@@ -515,6 +531,11 @@ export interface components {
              * @description null while the experiment runs
              */
             stoppedAt: string | null;
+        };
+        /** @description How many visitors each variant needs, fixed once the experiment is created (spec 015 R8) */
+        PlannedVisitors: {
+            control: number;
+            treatment: number;
         };
         ExperimentResponse: {
             data: components["schemas"]["Experiment"];
@@ -671,7 +692,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Too many attempts from this client's address (spec 021 R4, R5). Counted before the body is read; no details. */
+        /** @description Too many requests from this client's address (spec 021 R4, R5; spec 016 R6). Counted before anything else is checked; no details. */
         TooManyRequests: {
             headers: {
                 /** @description Whole seconds until the next attempt is allowed */
@@ -1237,6 +1258,7 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ExperimentStopped"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -1291,6 +1313,38 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    planExperiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExperimentRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan that a create with this body would store */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            plannedVisitors: components["schemas"]["PlannedVisitors"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };

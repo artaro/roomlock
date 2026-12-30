@@ -30,8 +30,9 @@ type Deps struct {
 	Auth         AuthService // spec 008
 	CookieSecure bool        // spec 008 R9: Secure on the session cookie
 
-	// Spec 021 R4, R5: per-client limits. nil means no limit, in tests only.
-	SignInLimit, SignUpLimit *ratelimit.Limiter
+	// Per-client limits (spec 021 R4, R5; spec 016 R6). nil means no limit, in
+	// tests only.
+	SignInLimit, SignUpLimit, ExposureLimit *ratelimit.Limiter
 
 	Holds    HoldService    // spec 009
 	Bookings BookingService // spec 010
@@ -90,6 +91,7 @@ func NewRouter(d Deps) http.Handler {
 		// Spec 015: an admin runs the experiments.
 		r.Post("/experiments", createExperiment(logger, d.Experiments, d.Now))
 		r.Get("/experiments", listExperiments(logger, d.Experiments))
+		r.Post("/experiments/plan", planExperiment) // spec 016
 		r.Post("/experiments/{key}/stop", stopExperiment(logger, d.Experiments, d.Now))
 		r.Get("/experiments/{key}/results", getExperimentResults(logger, d.Experiments, d.Now))
 	})
@@ -98,7 +100,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Route("/experiments", func(r chi.Router) {
 		r.Use(noStore)
 		r.Get("/assignments", listAssignments(logger, d.Experiments))
-		r.Post("/{key}/exposures", recordExposure(logger, d.Experiments, d.Now))
+		r.With(limit(d.ExposureLimit, d.Now)).Post("/{key}/exposures", recordExposure(logger, d.Experiments, d.Now))
 	})
 
 	// Spec 009: room holds, for signed-in users only.

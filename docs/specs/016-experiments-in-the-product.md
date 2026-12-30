@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 006, 008, 011, 014, 015, 021 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202) |
 
 ## 1. Summary
 
@@ -224,7 +224,7 @@ R6 uses 021's `limit` middleware and a third `ratelimit.Limiter`. 015's measurem
 
 | Endpoint | Change |
 | --- | --- |
-| `POST /admin/experiments/plan` | New. Body and `400`s of `POST /admin/experiments`, `401`, `403`. `200 {"data":{"plannedVisitors":{"control":3841,"treatment":3841}}}` |
+| `POST /admin/experiments/plan` | New. Body and `400`s of `POST /admin/experiments`, `401`, `403`, and `500` when the session can't be looked up. `200 {"data":{"plannedVisitors":{"control":3841,"treatment":3841}}}` |
 | `POST /experiments/{key}/exposures` | Gains `429`, before every other check |
 
 The form starts with a share of 50%, a usual rate of 10% and a rise of 2 points. It works in two steps, without JavaScript too: "Check the plan" shows the plan with the values as text and hidden fields, and "Change" goes back. The action checks every field again.
@@ -329,7 +329,7 @@ PR 2 can go out with nothing running: everyone sees today's price. After PR 4, A
 | R3 | Vitest: exact, half and `.99` totals, 2 to 30 nights. Playwright: R3's positions and sizes of every room, in both variants, at 320, 375, 640, 700, 820, 1024 and 1280 px, with 2 and 30 nights and a room with every perk; the control's third line is invisible | `'016 R3: average per night'`, `'016 R3: both variants take the same space'` | Rounding uses floating point, the variants differ in size at any of the widths, or the control shows the average |
 | R4 | Playwright: before scrolling, after, scrolling twice, another stay; Reserve pressed while the exposure hangs; an exposure that answers `502`, and one that never arrives | `'016 R4: counted once the price is seen'`, `'016 R4: Reserve does not wait'`, `'016 R4: a failed exposure stays silent'` | It fires on load or twice, Reserve waits, or a failure is shown or sent again |
 | R5 | Each row of 6.2's table, with the fake API's calls | `'016 R5: exposure answers'` | A variant that wasn't shown is recorded, or a bad request reaches the API |
-| R6 | HTTP with a fixed clock: 20, the 21st, 5 minutes later, another address, sign-in after; then `X-Real-Ip` through the web | `TestExposure_R6_LimitedPerAddress`, `'016 R6: the address reaches the API'` | A bucket is shared, a refused exposure is stored, or all visitors share one address |
+| R6 | HTTP with a fixed clock: 20, the 21st, 5 minutes later, another address, sign-in after; then `X-Real-Ip` through the web | `TestExposure_R6_LimitedPerAddress`, `TestAPI_R6_LimitsExposures`, `'016 R6: the address reaches the API'` | A bucket is shared, a refused exposure is stored, the real API has no limit, or all visitors share one address |
 | R7 | Fake API: one valid ID, none, two; the retried payment | `'016 R7: a booking carries the visitor'` | A booking can't be matched, or a bad cookie stops a payment |
 | R8 | 014 R12's stack test with a visitor, and the pages' HTML and RSC payloads. Vitest: the log lines of every call that carries the ID, when it fails | `'016 R8: the visitor ID stays private'`, `'016 R8: log lines leave the visitor out'` | The ID becomes a prop, or reaches a log line or span |
 | R9 | 6.6 | PR 4's body and section 11 | A p95 is over 300 ms |
@@ -355,7 +355,7 @@ PR 2 can go out with nothing running: everyone sees today's price. After PR 4, A
 
 ## 9. Tasks
 
-- [ ] PR 1: the API: the plan endpoint and the exposure limit, OpenAPI first (R6, and R12 for the API). 015 R4 gets a pointer to R6, and 015's measurement (b) an address per request.
+- [x] PR 1: the API: the plan endpoint and the exposure limit, OpenAPI first (R6, and R12 for the API). 015 R4 gets a pointer to R6, and 015's measurement (b) an address per request.
 - [ ] PR 2: the visitor, the two prices, the exposure and the booking header (R1 to R5, R7 to R9, and R6 and R18 for these pages). 021 R7 gets a pointer to R6.
 - [ ] PR 3: the list, the form and the header link (R10 to R13, R17 and R18 for the list). 011 R6 gets a pointer to R10.
 - [ ] PR 4: the results page, Stop, the real-stack test and the measurements (R9, R10 and R14 to R18). A runbook section says how to start, read and stop an experiment.
@@ -392,3 +392,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - 2026-12-30: Draft created and opened for review.
 - 2026-12-30: Review 1's finding and 4 nits fixed ([PR #183](https://github.com/artaro/roomlock/pull/183)): both variants now take the same space at every width (R3, 6.2), the form's ranges and texts (6.3), tests for a silent failure, log lines and caching (section 8), what happens without JavaScript (section 5), and 015's measurement (6.2).
 - 2026-12-30: Review 2 was clean; its 2 wording nits are fixed. Status set to Approved; merging approves it.
+- 2026-12-30: Implementing (PR 1, #202). No requirement changed. The plan endpoint's `500` is written down (6.3), and R6 gains a test on the real API (section 8).
