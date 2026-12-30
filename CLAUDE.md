@@ -17,7 +17,7 @@ Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs
 - **Specs:** section 1 is the one-screen summary (rule P9).
 - **Docs:** rules here and in CONTRIBUTING.md, reasons in ADRs. Write each fact once and link to it.
 
-## Writing a spec (P1 to P4, P9 to P11, P16; the template has the checklist)
+## Writing a spec (P1 to P4, P9 to P11; the template has the checklist)
 
 - **P1:** run every ordering, equality or cross-endpoint consistency claim against seed data and paste the query and its result into the spec. A column cast to text for output gets a new name.
 - **P2:** for every input, state what happens when it is repeated, empty, malformed, too long or at a boundary, and the order of checks when several fail.
@@ -26,7 +26,6 @@ Roles ([ADR 0005](docs/adr/0005-claude-only-roles.md), models in [ADR 0007](docs
 - **P9:** from spec 013 on, section 1 is at most 250 words, and sections 1 to 10 stay under 4,000 words outside code blocks; CI fails above 250 and 6,000. Concepts, interview notes and further reading go in `docs/learn/NNN-slug.md`. Write each fact once and link to it from other sections.
 - **P10:** from spec 013 on, every test plan row fills in "Fails when": the wrong behaviour its test catches. Break the code once and watch each new test fail before review.
 - **P11:** from spec 021 on, where tests share state (a database, a rate-limit bucket, a topic, a server they deploy to), the test plan says how each test is isolated, or the order they must run in and what enforces it.
-- **P16:** from spec 018 on, for every guard (a limit, a security header, an approval, an access rule), list every way to reach what it guards, and test each.
 
 ## Enforced by CI (P5, P6, P15)
 

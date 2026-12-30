@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
 | Implementation PRs | (filled in later) |
 
@@ -100,7 +100,7 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md):
 | ID | Requirement |
 | --- | --- |
 | R18 | In both environments, Traefik SHALL allow each address 100 requests at once and 10 a second after that, not counting `/_next/static/` and `/photos/`. Above it, IT SHALL answer `429` with `Retry-After` and 021 R1's headers, except the policy that R19 moves, without asking the web app. |
-| R19 | Every page SHALL have exactly one `Content-Security-Policy` header, the one in 6.5, with a new random nonce for each response. Files SHALL have `default-src 'none'; frame-ancestors 'none'`, and an unknown file SHALL be a plain `404` with the same policy. No page state that the Playwright tests visit SHALL violate the policy. |
+| R19 | Every page SHALL have exactly one `Content-Security-Policy` header, the one in 6.5, with a new random nonce for each response. Files SHALL have `default-src 'none'; frame-ancestors 'none'`, and an unknown file SHALL be a plain `404` with the same policy. The one exception is Next.js's `400` for a path it can't decode, such as `/photos/%FF`. No page state that the Playwright tests visit SHALL violate the policy. |
 | R20 | THE web server SHALL choose the trace ID of each page request itself. Each request SHALL leave exactly one trace, and static files and Kubernetes's probes none. |
 
 **Consent**
@@ -211,7 +211,7 @@ A `NetworkPolicy` in `deploy/base` refuses everything, and one per row allows:
 | `prometheus` 9090 | Grafana |
 | `alertmanager` 9093 | Prometheus |
 
-On k3s v1.34.13 this held in the prototype. Health probes and `verify.sh`'s way in, the API server's proxy, still worked.
+On k3s v1.34.13 this held. Health probes and `verify.sh`'s way in, the API server's proxy, still worked.
 
 **The trap.** k3s adds a new pod to the rules a moment after it starts. **20 of 20 allowed Jobs were refused at first, for 0.3 to 0.7 seconds.** The migration Job never retries (007 R7), so every deploy would have failed. So an init container repeats `pg_isready` first (R3).
 
@@ -227,8 +227,8 @@ flowchart TD
     S -- fails for 3 min --> K
 ```
 
-- **The tools come from `main`, and what they deploy from the tag.** A pushed tag only starts `release.yml` on `main`, with the tag as input. So a tag on an unmerged commit can't bring its own checks, and a rollback uses today's scripts and skip list with the old manifests and Jobs.
-- **Passed on staging:** the staging job sets the commit status `staging/verified` after its own checks. A green deployment isn't enough, because a skipped one is green too (007 R11).
+- **The tools come from `main`, and what they deploy from the tag.** A pushed tag only starts `release.yml` on `main`, with the tag as input. So a tag on an unmerged commit can't bring its own checks, and a rollback uses today's scripts and skip list with the old manifests and Jobs. The smoke test and `verify.sh` are the deployed version's own, because expected texts change.
+- **Passed on staging:** in an attempt of `ci.yml`'s push run on `main` for that commit, the staging job's step that runs `verify.sh` succeeded. A green job isn't enough, because a skipped deploy is green too (007 R11). Any workflow could set a commit status.
 - **Live** is the commit in the site's own `X-Roomlock-Commit` header (007 R6). If the site doesn't answer, it is the commit with the newest status `production/live`, which each successful deploy sets. After the approval, `deploy.sh` reads it again in the same way (R12), and gets the value for the rollback.
 
 **Why R10 exists.** During a rollout, and after a rollback, the older code runs on the newer schema. Production skips commits, so one release can hold both "stop using the column" and "drop the column", each safe alone on staging.
@@ -251,24 +251,24 @@ The `backup` CronJob runs at minute 17 of each hour, in a new image: `postgres:1
 4. Encrypt for Art's public key, and upload as `production/2026-12-30T02-07-13Z.dump.age` to Cloudflare R2.
 5. Update `job_runs`.
 
-In the prototype, a run on the default seed took 1.6 seconds within 256 MiB. With 20,000 more accounts a backup has 1.9 MB, so 31 days take 1.4 GB of R2's free 10 GB. **A dump cut in half passed `pg_restore --list`, and only the restore refused it.**
+A run on the default seed took 1.6 seconds within 256 MiB. With 20,000 more accounts a backup has 1.9 MB, so 31 days take 1.4 GB of R2's free 10 GB. **A dump cut in half passed `pg_restore --list`, and only the restore refused it.**
 
 **Who can destroy them?** Not someone who takes over the server: an [R2 bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) refuses that for 30 days, whoever asks. And they can't read them. A lifecycle rule deletes them after 31.
 
 **`restore.sh [name]`** runs from Art's computer over SSH, and uses the newest backup by default:
 
-1. Download it on the server, decrypt it, and restore it into `roomlock_restore`. The private key only goes through a pipe. Unlink every visitor ID in it, of any age (6.6), because some may have been withdrawn since. **With `--check`, stop here, print the counts and drop it.**
+1. Download it on the server, decrypt it, and restore it into `roomlock_restore`. The private key only goes through a pipe. Unlink every visitor ID in it, of any age (6.6), because some may have been withdrawn since. Stop every running experiment in it, because returning visitors would count twice. **With `--check`, stop here, print the counts and drop it.**
 2. Pause the CronJobs, stop `web`, `api` and `worker`, and close the other connections.
 3. In one transaction, rename `roomlock` to `roomlock_before_<time>`, and `roomlock_restore` to `roomlock`.
 4. Run the live version's migrations if the backup's schema is older. Start everything again and smoke-test.
 
-Running experiments then have to be stopped, because returning visitors would count twice. `/daily` drops a `roomlock_before_<time>` after 7 days.
+`/daily` drops a `roomlock_before_<time>` after 7 days.
 
-If a step fails, the script says which one, and running it again is safe.
+A failed step is named, and running the script again is safe.
 
 Redpanda and Redis aren't backed up. Unpublished events are in the dump's outbox table, and cached search pages live for 60 seconds.
 
-**P4, for R15.** On production before go-live, with the default seed and 20,000 more accounts: the time from the start of `restore.sh` until the smoke test passes, once, without a warm-up.
+**P4, for R15.** On production before go-live, with 20,000 accounts added to the seed: the time from the start of `restore.sh` until the smoke test passes, once, without a warm-up.
 
 ### 6.5 Pages: scripts, limits and traces
 
@@ -290,7 +290,7 @@ Next.js puts the nonce on its own scripts. An injected script has none, so the b
 
 **One trace (R20).** Next.js gives the middleware a trace beside the page's, which is why 016 runs it only without a cookie. Now it writes a new random `traceparent` on each request, over anything a visitor sent, and `tracing.ts` records nothing without a parent. The prototype then had one trace per page and none for assets. The probe's `/?probe` gets none. Next.js shows it to the middleware as `?probe=`, so both spellings count.
 
-**The limit.** Two Ingress routes share the host: `/_next/static/` and `/photos/` without the limit, the rest with it. `headers` comes first, or a `429` has no security headers. Of 130 quick requests in the prototype, 20 got a `429`. 018's load tests have to go around Traefik.
+**The limit.** Two Ingress routes share the host: `/_next/static/` and `/photos/` without the limit, the rest with it. `headers` comes first, or a `429` has no security headers. Of 130 quick requests, 20 got a `429`. 018's load tests have to go around Traefik.
 
 ### 6.6 Consent
 
@@ -407,15 +407,15 @@ The runbook's checklist. Every step is Art's:
 | R4 | The production overlay has no `reseed`; the role's rights | `check "017 R4: never reset"` | The base still has the job, or the role is a superuser |
 | R5 | Every page state, and the sign-up form | `'017 R5: demo notice'`, 007 R15's check | A page has a layout without the notice |
 | R6 | `verify.sh admin` on the server; the rendered overlay's requests and priority | `check "017 R6: memory budget"` | The limits grew, or a production pod can use more than it reserved |
-| R7 | The check script against a small Git repository and a fake GitHub API: each check failing alone, and two at once; an unmerged tag that changes the workflow | `check "017 R7: refused tags"` | A bad tag reaches the approval, or the wrong reason is shown |
-| R8 | GitHub's settings, read after each release | `check "017 R8: approved tags only"` | Someone removed the reviewer, the branch or tag rule, or the bypass setting |
+| R7 | The check script against a small Git repository and a fake GitHub API: each check failing alone, and two at once; an unmerged tag that changes the workflow; a skipped deploy | `check "017 R7: refused tags"` | A bad tag reaches the approval, or the wrong reason is shown |
+| R8 | GitHub's settings, read after each release | `check "017 R8: approved tags only"` | The reviewer, the branch or tag rule, or the bypass setting changed |
 | R9 | k3s: a release, a failing backup, 007's two drills | `check "017 R9: a failed release"` | The order is wrong, or live doesn't come back |
 | R10 | 6.3's four schemas, and a renamed column that only `cmd/api`'s own database would show | `check "017 R10: old code, new schema"` | The tests run on the older schema, or are skipped without a database |
 | R11 | k3s: release A, then B with a migration, back to A, then B again | `check "017 R11: back and forward"` | The rollback runs the migration and fails |
 | R12 | k3s: live changes after the checks; a deploy killed halfway | `check "017 R12: live changed"` | An outdated run goes back in time, or a killed deploy blocks every later one |
 | R13 | Fake storage: a good run, a cut dump, no hotels, a dirty schema, a refused upload | `check "017 R13: restorable only"` | A bad dump is stored, or a failed run updates `job_runs` |
 | R14 | The real bucket, before go-live: delete and overwrite with the server's credential | `check "017 R14: locked backups"` | The lock is missing or shorter |
-| R15 | k3s: an older backup under traffic, a wrong key, a cut file, an older schema, a visitor who withdrew since; `/daily` after 6 and 8 days | `check "017 R15: restore"` | The live database changes too early, the old one is lost or stays forever, or the ID is back |
+| R15 | k3s: an older backup under traffic, a wrong key, a cut file, an older schema, a visitor who withdrew since, a running experiment; `/daily` after 6 and 8 days | `check "017 R15: restore"` | The live database changes too early, the old one is lost or stays forever, the ID is back, or the experiment still runs |
 | R15 | 6.4, on production | Section 11 | It takes over 10 minutes |
 | R16 | `promtool`: each rule, a job that never ran, staging's series. k3s: an alert and its end at a fake Discord | `rules-production-test.yaml`, `check "017 R16: Discord"` | A missing row counts as healthy, or a staging pod alerts Art |
 | R17 | The script against a page that fails once or always, and a certificate with 13 days | `check "017 R17: outside check"` | One slow answer sends an email, or a dead page doesn't |
@@ -453,7 +453,7 @@ No [BLOCKING] questions.
 
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P9, P10, P11):
 
-- [x] P9: each fact is written once. Over the 4,000-word target, because releases, backups and consent must be ready on the same day.
+- [x] P9: each fact is written once. Over the 4,000-word target: releases, backups and consent must be ready together.
 - [x] P10: every row says when its test fails. The implementation PRs break the code once per new test.
 - [x] P11: see "Isolation" in section 8.
 
@@ -474,3 +474,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: Draft created and opened for review.
 - 2026-12-30: Art chose a public production site beside staging, Cloudflare R2 for backups and Discord for alerts.
 - 2026-12-30: Review 1 fixed: each namespace keeps to its own host (R1), release tools from `main` (R7, R8), the sample's order survives unlinking (R24), withdrawn IDs stay gone after a restore (R15), and a closed policy for files (R19).
+- 2026-12-30: Review 2 was clean. Its 4 nits are fixed: the smoke test comes from the deployed version and staging's result from CI's run (6.3), `restore.sh` stops running experiments (6.4), and R19 names its exception. Approved.
