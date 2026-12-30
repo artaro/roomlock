@@ -683,7 +683,7 @@ failed_release() {
   [ -z "$(stored)" ] || { echo "a failed backup was stored: $(stored)"; bad=1; }
   state_is "$sha $sha"
 
-  # Data for the restore below, which the first stored backup has: two visitors, one of them
+  # Data for the restore below, which every stored backup has: two visitors, one of them
   # in two experiments, their bookings, and an experiment that runs.
   production_sql "INSERT INTO users (email, password_hash) VALUES ('visitor@example.com', 'x');
     INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, status, expires_at, idempotency_key)
@@ -848,8 +848,10 @@ live_data() { production_sql "SELECT md5(string_agg(u::text, ',' ORDER BY id)) F
 site_answers() { while :; do curl -s -o /dev/null -w "$(date +%s) %{http_code}\n" --max-time 5 "https://$production_host/login"; sleep 0.3; done; }
 
 restore_works() {
-  local bad=0 oldest newest_backup before out pid old days name
-  oldest=$(stored | head -1 | sed 's|.*/||; s|\.dump\.age$||')
+  local bad=0 half oldest newest_backup before out pid old days name
+  # The first one was made just before the migration that failed, and can't be migrated.
+  half=$(stored | sed -n 1p | sed 's|.*/||; s|\.dump\.age$||')
+  oldest=$(stored | sed -n 2p | sed 's|.*/||; s|\.dump\.age$||')
   newest_backup=$(stored | tail -1 | sed 's|.*/||; s|\.dump\.age$||')
   [ "$oldest" != "$newest_backup" ] || { echo "want two backups"; return 1; }
   production_sql "INSERT INTO users (email, password_hash) VALUES ('after@example.com', 'x')" >/dev/null
@@ -863,6 +865,7 @@ restore_works() {
   kubectl -n outside exec storage -- sh -c "cd /tmp/s3/backups/production && head -c 100000 $oldest.dump.age >2001-01-02T00-00-00Z.dump.age"
   must_fail "the file is damaged" restore replace 2001-01-02T00-00-00Z
   kubectl -n outside exec storage -- rm /tmp/s3/backups/production/2001-01-02T00-00-00Z.dump.age
+  must_fail "The live database wasn't touched" restore replace "$half"
   out=$(restore check "$oldest") || { echo "--check failed: $out"; bad=1; }
   [[ "$out" = *"restored copy: hotels 500, users 1, bookings 1, newest booking 20"*"Nothing changed"* ]] || { echo "--check says: $out"; bad=1; }
   out=$(restore check) || bad=1

@@ -42,12 +42,14 @@ finish() {
       echo "The live database wasn't touched."
     fi
   fi
-  k delete pod restore --ignore-not-found --wait=false >/dev/null # with the decrypted copy
+  # The decrypted copies. After the swap, there is none in the database.
+  [ "$code" = 0 ] || admin_sql "DROP DATABASE IF EXISTS roomlock_restore WITH (FORCE)" >/dev/null 2>&1
+  k delete pod restore --ignore-not-found --wait=false >/dev/null
   exit "$code"
 }
 
 # As the superuser, over the socket inside the database's own pod.
-admin_sql() { k exec postgres-0 -c postgres -- psql -v ON_ERROR_STOP=1 -U postgres -d postgres -qtAc "$1"; }
+admin_sql() { k exec postgres-0 -c postgres -- psql -v ON_ERROR_STOP=1 -U postgres -d postgres -qtAc "SET client_min_messages = warning" -c "$1"; }
 tools() { k exec restore -c tools -- "$@"; }
 copy_sql() { k_stdin exec -i restore -c tools -- sh -c 'psql -v ON_ERROR_STOP=1 -qtA "$RESTORE_URL"'; }
 
@@ -144,6 +146,7 @@ UPDATE bookings SET visitor_id = NULL WHERE visitor_id IS NOT NULL;
 UPDATE experiments SET stopped_at = greatest(now(), started_at) WHERE stopped_at IS NULL;
 UPDATE job_runs SET last_success_at = now();
 COMMIT;
+SET client_min_messages = error; -- it may not vacuum the server's own tables, and says so
 VACUUM ANALYZE;
 SQL
 counts="SELECT format('hotels %s, users %s, bookings %s, newest booking %s', (SELECT count(*) FROM hotels), (SELECT count(*) FROM users), (SELECT count(*) FROM bookings), coalesce((SELECT max(created_at)::text FROM bookings), 'none'))"
