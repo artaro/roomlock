@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -335,70 +336,92 @@ func TestBooking_R5_StoresTheVisitor(t *testing.T) {
 	}
 }
 
+type experimentFields map[string]any
+
+// experimentBodyWith is a valid body with some fields replaced; "absent"
+// leaves one out.
+func experimentBodyWith(t *testing.T, key string, change experimentFields) string {
+	t.Helper()
+	m := experimentFields{"key": key, "description": "Total first", "treatmentPercent": 10, "baselineBps": 1000, "minimumEffectBps": 200}
+	for k, v := range change {
+		if m[k] = v; v == "absent" {
+			delete(m, k)
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+type badExperimentBody struct{ name, body, field string }
+
+// badExperimentBodies are the bodies that a create and a plan refuse, with the
+// field that the answer names.
+func badExperimentBodies(t *testing.T, key string) []badExperimentBody {
+	t.Helper()
+	bad := []badExperimentBody{
+		{"no body", "", "body"},
+		{"array", "[]", "body"},
+		{"unknown field", experimentBodyWith(t, key, experimentFields{"plannedControl": 1}), "body"},
+		{"number as text", experimentBodyWith(t, key, experimentFields{"treatmentPercent": "50"}), "body"},
+		{"key as a number", experimentBodyWith(t, key, experimentFields{"key": 5}), "body"},
+		{"over 4096 bytes", experimentBodyWith(t, key, experimentFields{"description": strings.Repeat("d", 4096)}), "body"},
+		{"invalid UTF-8", strings.Replace(experimentBodyWith(t, key, nil), "Total", "\xff", 1), "body"},
+		{"key of 2", experimentBodyWith(t, key, experimentFields{"key": "ab"}), "key"},
+		{"key of 51", experimentBodyWith(t, key, experimentFields{"key": strings.Repeat("a", 51)}), "key"},
+		{"key with a colon", experimentBodyWith(t, key, experimentFields{"key": "price:display"}), "key"},
+		{"key with a newline", experimentBodyWith(t, key, experimentFields{"key": key + "\n"}), "key"},
+		{"key with a capital", experimentBodyWith(t, key, experimentFields{"key": "Price"}), "key"},
+		{"key that starts with a digit", experimentBodyWith(t, key, experimentFields{"key": "1price"}), "key"},
+		{"simulated key", experimentBodyWith(t, key, experimentFields{"key": "sim-price"}), "key"},
+		{"blank description", experimentBodyWith(t, key, experimentFields{"description": " \n "}), "description"},
+		{"description of 201", experimentBodyWith(t, key, experimentFields{"description": strings.Repeat("ก", 201)}), "description"},
+		{"description with a NUL", experimentBodyWith(t, key, experimentFields{"description": "a\x00b"}), "description"},
+		{"description of two lines", experimentBodyWith(t, key, experimentFields{"description": "a\nb"}), "description"},
+		{"9 percent", experimentBodyWith(t, key, experimentFields{"treatmentPercent": 9}), "treatmentPercent"},
+		{"91 percent", experimentBodyWith(t, key, experimentFields{"treatmentPercent": 91}), "treatmentPercent"},
+		{"half a percent", experimentBodyWith(t, key, experimentFields{"treatmentPercent": 50.5}), "treatmentPercent"},
+		{"baseline of 9", experimentBodyWith(t, key, experimentFields{"baselineBps": 9}), "baselineBps"},
+		{"baseline of 9001", experimentBodyWith(t, key, experimentFields{"baselineBps": 9001}), "baselineBps"},
+		{"baseline past int64", experimentBodyWith(t, key, experimentFields{"baselineBps": 1e30}), "baselineBps"},
+		{"effect of 9", experimentBodyWith(t, key, experimentFields{"minimumEffectBps": 9}), "minimumEffectBps"},
+		{"effect of 5001", experimentBodyWith(t, key, experimentFields{"minimumEffectBps": 5001}), "minimumEffectBps"},
+		{"sum of 9901", experimentBodyWith(t, key, experimentFields{"baselineBps": 9000, "minimumEffectBps": 901}), "minimumEffectBps"},
+	}
+	// Every field missing or null; and with all from one field on bad, the
+	// first is named.
+	order := []string{"key", "description", "treatmentPercent", "baselineBps", "minimumEffectBps"}
+	for i, field := range order {
+		allBad := experimentFields{}
+		for _, f := range order[i:] {
+			allBad[f] = nil
+		}
+		for name, change := range map[string]experimentFields{"missing": {field: "absent"}, "null": {field: nil}, "first of the bad ones": allBad} {
+			bad = append(bad, badExperimentBody{field + " " + name, experimentBodyWith(t, key, change), field})
+		}
+	}
+	return bad
+}
+
+// goodExperimentChanges are at the limits of what a create and a plan accept.
+var goodExperimentChanges = []experimentFields{
+	{"treatmentPercent": 10, "baselineBps": 10, "minimumEffectBps": 10},
+	{"treatmentPercent": 90, "baselineBps": 9000, "minimumEffectBps": 900},
+	{"baselineBps": 4900, "minimumEffectBps": 5000},
+	{"treatmentPercent": 10, "baselineBps": 5000, "minimumEffectBps": 10}, // the largest plan
+	{"description": strings.Repeat("ก", 200)},
+}
+
 // Spec 015 R7: the body is checked in section 6.3's order, both sides of each
 // limit, and a key is used once.
 func TestExperiments_R7_CreateChecksItsBody(t *testing.T) {
 	it := newHoldIntegration(t, false)
 	_, admin := it.user("admin")
 	it.setNow(time.Date(2030, 5, 1, 10, 0, 0, 700e6, time.UTC))
-	type fields map[string]any
-	// body is a valid body with some fields replaced; "absent" leaves one out.
-	body := func(key string, change fields) string {
-		m := fields{"key": key, "description": "Total first", "treatmentPercent": 10, "baselineBps": 1000, "minimumEffectBps": 200}
-		for k, v := range change {
-			if m[k] = v; v == "absent" {
-				delete(m, k)
-			}
-		}
-		b, err := json.Marshal(m)
-		it.must(err)
-		return string(b)
-	}
-
 	refused := it.experimentKey("t-")
-	bad := []struct {
-		name, body, field string
-	}{
-		{"no body", "", "body"},
-		{"array", "[]", "body"},
-		{"unknown field", body(refused, fields{"plannedControl": 1}), "body"},
-		{"number as text", body(refused, fields{"treatmentPercent": "50"}), "body"},
-		{"key as a number", body(refused, fields{"key": 5}), "body"},
-		{"over 4096 bytes", body(refused, fields{"description": strings.Repeat("d", 4096)}), "body"},
-		{"invalid UTF-8", strings.Replace(body(refused, nil), "Total", "\xff", 1), "body"},
-		{"key of 2", body(refused, fields{"key": "ab"}), "key"},
-		{"key of 51", body(refused, fields{"key": strings.Repeat("a", 51)}), "key"},
-		{"key with a colon", body(refused, fields{"key": "price:display"}), "key"},
-		{"key with a newline", body(refused, fields{"key": refused + "\n"}), "key"},
-		{"key with a capital", body(refused, fields{"key": "Price"}), "key"},
-		{"key that starts with a digit", body(refused, fields{"key": "1price"}), "key"},
-		{"blank description", body(refused, fields{"description": " \n "}), "description"},
-		{"description of 201", body(refused, fields{"description": strings.Repeat("ก", 201)}), "description"},
-		{"description with a NUL", body(refused, fields{"description": "a\x00b"}), "description"},
-		{"description of two lines", body(refused, fields{"description": "a\nb"}), "description"},
-		{"9 percent", body(refused, fields{"treatmentPercent": 9}), "treatmentPercent"},
-		{"91 percent", body(refused, fields{"treatmentPercent": 91}), "treatmentPercent"},
-		{"half a percent", body(refused, fields{"treatmentPercent": 50.5}), "treatmentPercent"},
-		{"baseline of 9", body(refused, fields{"baselineBps": 9}), "baselineBps"},
-		{"baseline of 9001", body(refused, fields{"baselineBps": 9001}), "baselineBps"},
-		{"baseline past int64", body(refused, fields{"baselineBps": 1e30}), "baselineBps"},
-		{"effect of 9", body(refused, fields{"minimumEffectBps": 9}), "minimumEffectBps"},
-		{"effect of 5001", body(refused, fields{"minimumEffectBps": 5001}), "minimumEffectBps"},
-		{"sum of 9901", body(refused, fields{"baselineBps": 9000, "minimumEffectBps": 901}), "minimumEffectBps"},
-	}
-	// Every field missing or null; and with all from one field on bad, the
-	// first is named.
-	order := []string{"key", "description", "treatmentPercent", "baselineBps", "minimumEffectBps"}
-	for i, field := range order {
-		allBad := fields{}
-		for _, f := range order[i:] {
-			allBad[f] = nil
-		}
-		for name, change := range map[string]fields{"missing": {field: "absent"}, "null": {field: nil}, "first of the bad ones": allBad} {
-			bad = append(bad, struct{ name, body, field string }{field + " " + name, body(refused, change), field})
-		}
-	}
-	for _, tc := range bad {
+	for _, tc := range badExperimentBodies(t, refused) {
 		rec := postExperiment(admin, tc.body).do(it.h)
 		if e := decodeError(t, rec.Body); rec.Code != 400 || e.Error != "invalid_request" || e.Details == nil || e.Details.Field != tc.field {
 			t.Errorf("%s: %d %s, want 400 naming %s", tc.name, rec.Code, rec.Body, tc.field)
@@ -411,24 +434,18 @@ func TestExperiments_R7_CreateChecksItsBody(t *testing.T) {
 	long := it.experimentKey("t-")
 	long += strings.Repeat("z", 50-len(long))
 	t.Cleanup(func() { _, _ = it.pool.Exec(context.Background(), `DELETE FROM experiments WHERE key = $1`, long) })
-	for _, tc := range []struct {
-		key    string
-		change fields
-	}{
-		{it.experimentKey("t-"), fields{"treatmentPercent": 10, "baselineBps": 10, "minimumEffectBps": 10}},
-		{it.experimentKey("t-"), fields{"treatmentPercent": 90, "baselineBps": 9000, "minimumEffectBps": 900}},
-		{it.experimentKey("t-"), fields{"baselineBps": 4900, "minimumEffectBps": 5000}},
-		{it.experimentKey("t-"), fields{"treatmentPercent": 10, "baselineBps": 5000, "minimumEffectBps": 10}}, // the largest plan
-		{it.experimentKey("simple-"), nil}, // only sim- is reserved
-		{long, fields{"description": strings.Repeat("ก", 200)}},
-	} {
-		if rec := postExperiment(admin, body(tc.key, tc.change)).do(it.h); rec.Code != 201 {
-			t.Errorf("%v: %d %s, want 201", tc.change, rec.Code, rec.Body)
+	accepted := map[string]experimentFields{it.experimentKey("simple-"): nil, long: nil} // only sim- is reserved
+	for _, change := range goodExperimentChanges {
+		accepted[it.experimentKey("t-")] = change
+	}
+	for key, change := range accepted {
+		if rec := postExperiment(admin, experimentBodyWith(t, key, change)).do(it.h); rec.Code != 201 {
+			t.Errorf("%s %v: %d %s, want 201", key, change, rec.Code, rec.Body)
 		}
 	}
 
 	key := it.experimentKey("t-")
-	rec := postExperiment(admin, body(key, fields{"description": "  Total first\n"})).do(it.h)
+	rec := postExperiment(admin, experimentBodyWith(t, key, experimentFields{"description": "  Total first\n"})).do(it.h)
 	want := experimentJSON{
 		Key: key, Description: "Total first", TreatmentPercent: 10, BaselineBps: 1000, MinimumEffectBps: 200,
 		PlannedVisitors: variantCountsJSON{Control: 18691, Treatment: 2077}, StartedAt: "2030-05-01T10:00:00Z",
@@ -438,7 +455,7 @@ func TestExperiments_R7_CreateChecksItsBody(t *testing.T) {
 	}
 	// Used once, forever: also after the stop, and with another plan.
 	for _, state := range []string{"running", "stopped"} {
-		rec := postExperiment(admin, body(key, fields{"treatmentPercent": 50})).do(it.h)
+		rec := postExperiment(admin, experimentBodyWith(t, key, experimentFields{"treatmentPercent": 50})).do(it.h)
 		if e := decodeError(t, rec.Body); rec.Code != 409 || e.Error != "conflict" || e.Details == nil || e.Details.Field != "key" {
 			t.Errorf("key of a %s experiment: %d %s", state, rec.Code, rec.Body)
 		}
@@ -449,6 +466,42 @@ func TestExperiments_R7_CreateChecksItsBody(t *testing.T) {
 	}
 	if got := codes(raceHTTP(it.h, 10, func(int) req { return postExperiment(admin, experimentJSONBody(refused)) })); got["201"] != 1 || got["409 conflict"] != 9 {
 		t.Errorf("one key 10 times at once: %v, want 1 x 201 and 9 x 409", got)
+	}
+}
+
+// Spec 016 R12: the plan endpoint refuses what a create refuses, answers with
+// the numbers that a create would store, and stores nothing. A used key is fine.
+func TestPlan_R12_SameChecksAsCreate(t *testing.T) {
+	it := newHoldIntegration(t, false)
+	_, admin := it.user("admin")
+	plan := func(body string) *httptest.ResponseRecorder { return postPlan(admin, body).do(it.h) }
+
+	key := it.experimentKey("t-")
+	for _, tc := range badExperimentBodies(t, key) {
+		planned, created := plan(tc.body), postExperiment(admin, tc.body).do(it.h)
+		if planned.Code != 400 || created.Code != 400 || planned.Body.String() != created.Body.String() {
+			t.Errorf("%s: plan %d %s, create %d %s, want the same 400", tc.name, planned.Code, planned.Body, created.Code, created.Body)
+		}
+	}
+
+	for _, change := range append(goodExperimentChanges, nil) {
+		key := it.experimentKey("t-")
+		body := experimentBodyWith(t, key, change)
+		before := plan(body)
+		if n := it.count(`SELECT count(*) FROM experiments WHERE key = $1`, key); n != 0 {
+			t.Fatalf("%v: the plan stored an experiment", change)
+		}
+		created := postExperiment(admin, body).do(it.h)
+		if created.Code != 201 {
+			t.Fatalf("%v: create %d %s", change, created.Code, created.Body)
+		}
+		stored := decodeExperiment(t, created.Body.Bytes()).PlannedVisitors
+		want := fmt.Sprintf(`{"data":{"plannedVisitors":{"control":%d,"treatment":%d}}}`+"\n", stored.Control, stored.Treatment)
+		for name, rec := range map[string]*httptest.ResponseRecorder{"unused key": before, "used key": plan(body)} {
+			if rec.Code != 200 || rec.Body.String() != want {
+				t.Errorf("%v, %s: %d %s, want 200 %s", change, name, rec.Code, rec.Body, want)
+			}
+		}
 	}
 }
 
@@ -522,6 +575,8 @@ func TestExperiments_R10_AdminOnly(t *testing.T) {
 	for name, request := range map[string]func(token string) req{
 		"create":                func(token string) req { return postExperiment(token, experimentJSONBody(unused)) },
 		"create, bad body":      func(token string) req { return postExperiment(token, "nope") },
+		"plan":                  func(token string) req { return postPlan(token, experimentJSONBody(unused)) },
+		"plan, bad body":        func(token string) req { return postPlan(token, "nope") },
 		"list":                  func(token string) req { return authed("GET", "/admin/experiments", token) },
 		"stop":                  func(token string) req { return authed("POST", "/admin/experiments/"+key+"/stop", token) },
 		"stop, bad key":         func(token string) req { return authed("POST", "/admin/experiments/AB/stop", token) },

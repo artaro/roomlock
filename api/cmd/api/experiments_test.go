@@ -49,3 +49,21 @@ func TestAssignments_R3_RunningExperimentsOnly(t *testing.T) {
 		t.Errorf("asking for variants recorded %d exposures", rows)
 	}
 }
+
+// Spec 016 R6: the real API has the limit. Here nothing is stored, because the
+// experiment is unknown, and those requests count too.
+func TestAPI_R6_LimitsExposures(t *testing.T) {
+	conn, databaseURL := ownDatabase(t)
+	migrate(t, conn)
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	v := &visitor{t: t, api: runAPI(t, databaseURL, "", ""), header: http.Header{"X-Visitor-Id": {"7f3c1e52-9a4b-4d6e-8c21-5b0f9e7a1d34"}}}
+	for i := range 21 {
+		want := http.StatusNotFound
+		if i == 20 {
+			want = http.StatusTooManyRequests
+		}
+		if code, answer := v.send(http.MethodPost, "/experiments/unknown/exposures", ""); code != want {
+			t.Fatalf("exposure %d: %d %s, want %d", i+1, code, answer, want)
+		}
+	}
+}
