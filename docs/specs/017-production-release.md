@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
-| Implementation PRs | (filled in later) |
+| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192) |
 
 ## 1. Summary
 
@@ -475,3 +475,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: Art chose a public production site beside staging, Cloudflare R2 for backups and Discord for alerts.
 - 2026-12-30: Review 1 fixed: each namespace keeps to its own host (R1), release tools from `main` (R7, R8), the sample's order survives unlinking (R24), withdrawn IDs stay gone after a restore (R15), and a closed policy for files (R19).
 - 2026-12-30: Review 2 was clean. Its 4 nits are fixed: the smoke test comes from the deployed version and staging's result from CI's run (6.3), `restore.sh` stops running experiments (6.4), and R19 names its exception. Approved.
+- 2026-12-30: PR 1 (#192). No requirement changed. The bootstrap also needs the server's SSH address and an email: `bootstrap.sh staging|production|both <ssh-target> <email>`. It makes a `PriorityClass` for each environment, so that the same Job templates serve both. Production's database role is created at every start of Postgres, not only the first, so a first start that broke off repairs itself (P14). 6.2's row for `alertmanager` and the metric for `job_runs` come with the alerts, in PR 3.

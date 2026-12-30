@@ -49,6 +49,13 @@ is_sha "$live" || live=""
 say "### Deploy to $ENV"
 say "- live before: \`${live:-nothing (first deploy)}\`"
 
+# A deploy needs what the bootstrap sets up. Without this check it would stop only after
+# ten minutes, at the first Job.
+[ "$(k auth can-i patch networkpolicies 2>/dev/null)" = yes ] || {
+  say "- **failed:** this server isn't ready for this version, so nothing changed: run \`deploy/bootstrap.sh $ENV\` first (docs/runbooks/staging.md, section 2)"
+  exit 1
+}
+
 if [ -n "$drill" ]; then
   [ -n "$live" ] || { say "- a drill needs a live commit to fall back to; deploy one first"; exit 1; }
   sha=$live

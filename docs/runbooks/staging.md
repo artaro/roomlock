@@ -50,10 +50,13 @@ Let's Encrypt allows 5 certificates for the same host per week, so fix the cause
 
 ```bash
 sudo k3s kubectl -n roomlock-staging logs job/<migrate job name>
+# The label lets the pod reach Postgres, and the sleep waits until that rule is in place.
 # after fixing the migration in a PR, force the version back to the last good one:
-sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never \
-  --image=ghcr.io/artaro/roomlock-migrate:<live sha> --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"m","image":"ghcr.io/artaro/roomlock-migrate:<live sha>","args":["-database","postgres://roomlock:<password>@postgres:5432/roomlock?sslmode=disable","force","<last good version>"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+sudo k3s kubectl -n roomlock-staging run migrate-fix --rm -it --restart=Never --labels db=true \
+  --image=ghcr.io/artaro/roomlock-migrate:<live sha> --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"m","image":"ghcr.io/artaro/roomlock-migrate:<live sha>","command":["sh","-c","sleep 5; migrate -path /migrations -database \"postgres://roomlock:<password>@postgres:5432/roomlock?sslmode=disable\" force <last good version>"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
 ```
+
+**A pod can't reach another one.** `deploy/base/network.yaml` lists who may connect to whom (spec 017 R3). A deploy adds those rules but never removes one, so after going back to a version from before them, its Jobs can't reach Postgres. Remove them by hand, and the next deploy of a newer version adds them again: `sudo k3s kubectl -n roomlock-staging delete networkpolicy --all`.
 
 **Rotate the deploy credential** (or after a suspected leak). Run `sudo k3s kubectl -n roomlock-staging delete secret deployer-token`, re-run the bootstrap, and paste the new kubeconfig into the `staging` Environment. A pod can mount the Postgres Secret, so rotate the database password too: run `ALTER USER roomlock PASSWORD '<new hex>'` in `psql`, then replace both keys of Secret `postgres` and run `kubectl -n roomlock-staging rollout restart deploy/api deploy/worker`, which both read the password when they start.
 

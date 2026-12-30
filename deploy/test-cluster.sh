@@ -109,6 +109,7 @@ spec:
       env: # it takes every answer; cert-manager itself checks that the site gives the right one
         - {name: PEBBLE_VA_ALWAYS_VALID, value: "1"}
         - {name: PEBBLE_VA_NOSLEEP, value: "1"}
+        - {name: PEBBLE_AUTHZREUSE, value: "0"} # ask again for each certificate, never remember
 ---
 apiVersion: v1
 kind: Service
@@ -274,7 +275,7 @@ bootstrap_twice() {
   bootstrap "${both[@]}" >"$work/bootstrap-3" 2>&1 || { tail -20 "$work/bootstrap-3"; return 1; }
   after=$(secrets_now)
   [ "$before" = "$after" ] || { echo "a secret changed"; bad=1; }
-  if grep -E ' (created|configured|deleted)$|" deleted' "$work/bootstrap-3"; then echo "the last run changed these"; bad=1; fi
+  if grep -aE ' (created|configured|deleted)$|" deleted' "$work/bootstrap-3"; then echo "the last run changed these"; bad=1; fi
   for env in staging production; do
     for secret in postgres postgres-superuser; do
       password=$(kubectl -n "roomlock-$env" get secret "$secret" --ignore-not-found -o jsonpath='{.data.password}' | base64 -d)
