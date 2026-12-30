@@ -210,6 +210,7 @@ rollback() {
 # `apply -k` sends the Ingresses first, so an Ingress would name a new middleware before it
 # exists, and the site would answer 404 for a second.
 k apply -f "$here/base/middlewares.yaml"
+sleep 3 # Traefik takes the first change at once, and further ones up to 2 seconds later
 kubectl apply -k "$new"
 rollout || rollback "the rollout was not ready within 4 minutes"
 

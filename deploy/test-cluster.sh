@@ -467,7 +467,8 @@ check "017 R6: memory budget" memory_budget
 
 # --- 007 R8 -----------------------------------------------------------------------
 
-# A deploy that adds a middleware which the site's Ingress names. deploy.sh's own probe asks
+# A deploy that changes one middleware and adds another, which the site's Ingress names, as
+# #193 did: Traefik takes the second change later than the first. deploy.sh's own probe asks
 # twice a second and can miss the gap, so this asks all the time.
 web_middlewares() { kubectl -n roomlock-staging get ingress web -o jsonpath='{.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares}'; }
 
@@ -478,6 +479,7 @@ new_middleware() {
   kubectl -n roomlock-staging annotate --overwrite ingress web "traefik.ingress.kubernetes.io/router.middlewares=${names%,*}" || return 1
   sleep 3
   kubectl -n roomlock-staging delete middleware limit || return 1
+  kubectl -n roomlock-staging patch middleware headers --type=merge -p '{"spec":{"headers":{"stsSeconds":1}}}' || return 1
   sleep 3
   while :; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$staging_host/login"; done >"$work/codes" &
   pid=$!
