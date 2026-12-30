@@ -123,7 +123,7 @@ func newFixture(t *testing.T, o fixtureOpts) *fixture {
 		f.rt, o.stayStart, o.total, o.nights)
 	f.must(err)
 	f.holds = hold.NewRepository(pool)
-	f.svc = booking.NewService(pool, payment.NewFake(pool), 500*time.Millisecond)
+	f.svc = booking.NewService(pool, payment.NewFake(pool), booking.PaymentTimeout) // no test here needs a payment to time out
 	return f
 }
 
