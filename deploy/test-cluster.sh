@@ -766,7 +766,7 @@ check "017 R12: live changed" live_changed
 
 # --- R13 --------------------------------------------------------------------------
 
-ended() { kubectl -n roomlock-production get job "$1" -o jsonpath='{.status.conditions[*].type}' | grep -qE 'Complete|Failed'; }
+ended() { [[ "$(kubectl -n roomlock-production get job "$1" -o jsonpath='{.status.conditions[*].type}')" =~ Complete|Failed ]]; }
 # backup_of <database> <name> [lines of shell]: a backup as the CronJob makes it, of another
 # database of the same server, after those lines. Tried once, without the CronJob's retry.
 backup_of() {
@@ -924,7 +924,7 @@ alerts_on_discord() {
   # The daily sign of life came with the first deploy, once.
   [ "$(messages | grep -c 'Alerting works')" = 1 ] || { echo "'Alerting works' came $(messages | grep -c 'Alerting works') times"; bad=1; }
   # An alert of the other environment's pod, and then a real one of production's.
-  kubectl create --raw /api/v1/namespaces/roomlock-production/services/alertmanager:9093/proxy/api/v2/alerts -f - >/dev/null <<<'[{"labels": {"alertname": "MemoryNearLimit", "namespace": "roomlock-staging", "pod": "api-1"}}]' || bad=1
+  kubectl -n roomlock-production exec alertmanager-0 -- amtool alert add MemoryNearLimit namespace=roomlock-staging pod=api-1 --alertmanager.url=http://localhost:9093 || bad=1
   production_sql "UPDATE job_runs SET last_success_at = now() - interval '2 hours 1 second' WHERE job = 'backup'"
   start=$(date +%s)
   until_ok 120 message_after "$start" "🔴 BackupStale" || { echo "no message within 2 minutes that the alert fires"; bad=1; }
