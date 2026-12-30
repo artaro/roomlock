@@ -15,13 +15,15 @@ import type { paths } from "./schema";
 /**
  * Every API call ends in exactly one of these (006 R3), so a page switches on
  * the answer instead of on status numbers. Spec 011 section 6.2 added the
- * cases for accounts and bookings, spec 021 the one for sign-in limits.
+ * cases for accounts and bookings, spec 021 the one for sign-in limits, spec
+ * 016 the one for admins only.
  */
 export type Outcome<T> =
   | { kind: "ok"; status: 200 | 201 | 202 | 204; data: T }
   | { kind: "invalid"; field: string; message: string } // 400
   | { kind: "unauthorized" } // 401
   | { kind: "declined"; message: string } // 402
+  | { kind: "forbidden" } // 403
   | { kind: "not_found" } // 404
   | { kind: "conflict"; code: string; message?: string } // 409
   | { kind: "rate_limited" } // 429
@@ -132,6 +134,7 @@ export function makeApi(
         return done({ kind: "ok", status, data: data as T }, { status });
       if (status === 404) return done({ kind: "not_found" }, { status });
       if (status === 401) return done({ kind: "unauthorized" }, { status });
+      if (status === 403) return done({ kind: "forbidden" }, { status });
       if (status === 429) return done({ kind: "rate_limited" }, { status });
       if (status === 402 && isErrorBody(error))
         return done(
@@ -356,6 +359,51 @@ export function makeApi(
     );
   }
 
+  // The admin's experiments (spec 016 R10 to R13). The API checks the role.
+  type ExperimentBody = {
+    key: string;
+    description: string;
+    treatmentPercent: number;
+    baselineBps: number;
+    minimumEffectBps: number;
+  };
+
+  function listExperiments(opts: CallOptions) {
+    return call<Json<"/admin/experiments", "get", 200>>(
+      "listExperiments",
+      (c, init) => c.GET("/admin/experiments", init),
+      opts
+    );
+  }
+
+  function planExperiment(body: ExperimentBody, opts: CallOptions) {
+    return call<Json<"/admin/experiments/plan", "post", 200>>(
+      "planExperiment",
+      (c, init) => c.POST("/admin/experiments/plan", { ...init, body }),
+      opts
+    );
+  }
+
+  function createExperiment(body: ExperimentBody, opts: CallOptions) {
+    return call<Json<"/admin/experiments", "post", 201>>(
+      "createExperiment",
+      (c, init) => c.POST("/admin/experiments", { ...init, body }),
+      opts
+    );
+  }
+
+  function getExperimentResults(key: string, opts: CallOptions) {
+    return call<Json<"/admin/experiments/{key}/results", "get", 200>>(
+      "getExperimentResults",
+      (c, init) =>
+        c.GET("/admin/experiments/{key}/results", {
+          ...init,
+          params: { path: { key } },
+        }),
+      opts
+    );
+  }
+
   return {
     searchHotels,
     getHotel,
@@ -370,6 +418,10 @@ export function makeApi(
     listBookings,
     getBooking,
     cancelBooking,
+    listExperiments,
+    planExperiment,
+    createExperiment,
+    getExperimentResults,
   };
 }
 

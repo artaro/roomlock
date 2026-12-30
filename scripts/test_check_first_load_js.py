@@ -9,6 +9,8 @@ from check_first_load_js import check, first_load_kb  # noqa: E402
 LOG = """
 Route (app)                                 Size  First Load JS
 ┌ ○ /                                    4.71 kB         107 kB
+├ ƒ /admin/experiments                   3.21 kB         123 kB
+├ ƒ /admin/experiments/[key]             1.42 kB         118 kB
 ├ ƒ /checkout/[holdId]                   3.81 kB         122 kB
 ├ ○ /design                              22.9 kB         179 kB
 ├ ƒ /design/mockups/hotel                 2.7 kB         142 kB
@@ -29,6 +31,8 @@ assert first_load_kb(LOG, "/signup") == 121.0  # spec 011 R22
 assert first_load_kb(LOG, "/checkout/[holdId]") == 122.0
 assert first_load_kb(LOG, "/trips/[id]") == 120.0
 assert first_load_kb(LOG, "/trips") == 119.0  # not confused with /trips/[id]
+assert first_load_kb(LOG, "/admin/experiments") == 123.0  # spec 016 R18
+assert first_load_kb(LOG, "/admin/experiments/[key]") == 118.0
 assert check(LOG) == []
 
 over = LOG.replace("157 kB", "170.1 kB")
@@ -40,6 +44,6 @@ assert first_load_kb(LOG.replace("142 kB", "900 B"), "/design/mockups/hotel") ==
 
 missing = LOG.replace("/design/mockups/hotel ", "/design/mockups/hotels")
 assert check(missing) == ["/design/mockups/hotel: no First Load JS found in the build output"], check(missing)
-assert len(check("Route (app)  Size\n")) == 10  # Next 16: no column at all, one error per page
+assert len(check("Route (app)  Size\n")) == 12  # Next 16: no column at all, one error per page
 
 print("check_first_load_js self-test passed")
