@@ -253,6 +253,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/experiments/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The visitor's variant in every running experiment
+         * @description Sorted by experimentKey, byte by byte. Being assigned isn't being exposed: report that with POST /experiments/{key}/exposures once the visitor has seen the variant (spec 015 section 6.2).
+         */
+        get: operations["listAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiments/{key}/exposures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that the visitor has seen their variant
+         * @description Only the first exposure counts; a repeat changes nothing and also answers 204 (spec 015 R4). Any body is ignored.
+         */
+        post: operations["recordExposure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every experiment, the last created first (admin only) */
+        get: operations["listExperiments"];
+        put?: never;
+        /**
+         * Start an experiment (admin only)
+         * @description It runs from now until it is stopped, and nothing else about it can change. The answer says how many visitors each variant needs (spec 015 R7, R8).
+         */
+        post: operations["createExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/experiments/{key}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop an experiment for good (admin only)
+         * @description Stopping it again returns it unchanged (spec 015 R9). Any body is ignored.
+         */
+        post: operations["stopExperiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -378,6 +459,46 @@ export interface components {
             admins: number;
             activeSessions: number;
         };
+        Assignment: {
+            experimentKey: string;
+            /** @enum {string} */
+            variant: "control" | "treatment";
+        };
+        CreateExperimentRequest: {
+            /** @description Used once, forever. Keys that start with sim- are for simulated experiments. */
+            key: string;
+            /** @description 1 to 200 characters after trimming, without control characters */
+            description: string;
+            treatmentPercent: number;
+            /** @description The expected booking rate in hundredths of a percent: 250 is 2.5% */
+            baselineBps: number;
+            /** @description The smallest change worth finding, in the same unit. At most 9900 together with baselineBps. */
+            minimumEffectBps: number;
+        };
+        Experiment: {
+            key: string;
+            description: string;
+            treatmentPercent: number;
+            baselineBps: number;
+            minimumEffectBps: number;
+            /** @description How many visitors each variant needs, fixed when the experiment was created (spec 015 R8) */
+            plannedVisitors: {
+                control: number;
+                treatment: number;
+            };
+            /** @description True when the visitors are invented, which the key's sim- prefix marks (spec 015 R17) */
+            simulated: boolean;
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description null while the experiment runs
+             */
+            stoppedAt: string | null;
+        };
+        ExperimentResponse: {
+            data: components["schemas"]["Experiment"];
+        };
         HotelSummary: {
             /** Format: int64 */
             id: number;
@@ -431,7 +552,7 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            error: "invalid_request" | "unauthorized" | "invalid_credentials" | "forbidden" | "not_found" | "conflict" | "no_availability" | "idempotency_conflict" | "too_many_holds" | "payment_declined" | "hold_booked" | "hold_not_active" | "too_many_bookings" | "booking_not_cancellable" | "cancellation_closed" | "too_many_requests" | "internal_error";
+            error: "invalid_request" | "unauthorized" | "invalid_credentials" | "forbidden" | "not_found" | "conflict" | "no_availability" | "idempotency_conflict" | "too_many_holds" | "payment_declined" | "hold_booked" | "hold_not_active" | "too_many_bookings" | "booking_not_cancellable" | "cancellation_closed" | "too_many_requests" | "experiment_stopped" | "internal_error";
             details?: {
                 field?: string;
                 message?: string;
@@ -558,8 +679,21 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The experiment is stopped (experiment_stopped), also for a visitor recorded before; nothing is stored */
+        ExperimentStopped: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
-    parameters: never;
+    parameters: {
+        /** @description The visitor's random ID: one lowercase version 4 UUID. No response, log line or trace contains it. */
+        VisitorId: string;
+        ExperimentKey: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -895,6 +1029,8 @@ export interface operations {
             header: {
                 /** @description Caller-generated key scoped to the signed-in user (case-sensitive) */
                 "Idempotency-Key": string;
+                /** @description The visitor's ID, so that experiments can count the booking: one lowercase version 4 UUID. Anything else is ignored and never changes the response (spec 015 R5). */
+                "X-Visitor-Id"?: string;
             };
             path?: never;
             cookie?: never;
@@ -990,6 +1126,141 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CancelConflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAssignments: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The visitor's random ID: one lowercase version 4 UUID. No response, log line or trace contains it. */
+                "X-Visitor-Id": components["parameters"]["VisitorId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An empty list when no experiment runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Assignment"][];
+                    };
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    recordExposure: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The visitor's random ID: one lowercase version 4 UUID. No response, log line or trace contains it. */
+                "X-Visitor-Id": components["parameters"]["VisitorId"];
+            };
+            path: {
+                key: components["parameters"]["ExperimentKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded, now or before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ExperimentStopped"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listExperiments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An empty list when there are none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Experiment"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createExperiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExperimentRequest"];
+            };
+        };
+        responses: {
+            /** @description The running experiment */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    stopExperiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ExperimentKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stopped experiment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };

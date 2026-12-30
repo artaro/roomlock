@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.9.0
+  version: 0.10.0
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -250,6 +250,11 @@ paths:
             minLength: 1
             maxLength: 128
             pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        - name: X-Visitor-Id
+          in: header
+          required: false
+          description: "The visitor's ID, so that experiments can count the booking: one lowercase version 4 UUID. Anything else is ignored and never changes the response (spec 015 R5)."
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -326,7 +331,111 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/CancelConflict" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /experiments/assignments:
+    get:
+      operationId: listAssignments
+      summary: The visitor's variant in every running experiment
+      description: "Sorted by experimentKey, byte by byte. Being assigned isn't being exposed: report that with POST /experiments/{key}/exposures once the visitor has seen the variant (spec 015 section 6.2)."
+      parameters:
+        - { $ref: "#/components/parameters/VisitorId" }
+      responses:
+        "200":
+          description: An empty list when no experiment runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Assignment" } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /experiments/{key}/exposures:
+    post:
+      operationId: recordExposure
+      summary: Record that the visitor has seen their variant
+      description: "Only the first exposure counts; a repeat changes nothing and also answers 204 (spec 015 R4). Any body is ignored."
+      parameters:
+        - { $ref: "#/components/parameters/VisitorId" }
+        - { $ref: "#/components/parameters/ExperimentKey" }
+      responses:
+        "204":
+          description: Recorded, now or before
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExperimentStopped" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/experiments:
+    post:
+      operationId: createExperiment
+      summary: Start an experiment (admin only)
+      description: "It runs from now until it is stopped, and nothing else about it can change. The answer says how many visitors each variant needs (spec 015 R7, R8)."
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateExperimentRequest" }
+      responses:
+        "201":
+          description: The running experiment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExperimentResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    get:
+      operationId: listExperiments
+      summary: Every experiment, the last created first (admin only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: An empty list when there are none
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Experiment" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/experiments/{key}/stop:
+    post:
+      operationId: stopExperiment
+      summary: Stop an experiment for good (admin only)
+      description: "Stopping it again returns it unchanged (spec 015 R9). Any body is ignored."
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ExperimentKey" }
+      responses:
+        "200":
+          description: The stopped experiment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExperimentResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 components:
+  parameters:
+    VisitorId:
+      name: X-Visitor-Id
+      in: header
+      required: true
+      description: "The visitor's random ID: one lowercase version 4 UUID. No response, log line or trace contains it."
+      schema: { type: string, pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" }
+    ExperimentKey:
+      name: key
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[a-z][a-z0-9-]{2,49}$" }
   securitySchemes:
     sessionCookie:
       type: apiKey
@@ -450,6 +559,46 @@ components:
         users:          { type: integer, minimum: 0 }
         admins:         { type: integer, minimum: 0 }
         activeSessions: { type: integer, minimum: 0 }
+    Assignment:
+      type: object
+      required: [experimentKey, variant]
+      properties:
+        experimentKey: { type: string, pattern: "^[a-z][a-z0-9-]{2,49}$" }
+        variant:       { type: string, enum: [control, treatment] }
+    CreateExperimentRequest:
+      type: object
+      required: [key, description, treatmentPercent, baselineBps, minimumEffectBps]
+      additionalProperties: false
+      properties:
+        key:              { type: string, pattern: "^(?!sim-)[a-z][a-z0-9-]{2,49}$", description: "Used once, forever. Keys that start with sim- are for simulated experiments." }
+        description:      { type: string, minLength: 1, maxLength: 200, description: "1 to 200 characters after trimming, without control characters" }
+        treatmentPercent: { type: integer, minimum: 10, maximum: 90 }
+        baselineBps:      { type: integer, minimum: 10, maximum: 9000, description: "The expected booking rate in hundredths of a percent: 250 is 2.5%" }
+        minimumEffectBps: { type: integer, minimum: 10, maximum: 5000, description: "The smallest change worth finding, in the same unit. At most 9900 together with baselineBps." }
+    Experiment:
+      type: object
+      required: [key, description, treatmentPercent, baselineBps, minimumEffectBps, plannedVisitors, simulated, startedAt, stoppedAt]
+      properties:
+        key:              { type: string, pattern: "^[a-z][a-z0-9-]{2,49}$" }
+        description:      { type: string, minLength: 1, maxLength: 200 }
+        treatmentPercent: { type: integer, minimum: 10, maximum: 90 }
+        baselineBps:      { type: integer, minimum: 10, maximum: 9000 }
+        minimumEffectBps: { type: integer, minimum: 10, maximum: 5000 }
+        plannedVisitors:
+          type: object
+          description: "How many visitors each variant needs, fixed when the experiment was created (spec 015 R8)"
+          required: [control, treatment]
+          properties:
+            control:   { type: integer, minimum: 1 }
+            treatment: { type: integer, minimum: 1 }
+        simulated: { type: boolean, description: "True when the visitors are invented, which the key's sim- prefix marks (spec 015 R17)" }
+        startedAt: { type: string, format: date-time }
+        stoppedAt: { type: [string, "null"], format: date-time, description: "null while the experiment runs" }
+    ExperimentResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Experiment" }
     HotelSummary:
       type: object
       required: [id, name, city, stars, rating, fromPrice, photo, freeCancellation, breakfastIncluded]
@@ -507,7 +656,7 @@ components:
       type: object
       required: [error]
       properties:
-        error:   { type: string, enum: [invalid_request, unauthorized, invalid_credentials, forbidden, not_found, conflict, no_availability, idempotency_conflict, too_many_holds, payment_declined, hold_booked, hold_not_active, too_many_bookings, booking_not_cancellable, cancellation_closed, too_many_requests, internal_error] }
+        error:   { type: string, enum: [invalid_request, unauthorized, invalid_credentials, forbidden, not_found, conflict, no_availability, idempotency_conflict, too_many_holds, payment_declined, hold_booked, hold_not_active, too_many_bookings, booking_not_cancellable, cancellation_closed, too_many_requests, experiment_stopped, internal_error] }
         details:
           type: object
           properties:
@@ -557,4 +706,7 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     ReleaseConflict:
       description: The hold is booked (hold_booked), or expired (hold_not_active)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ExperimentStopped:
+      description: The experiment is stopped (experiment_stopped), also for a visitor recorded before; nothing is stored
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

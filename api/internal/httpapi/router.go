@@ -36,6 +36,8 @@ type Deps struct {
 	Holds    HoldService    // spec 009
 	Bookings BookingService // spec 010
 
+	Experiments ExperimentService // spec 015
+
 	// Telemetry gives each request its ID and span, and counts it (spec 014 R2,
 	// R7). nil means none of them, in tests only.
 	Telemetry func(http.Handler) http.Handler
@@ -85,6 +87,17 @@ func NewRouter(d Deps) http.Handler {
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(noStore, requireAuth, RequireRole("admin"))
 		r.Get("/summary", getAdminSummary(logger, d.Auth, d.Now))
+		// Spec 015: an admin runs the experiments.
+		r.Post("/experiments", createExperiment(logger, d.Experiments, d.Now))
+		r.Get("/experiments", listExperiments(logger, d.Experiments))
+		r.Post("/experiments/{key}/stop", stopExperiment(logger, d.Experiments, d.Now))
+	})
+
+	// Spec 015: what the web app asks for any visitor, signed in or not.
+	r.Route("/experiments", func(r chi.Router) {
+		r.Use(noStore)
+		r.Get("/assignments", listAssignments(logger, d.Experiments))
+		r.Post("/{key}/exposures", recordExposure(logger, d.Experiments, d.Now))
 	})
 
 	// Spec 009: room holds, for signed-in users only.

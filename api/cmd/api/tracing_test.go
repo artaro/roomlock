@@ -66,6 +66,8 @@ type visitor struct {
 	api    *apiProcess
 	header http.Header // sent with every request
 	cookie *http.Cookie
+
+	answers strings.Builder // every response's headers and body
 }
 
 func (v *visitor) send(method, path, body string) (status int, answer string) {
@@ -95,6 +97,7 @@ func (v *visitor) send(method, path, body string) (status int, answer string) {
 	for _, c := range res.Cookies() {
 		v.cookie = c
 	}
+	fmt.Fprintln(&v.answers, res.Header, string(b))
 	return res.StatusCode, string(b)
 }
 
@@ -230,7 +233,8 @@ func TestLogs_R7_SearchCacheLines(t *testing.T) {
 	}
 }
 
-// Spec 014 R12: no log line, metric or span holds a private value.
+// Spec 014 R12: no log line, metric or span holds a private value. Spec 015
+// R18 adds the visitor ID, which no event or response holds either.
 func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 	redis := redisAddr(t)
 	conn, databaseURL := ownDatabase(t)
@@ -240,6 +244,7 @@ func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 		password = "correct horse battery"
 		address  = "203.0.113.77"
 		method   = "pm_card_ok"
+		person   = "7f3c1e52-9a4b-4d6e-8c21-5b0f9e7a1d34" // the visitor ID
 	)
 	hotel, city := "hotel-"+rand.Text(), "city-"+strings.ToLower(rand.Text())
 	roomType := addRoom(t, conn, hotel, city)
@@ -247,11 +252,11 @@ func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tempo.URL)
 	t.Setenv("METRICS_PORT", metricsPort)
 	api := runAPI(t, databaseURL, redis, "")
-	v := &visitor{t: t, api: api, header: http.Header{"X-Real-Ip": {address}}}
+	v := &visitor{t: t, api: api, header: http.Header{"X-Real-Ip": {address}, "X-Visitor-Id": {person}}}
 
 	account := fmt.Sprintf(`{"email":%q,"password":%q}`, email, password)
 	v.create("/auth/signup", account)
-	secrets := []string{email, "secret-mail", password, address, method, hotel, city, "roomlock_session", v.cookie.Value}
+	secrets := []string{email, "secret-mail", password, address, method, hotel, city, "roomlock_session", v.cookie.Value, person}
 	for _, c := range []struct {
 		path, body string
 		want       int
@@ -282,6 +287,49 @@ func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 	if code, answer := v.send(http.MethodPost, fmt.Sprintf("/bookings/%d/cancel", booking), ""); code != http.StatusOK {
 		t.Fatalf("cancel: %d %s", code, answer)
 	}
+	// Spec 015: every new call, each with a success and a refusal.
+	if _, err := conn.Exec(context.Background(), `UPDATE users SET role = 'admin'`); err != nil {
+		t.Fatal(err)
+	}
+	const experiment = `{"key":"price-display","description":"d","treatmentPercent":50,"baselineBps":1000,"minimumEffectBps":200}`
+	for _, c := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPost, "/admin/experiments", experiment, http.StatusCreated},
+		{http.MethodPost, "/admin/experiments", experiment, http.StatusConflict},
+		{http.MethodGet, "/experiments/assignments", "", http.StatusOK},
+		{http.MethodPost, "/experiments/price-display/exposures", "", http.StatusNoContent},
+		{http.MethodPost, "/experiments/price-display/exposures", "", http.StatusNoContent}, // Postgres meets the ID again
+		{http.MethodPost, "/experiments/unknown/exposures", "", http.StatusNotFound},
+		{http.MethodGet, "/admin/experiments", "", http.StatusOK},
+		{http.MethodPost, "/admin/experiments/price-display/stop", "", http.StatusOK},
+		{http.MethodPost, "/experiments/price-display/exposures", "", http.StatusConflict},
+	} {
+		if code, answer := v.send(c.method, c.path, c.body); code != c.want {
+			t.Fatalf("%s %s: %d %s, want %d", c.method, c.path, code, answer, c.want)
+		}
+	}
+	v.header.Set("X-Visitor-Id", person+" ,"+person) // refused, and not repeated in the answer
+	if code, answer := v.send(http.MethodGet, "/experiments/assignments", ""); code != http.StatusBadRequest {
+		t.Fatalf("two visitors: %d %s", code, answer)
+	}
+	var stored int
+	var eventText string
+	if err := conn.QueryRow(context.Background(), `
+		SELECT (SELECT count(*) FROM bookings WHERE visitor_id = $1) + (SELECT count(*) FROM experiment_exposures WHERE visitor_id = $1),
+		       (SELECT string_agg(o::text, ' ') FROM outbox_events o)`, person).Scan(&stored, &eventText); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 2 {
+		t.Errorf("the visitor ID is in %d rows, want a booking and an exposure, or this test checks nothing", stored)
+	}
+	for name, text := range map[string]string{"events": eventText, "responses": v.answers.String()} {
+		if text == "" || strings.Contains(text, person) {
+			t.Errorf("the %s are empty or contain the visitor ID", name)
+		}
+	}
+
 	var passwordHash, paymentKey, chargeRef string
 	if err := conn.QueryRow(context.Background(), `
 		SELECT u.password_hash, b.payment_key::text, b.charge_ref FROM bookings b JOIN users u ON u.id = b.user_id`).
@@ -303,7 +351,7 @@ func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 	for name, out := range map[string]struct{ text, present string }{
 		"logs":    {api.logs.String(), `"path":"/bookings"`},
 		"metrics": {string(metrics), `route="/bookings"`},
-		"spans":   {tempo.Raw(), "INSERT INTO bookings"},
+		"spans":   {tempo.Raw(), "INSERT INTO experiment_exposures"},
 	} {
 		if !strings.Contains(out.text, out.present) {
 			t.Errorf("the %s have no %s, so this test checks nothing", name, out.present)

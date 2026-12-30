@@ -68,8 +68,9 @@ func TestLogs_R7_EveryLineHasTheRequestID(t *testing.T) {
 			Logger: slog.New(telemetry.LogHandler(slog.NewJSONHandler(logs, nil))),
 			DB:     fakePinger{err: errDBDown}, Hotels: &fakeSearcher{err: errDBDown}, Auth: brokenSummary{svc},
 			Holds: &fakeHolds{err: errDBDown}, Bookings: &fakeBookings{err: errDBDown},
-			Now:       func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) },
-			Telemetry: telemetry.HTTPRequests(prometheus.NewRegistry(), sdktrace.NewTracerProvider()),
+			Experiments: &fakeExperiments{err: errDBDown},
+			Now:         func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) },
+			Telemetry:   telemetry.HTTPRequests(prometheus.NewRegistry(), sdktrace.NewTracerProvider()),
 		}).(chi.Router)
 		router.Get("/panic", func(http.ResponseWriter, *http.Request) { panic("boom") })
 
@@ -95,6 +96,12 @@ func TestLogs_R7_EveryLineHasTheRequestID(t *testing.T) {
 			"GET /bookings/":             {authed("GET", "/bookings", token), true},
 			"GET /bookings/{id}":         {authed("GET", "/bookings/11", token), true},
 			"POST /bookings/{id}/cancel": {authed("POST", "/bookings/11/cancel", token), true},
+
+			"GET /experiments/assignments":       {assignments(testVisitor), true},
+			"POST /experiments/{key}/exposures":  {expose("price-display", testVisitor), true},
+			"POST /admin/experiments":            {postExperiment(token, experimentBody), true},
+			"GET /admin/experiments":             {authed("GET", "/admin/experiments", token), true},
+			"POST /admin/experiments/{key}/stop": {authed("POST", "/admin/experiments/price-display/stop", token), true},
 		}
 		if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 			route = method + " " + route
