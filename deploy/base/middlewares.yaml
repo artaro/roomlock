@@ -1,0 +1,39 @@
+# What Traefik does with each request before the web app gets it. deploy.sh applies this file
+# before the Ingresses: Traefik drops an Ingress that names a middleware it doesn't have.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true # R13: 301 for GET, 308 otherwise
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: headers
+spec:
+  headers:
+    stsSeconds: 31536000 # R13: one year, no includeSubDomains, no preload
+    # Spec 021 R1, but not Content-Security-Policy: a value here would replace the one
+    # that the web app writes for each response (spec 017 R19).
+    frameDeny: true
+    contentTypeNosniff: true
+    referrerPolicy: strict-origin-when-cross-origin
+    permissionsPolicy: camera=(), microphone=(), geolocation=()
+    customRequestHeaders: # an empty value removes the header
+      traceparent: "" # spec 014 R10: a visitor doesn't choose the request ID
+      tracestate: ""
+    customResponseHeaders:
+      X-Robots-Tag: noindex # R15
+---
+# Spec 017 R18, for each address: 100 requests at once, then 10 a second.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: limit
+spec:
+  rateLimit:
+    average: 10
+    burst: 100

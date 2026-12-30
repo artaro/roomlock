@@ -385,5 +385,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #192 | 017 | nit | naming-style | Review 2: two comments and the PR say that the host policy is applied last, but kustomize sorts the issuers and Traefik's settings after it | Both comments and the PR now say that it comes after the priority classes, which is what a deploy needs | - |
 | #192 | 017 | - | none | Review of the merge with `main` after #193: no findings | - | - |
 | #195 | 015 | nit | test-robustness | `TestSimulate_R16_CountsWithFreshStatistics` passes without `ANALYZE` on a database used before, because Postgres keeps the old row estimates after a rollback | The test looks for its own rows in `pg_stats`, which a rollback undoes | P10 |
+| #196 | 017 | nit | design-gap | A deploy that changes two middlewares can still answer 404 when the Ingress follows within Traefik's 2-second throttle | `deploy.sh` waits 3 seconds between the two, and the check now changes two middlewares | - |
 | #202 | 016 | - | none | Review 1, light and security: no findings | - | - |
 <!-- review-log:end -->
