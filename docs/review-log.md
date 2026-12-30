@@ -373,4 +373,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #185 | 017 | nit | security | Review 2: any workflow can set the `staging/verified` status that R7 trusts | R7 reads the step's result in CI's own run on `main` | - |
 | #185 | 017 | nit | design-gap | Review 2: nobody is named to stop running experiments after a restore | `restore.sh` stops them in the copy | - |
 | #185 | 017 | nit | security | Review 2: a badly encoded path under `/photos/` still gets a page without a policy or limit | R19 names it as the exception | - |
+| #186 | 015 | should-fix | test-robustness | Two results tests take the shared catalog lock twice in one test, so an exclusive request from another package in between makes both wait until Go's timeout | Each case runs in its own `t.Run`, which releases the lock before the next, and the fixture's comment says to call it once per test | - |
+| #186 | 015 | - | none | Review 2, of the fix for review 1's finding: no findings | - | - |
 <!-- review-log:end -->

@@ -423,6 +423,29 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /admin/experiments/{key}/results:
+    get:
+      operationId: getExperimentResults
+      summary: What an experiment says so far (admin only)
+      description: "One answer, once the planned visitors have had 7 days to book, and then it stays the same. Before that the verdict is collecting, or stopped_early for good, and nothing shows how many booked in one variant (spec 015 R11 to R14)."
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ExperimentKey" }
+      responses:
+        "200":
+          description: The result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ExperimentResult" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
 components:
   parameters:
     VisitorId:
@@ -599,6 +622,43 @@ components:
       required: [data]
       properties:
         data: { $ref: "#/components/schemas/Experiment" }
+    ExperimentResult:
+      type: object
+      required: [experiment, verdict, visitors, booked, resultAt, splitPValue, test]
+      properties:
+        experiment: { $ref: "#/components/schemas/Experiment" }
+        verdict:    { type: string, enum: [collecting, stopped_early, invalid_split, treatment_better, treatment_worse, no_clear_difference] }
+        visitors:
+          type: object
+          description: Everyone who saw the experiment, also after its planned visitors were complete
+          required: [control, treatment]
+          properties:
+            control:   { type: integer, minimum: 0 }
+            treatment: { type: integer, minimum: 0 }
+        booked:      { type: integer, minimum: 0, description: "How many of the planned visitors booked, both variants together" }
+        resultAt:    { type: [string, "null"], format: date-time, description: "When the verdict comes or came: null until the planned visitors are complete, and for stopped_early" }
+        splitPValue: { type: [number, "null"], minimum: 0, maximum: 1, description: "Whether visitors were divided as treatmentPercent says; under 0.001 points to a bug. null without visitors." }
+        test:
+          description: "null when the verdict is collecting, stopped_early or invalid_split"
+          oneOf: [{ $ref: "#/components/schemas/ExperimentTest" }, { type: "null" }]
+    ExperimentTest:
+      type: object
+      description: "A two-proportion z-test on the planned visitors. The p-value decides the verdict; near 0.05 the interval can disagree (spec 015 section 6.4)."
+      required: [control, treatment, difference, low, high, pValue]
+      properties:
+        control:    { $ref: "#/components/schemas/VariantResult" }
+        treatment:  { $ref: "#/components/schemas/VariantResult" }
+        difference: { type: number, minimum: -1, maximum: 1, description: "The treatment's rate minus the control's" }
+        low:        { type: [number, "null"], description: "The 95% interval of the difference; null when nobody booked or everybody did" }
+        high:       { type: [number, "null"] }
+        pValue:     { type: number, minimum: 0, maximum: 1 }
+    VariantResult:
+      type: object
+      required: [visitors, booked, rate]
+      properties:
+        visitors: { type: integer, minimum: 1 }
+        booked:   { type: integer, minimum: 0 }
+        rate:     { type: number, minimum: 0, maximum: 1 }
     HotelSummary:
       type: object
       required: [id, name, city, stars, rating, fromPrice, photo, freeCancellation, breakfastIncluded]

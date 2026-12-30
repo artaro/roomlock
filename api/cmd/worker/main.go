@@ -1,6 +1,7 @@
-// Command worker runs spec 012's event consumers: the email consumer (the
-// fake mailbox in sent_emails) and the analytics consumer
-// (booking_daily_stats), plus the hourly processed_events cleanup.
+// Command worker runs the event consumers: spec 012's email consumer (the
+// fake mailbox in sent_emails) and analytics consumer (booking_daily_stats),
+// and spec 015's experiments consumer (visitor_bookings). It also runs the
+// hourly processed_events cleanup.
 package main
 
 import (
@@ -25,13 +26,21 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, logger); err != nil {
+	if err := run(ctx, logger, consumers()); err != nil {
 		logger.Error("worker stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, logger *slog.Logger) error {
+func consumers() []*consumer.Consumer {
+	return []*consumer.Consumer{
+		{Name: consumer.NameEmail, Effect: consumer.EmailEffect(consumer.PostgresMailer{})},
+		{Name: consumer.NameAnalytics, Effect: consumer.AnalyticsEffect},
+		{Name: consumer.NameExperiments, Effect: consumer.ExperimentsEffect},
+	}
+}
+
+func run(ctx context.Context, logger *slog.Logger, consumers []*consumer.Consumer) error {
 	cfg, err := config.LoadWorker()
 	if err != nil {
 		return err
@@ -54,14 +63,13 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	consumers := []*consumer.Consumer{
-		{Name: consumer.NameEmail, Effect: consumer.EmailEffect(consumer.PostgresMailer{})},
-		{Name: consumer.NameAnalytics, Effect: consumer.AnalyticsEffect},
-	}
 	reg := prometheus.NewRegistry() // spec 014
 	telemetry.RegisterPool(reg, pool)
-	onEvent := telemetry.ConsumerEvents(reg, consumer.NameEmail, consumer.NameAnalytics)
-	groups := map[string]string{consumer.NameEmail: consumer.GroupEmail, consumer.NameAnalytics: consumer.GroupAnalytics}
+	onEvent := telemetry.ConsumerEvents(reg, consumer.NameEmail, consumer.NameAnalytics, consumer.NameExperiments)
+	groups := map[string]string{
+		consumer.NameEmail: consumer.GroupEmail, consumer.NameAnalytics: consumer.GroupAnalytics,
+		consumer.NameExperiments: consumer.GroupExperiments,
+	}
 	for _, c := range consumers {
 		cl, err := consumer.NewClient(cfg.KafkaBrokers, events.Topic, groups[c.Name])
 		if err != nil {
