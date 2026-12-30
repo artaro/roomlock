@@ -61,6 +61,7 @@ type fixture struct {
 	rt      int64
 	svc     *booking.Service
 	holds   *hold.Repository
+	relay   bool    // the test holds the relay lock
 	visitor *string // spec 015: the visitor of the bookings that book makes
 	mu      sync.Mutex
 	users   []int64
@@ -112,7 +113,7 @@ func newFixture(t *testing.T, o fixtureOpts) *fixture {
 	}
 	t.Cleanup(pool.Close)
 
-	f := &fixture{t: t, pool: pool, tag: strings.NewReplacer("/", "-", " ", "-").Replace(t.Name()) + "-" + uniq()}
+	f := &fixture{t: t, pool: pool, relay: o.relay, tag: strings.NewReplacer("/", "-", " ", "-").Replace(t.Name()) + "-" + uniq()}
 	f.must(pool.QueryRow(ctx, `INSERT INTO hotels (name, city, stars) VALUES ('Consumer Test Hotel', $1, 3) RETURNING id`,
 		"TestCity-"+f.tag).Scan(&f.hotel))
 	t.Cleanup(f.cleanup)
@@ -132,6 +133,13 @@ func (f *fixture) cleanup() {
 	f.mu.Lock()
 	users, evs := f.users, f.events
 	f.mu.Unlock()
+	// A relay in another package's test updates every booking's events, and this deletes them:
+	// wait for that test, or the two can deadlock. A test with a relay holds that lock itself.
+	bookings := `DELETE FROM bookings WHERE user_id = ANY($1)`
+	if !f.relay {
+		bookings = fmt.Sprintf(`WITH l AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(%d))
+			DELETE FROM bookings USING l WHERE user_id = ANY($1)`, relayTestLock)
+	}
 	for _, s := range []struct {
 		name, sql string
 		arg       any
@@ -143,7 +151,7 @@ func (f *fixture) cleanup() {
 			(SELECT 'refund-' || payment_key FROM bookings WHERE user_id = ANY($1))`, users},
 		{"charges", `DELETE FROM fake_provider_charges WHERE idempotency_key IN
 			(SELECT 'booking-' || payment_key FROM bookings WHERE user_id = ANY($1))`, users},
-		{"bookings", `DELETE FROM bookings WHERE user_id = ANY($1)`, users},
+		{"bookings", bookings, users},
 		{"holds", `DELETE FROM holds WHERE user_id = ANY($1)`, users},
 		{"users", `DELETE FROM users WHERE id = ANY($1)`, users},
 	} {
