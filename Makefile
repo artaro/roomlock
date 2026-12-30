@@ -1,4 +1,4 @@
-.PHONY: up up-monitoring down logs seed test lint lint-api check-specs check-monitoring check-pr-body review-patterns ci-timings
+.PHONY: up up-monitoring down logs seed test lint lint-api check-specs check-monitoring test-page-limit check-pr-body review-patterns ci-timings
 
 up:      ## Start the full local stack
 	docker compose up --build
@@ -32,6 +32,10 @@ check-specs:
 # Tests the alert rules and checks the monitoring configuration (spec 014). Needs Docker.
 check-monitoring:
 	deploy/check-monitoring.sh
+
+# Tests Traefik's limit on pages in a throwaway k3s cluster (spec 017 R18). Needs Docker.
+test-page-limit:
+	deploy/test-page-limit.sh
 
 # Checks a PR body's shape and word limit (ADR 0006): make check-pr-body < body.md
 # For a review: python3 scripts/check_pr_body.py --review < review.md

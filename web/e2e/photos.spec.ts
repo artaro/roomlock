@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
-import { axeViolations, searchUrl, THEMES, utcDay } from "./helpers";
+import { axeViolations, searchUrl, test, THEMES, utcDay } from "./helpers";
 
 // Spec 020: photos and perk badges on the real pages, against the fake API.
 // Its fixtures give hotel 1 and its rooms photos and perks (020 R17).
