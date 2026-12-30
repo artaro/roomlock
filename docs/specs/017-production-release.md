@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
 | Implementation PRs | (filled in later) |
 
@@ -288,7 +288,7 @@ Next.js puts the nonce on its own scripts. An injected script has none, so the b
 - **Everything else is closed.** For an unknown photo, Next.js would render the not-found page, without a nonce or R18's limit, so a route handler answers there in plain text. `next.config.ts` gives each response that skips the middleware a policy that allows nothing. Traefik resolves `/photos/../login` before it picks a route.
 - **`next dev` uses `eval`,** so `script-src` has `'unsafe-eval'` in development only.
 
-**One trace (R20).** Next.js gives the middleware a trace beside the page's, which is why 016 runs it only without a cookie. Now it writes a new random `traceparent` on each request, over anything a visitor sent, and `tracing.ts` records nothing without a parent. The prototype then had one trace per page and none for assets. The probe's `/?probe` gets none. Next.js shows it to the middleware as `?probe=`, so both spellings count.
+**One trace (R20).** Next.js gives the middleware a trace beside the page's, which is why 016 runs it only without a cookie. Now it writes a new random `traceparent` on each request, and `tracing.ts` records nothing without a parent. It also drops a visitor's `traceparent` first, or the middleware's own trace would use it. The probe's `/?probe` gets none. Next.js shows it to the middleware as `?probe=`, so both spellings count.
 
 **The limit.** Two Ingress routes share the host: `/_next/static/` and `/photos/` without the limit, the rest with it. `headers` comes first, or a `429` has no security headers. Of 130 quick requests, 20 got a `429`. 018's load tests have to go around Traefik.
 
@@ -430,14 +430,14 @@ The runbook's checklist. Every step is Art's:
 | R24 | 015's results before and after, with several visitors in the second that fills the sample; 179, 180 and 181 days; run twice; `sim-` experiments | `TestDaily_R24_ResultsStay` | A count changes, or old rows get a new ID every day |
 | R25 | The banner, and 6.6's three states | `'017 R25: no axe violations'`, `check_first_load_js.py` | A state isn't accessible, or `/search` is over 170 kB |
 
-**Isolation (P11).** `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. It always removes the cluster at the end. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` stores nothing.
+**Isolation (P11).** R18's row has its own: `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. It always removes the cluster at the end. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` stores nothing.
 
 ## 9. Tasks
 
 - [ ] PR 1: two environments: scripts, overlay, network policies, `/daily` with the nights (R1 to R4, R6). Art runs the bootstrap for staging before it merges, because the deploy credential needs a new right.
 - [ ] PR 2: the release workflow, the checks, the older version's tests, rollback (R7 to R12). CONTRIBUTING.md's Environments section says that only Art approves a production deploy.
 - [ ] PR 3: backup, restore, alerts and the outside check, with the runbook (R13 to R17).
-- [ ] PR 4: the middleware, the policy and the limit (R18 to R20). 021 R1 and 014 R10 get a pointer here.
+- [x] PR 4: the middleware, the policy and the limit (R18 to R20). 021 R1 and 014 R10 get a pointer here.
 - [ ] PR 5: consent, `/privacy`, unlinking and the notice (R5, R21 to R25), after 016. 015 R12 and 016 R1 get a pointer here.
 - [ ] Art goes live with 6.8, and the Done PR fills in section 11.
 
@@ -475,3 +475,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: Art chose a public production site beside staging, Cloudflare R2 for backups and Discord for alerts.
 - 2026-12-30: Review 1 fixed: each namespace keeps to its own host (R1), release tools from `main` (R7, R8), the sample's order survives unlinking (R24), withdrawn IDs stay gone after a restore (R15), and a closed policy for files (R19).
 - 2026-12-30: Review 2 was clean. Its 4 nits are fixed: the smoke test comes from the deployed version and staging's result from CI's run (6.3), `restore.sh` stops running experiments (6.4), and R19 names its exception. Approved.
+- 2026-12-30: PR 4 was built before PRs 1 to 3, because it needs nothing from them. No requirement changed. 6.5: the web server drops a visitor's `traceparent` before the middleware, whose own trace would otherwise use it. R18's check has its own script (section 8).

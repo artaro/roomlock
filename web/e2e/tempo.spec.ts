@@ -2,9 +2,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { type AddressInfo, createServer, type Server } from "node:net";
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
-import { MOCK_API, searchUrl } from "./helpers";
+import { MOCK_API, searchUrl, test } from "./helpers";
 
 // Spec 014 R13: each case has its own web server, whose Tempo is broken in one
 // way. It needs the production build, as the other tests here do.

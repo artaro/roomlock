@@ -103,11 +103,23 @@ security_headers() {
   got=$(curl -fsS -o /dev/null -D - --max-time 10 "$BASE/" | tr -d '\r') || return 1
   for want in "x-frame-options: DENY" "x-content-type-options: nosniff" \
     "referrer-policy: strict-origin-when-cross-origin" \
-    "permissions-policy: camera=(), microphone=(), geolocation=()" \
-    "content-security-policy: frame-ancestors 'none'"; do
+    "permissions-policy: camera=(), microphone=(), geolocation=()"; do
     grep -qixF "$want" <<<"$got" || { echo "missing or different: $want"; bad=1; }
   done
   return $bad
+}
+
+# Traefik passes on the web app's own policy, once: a page's with a new nonce each time.
+app_policy() {
+  local path got first="" page="default-src 'self'; script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'; .*frame-ancestors 'none'"
+  for path in / / /photos/unknown.webp; do
+    [ "$path" = / ] || page="default-src 'none'; frame-ancestors 'none'"
+    got=$(curl -sS -o /dev/null -D - --max-time 10 "$BASE$path" | tr -d '\r' | sed -n 's/^content-security-policy: //Ip') || return 1
+    echo "$path: $got"
+    [[ "$got" =~ ^$page$ ]] && [ "$(wc -l <<<"$got")" -eq 1 ] || return 1
+    [ "$got" != "$first" ] || { echo "the nonce was used twice"; return 1; }
+    first=$got
+  done
 }
 
 # Signs in with the form as a browser without JavaScript does, each time with other
@@ -216,6 +228,7 @@ deployer() {
   check "007 R14: the API is not public" api_not_public
   check "007 R15: noindex header is set" header_is "x-robots-tag: noindex"
   check "021 R1: security headers are set" security_headers
+  check "017 R19: one policy per response" app_policy
   check "021 R7: spoofed forwarding headers don't escape the sign-in limit" sign_in_limit_holds
   check "014 R10: a visitor can't choose the request ID" visitor_cannot_choose_id
   check "007 R16: deployer can deploy and nothing more" deployer_scope

@@ -47,7 +47,7 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 
 | ID | Requirement |
 | --- | --- |
-| R1 | WHEN staging answers any HTTPS request, THE response SHALL carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` and `Content-Security-Policy: frame-ancestors 'none'`. |
+| R1 | WHEN staging answers any HTTPS request, THE response SHALL carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` and `Content-Security-Policy: frame-ancestors 'none'`. Since [017](017-production-release.md) R19, the web app sends `Content-Security-Policy` itself, with a stricter value, so a `429` or an error that Traefik makes has none. |
 | R2 | WHEN R1's headers are added, THE existing `Strict-Transport-Security`, `X-Robots-Tag` and `X-Roomlock-Commit` headers SHALL keep their values (007 R6, R13, R15). |
 | R3 | WHEN a request reaches Traefik on staging, THE address Traefik uses as the client, and writes into `X-Real-Ip`, SHALL be the visitor's public address, not a node or cluster address. |
 | R4 | WHEN the API receives `POST /auth/login`, THE API SHALL take one token from that client key's sign-in bucket (10 tokens, refilled at 1 per minute) before it reads the body, and WHEN the bucket is empty SHALL answer `429` with `{"error":"too_many_requests"}` and a `Retry-After` header in whole seconds, without reading the body or running Argon2id. |
@@ -254,3 +254,4 @@ In [`docs/learn/021-sign-in-limits-and-security-headers.md`](../learn/021-sign-i
 - 2026-12-19: After the second review (#118): IPv4-mapped addresses are unmapped before keying (R7), R10 says the sweep runs on the next call, and a shared fixture gives every stack test its own address. Status set to Approved.
 - 2026-12-23: While building PR 2: R10 says which call forgets a key. Each limiter sweeps its own keys, at most once a minute, as section 6.2 already designed; "the next call to either limiter" promised more than that.
 - 2026-12-23: Done. Section 11 and the interview notes are filled in.
+- 2026-12-30: R1 points to 017 R19, which replaces the policy.

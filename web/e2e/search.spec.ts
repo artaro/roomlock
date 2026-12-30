@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import {
   apiCalls,
@@ -6,6 +6,7 @@ import {
   gotoReady,
   MOCK_API,
   searchUrl,
+  test,
   THEMES,
   utcDay,
 } from "./helpers";

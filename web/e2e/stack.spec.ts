@@ -344,43 +344,45 @@ test("021 R8: the sign-in action sent to another page is still limited", async (
 // Spec 014: the web app and the API send their spans to e2e/otlp-receiver.ts.
 // There is no Traefik here, so a test chooses its own request ID and finds its
 // spans by it.
-const newTrace = () => {
-  const hex = () => crypto.randomUUID().replaceAll("-", "");
-  const id = hex();
-  const parent = hex().slice(16);
-  return { id, headers: { traceparent: `00-${id}-${parent}-01` } };
-};
 const allSpans = async () =>
   (await (await fetch(`${OTLP_RECEIVER}/spans`)).json()) as ReceivedSpan[];
-/** Waits for the spans of a trace: the web app sends every second, the API every 5. */
-async function spansOf(id: string, ready: (spans: ReceivedSpan[]) => boolean) {
-  let spans: ReceivedSpan[] = [];
+/**
+ * Waits for the trace of one page request, found by its path and query: the web
+ * server chooses the ID (017 R20). The web app sends every second, the API every 5.
+ */
+async function traceOf(
+  target: string,
+  ready: (spans: ReceivedSpan[]) => boolean = () => true
+) {
+  let found: ReceivedSpan[] | undefined;
   await expect
     .poll(
       async () => {
-        spans = (await allSpans()).filter((s) => s.traceId === id);
-        return ready(spans);
+        const all = await allSpans();
+        found = all
+          .filter((s) => s.target === target)
+          .map((page) => all.filter((s) => s.traceId === page.traceId))
+          .find(ready);
+        return found !== undefined;
       },
-      { timeout: 15_000, message: `the spans of trace ${id}` }
+      { timeout: 15_000, message: `the trace of ${target}` }
     )
     .toBe(true);
-  return spans;
+  return found!;
 }
 const apiRequest = (route: string) => (s: ReceivedSpan) =>
   s.service === "api" && s.name === route;
 
 test("014 R8: one trace from the page to Postgres", async ({ request }) => {
-  const { id, headers } = newTrace();
   // No other test asks for this stay, and the highest price is new in each run,
   // so the search can't be cached.
   const maxPrice = 1_000_000 + Math.floor(Math.random() * 1_000_000);
   const url = `/search?city=Bangkok&checkIn=${utcDay(11)}&checkOut=${utcDay(16)}&guests=1&maxPrice=${maxPrice}`;
-  const res = await request.get(url, { headers });
+  const res = await request.get(url);
   expect(res.status()).toBe(200);
   const isPage = (s: ReceivedSpan) => s.service === "web" && s.target === url;
-  const spans = await spansOf(
-    id,
-    (all) => all.some(isPage) && all.some(apiRequest("GET /hotels"))
+  const spans = await traceOf(url, (all) =>
+    all.some(apiRequest("GET /hotels"))
   );
   const byId = new Map(spans.map((s) => [s.id, s]));
   const isUnder = (s: ReceivedSpan, ancestor: ReceivedSpan) => {
@@ -425,11 +427,44 @@ test("014 R11: health checks of the web app make no traces", async ({
   for (const path of probes)
     expect((await request.get(path)).status(), path).toBe(200);
   // Spans are sent in order: once this page's has come, a probe's would have.
-  const { id, headers } = newTrace();
-  await request.get("/", { headers });
-  await spansOf(id, (all) => all.some((s) => s.target === "/"));
+  const later = `/?later=${rand()}`;
+  await request.get(later);
+  await traceOf(later);
   const targets = (await allSpans()).map((s) => s.target);
   for (const path of probes) expect(targets).not.toContain(path);
+});
+
+test("017 R20: one trace per page", async ({ request }) => {
+  const chosen = crypto.randomUUID().replaceAll("-", "");
+  const headers = {
+    traceparent: `00-${chosen}-00f067aa0ba902b7-01`,
+    tracestate: "visitor=1",
+  };
+  const visit = `visit=${rand()}`;
+  const plain = `/login?${visit}`;
+  const withTrace = `/signup?${visit}`;
+  await request.get(plain);
+  await request.get(withTrace, { headers });
+  for (const path of [
+    `/photos/hotel-01-640.webp?${visit}`,
+    `/photos/unknown.webp?${visit}`,
+    `/_next/static/unknown.js?${visit}`,
+    `/favicon.ico?${visit}`,
+    "/?probe",
+    "/?probe=",
+  ])
+    await request.get(path, { headers });
+  // Spans are sent in order: once this page's have come, the others' would have.
+  const later = `/?later=${rand()}`;
+  await request.get(later);
+  await traceOf(later);
+
+  const spans = await allSpans();
+  expect(spans.filter((s) => s.traceId === chosen)).toEqual([]);
+  const seen = spans.filter((s) => s.target?.includes(visit));
+  expect(seen.map((s) => s.target).sort()).toEqual([plain, withTrace]);
+  expect(new Set(seen.map((s) => s.traceId)).size).toBe(2);
+  expect(spans.filter((s) => s.target?.startsWith("/?probe"))).toEqual([]);
 });
 
 test("014 R12: web spans hold no private values", async ({ page, context }) => {
@@ -438,9 +473,8 @@ test("014 R12: web spans hold no private values", async ({ page, context }) => {
   const email = await signUp(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
-  await go(page, "/login");
-  const { id, headers } = newTrace();
-  await context.setExtraHTTPHeaders({ "X-Real-Ip": address, ...headers });
+  const login = `/login?visit=${rand()}`;
+  await go(page, login);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -448,12 +482,7 @@ test("014 R12: web spans hold no private values", async ({ page, context }) => {
   const session = (await context.cookies()).find(
     (c) => c.name === "roomlock_session"
   )!;
-  await spansOf(
-    id,
-    (all) =>
-      all.some((s) => s.target === "/login") &&
-      all.some(apiRequest("POST /auth/login"))
-  );
+  await traceOf(login, (all) => all.some(apiRequest("POST /auth/login")));
   const raw = await (await fetch(`${OTLP_RECEIVER}/raw`)).text();
   expect(raw).toContain("/auth/login"); // the fetch span: there is something to search
   for (const secret of [

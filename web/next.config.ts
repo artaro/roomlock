@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 import { COMMIT_HEADER, commitSha } from "./src/lib/build-info";
 import { NoZeroModuleId } from "./src/lib/no-zero-module-id";
+import { FILE_POLICY } from "./src/lib/page-policy";
 
 const commit = commitSha();
 
@@ -15,10 +16,17 @@ const nextConfig: NextConfig = {
   },
   // Spec 011 R17: a Server Action is a public endpoint; its forms are tiny.
   experimental: { serverActions: { bodySizeLimit: "16kb" } },
-  // Spec 007 R6: which commit served this response.
   async headers() {
     return [
+      // Spec 007 R6: which commit served this response.
       { source: "/:path*", headers: [{ key: COMMIT_HEADER, value: commit }] },
+      // Spec 017 R19: what src/middleware.ts skips.
+      ...["/_next/static/:path*", "/photos/:path*", "/favicon.ico"].map(
+        (source) => ({
+          source,
+          headers: [{ key: "Content-Security-Policy", value: FILE_POLICY }],
+        })
+      ),
     ];
   },
 };

@@ -1,9 +1,10 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page } from "@playwright/test";
 
 import {
   axeViolations,
   type PageState,
   smallTargets,
+  test,
   THEMES,
   WIDTHS,
 } from "./helpers";

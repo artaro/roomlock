@@ -15,17 +15,27 @@ metadata:
 spec:
   headers:
     stsSeconds: 31536000 # R13: one year, no includeSubDomains, no preload
-    # Spec 021 R1. frame-ancestors is the whole policy: restricting scripts is spec 017.
+    # Spec 021 R1, but not Content-Security-Policy: a value here would replace the one
+    # that the web app writes for each response (spec 017 R19).
     frameDeny: true
     contentTypeNosniff: true
     referrerPolicy: strict-origin-when-cross-origin
     permissionsPolicy: camera=(), microphone=(), geolocation=()
-    contentSecurityPolicy: frame-ancestors 'none'
     customRequestHeaders: # an empty value removes the header
       traceparent: "" # spec 014 R10: a visitor doesn't choose the request ID
       tracestate: ""
     customResponseHeaders:
       X-Robots-Tag: noindex # R15
+---
+# Spec 017 R18, for each address: 100 requests at once, then 10 a second.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: limit
+spec:
+  rateLimit:
+    average: 10
+    burst: 100
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -33,7 +43,8 @@ metadata:
   name: web
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
-    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd
+    # headers before limit, or a 429 has no security headers.
+    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd,roomlock-staging-limit@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:
@@ -50,3 +61,31 @@ spec:
                 name: web
                 port:
                   number: 3000
+---
+# Files don't count towards the limit (spec 017 R18). The longer path wins over "/". The
+# certificate is the one that the Ingress above asks for.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-files
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [HOST]
+      secretName: web-tls
+  rules:
+    - host: HOST
+      http:
+        paths:
+          - path: /_next/static/
+            pathType: Prefix
+            backend: &web
+              service:
+                name: web
+                port:
+                  number: 3000
+          - path: /photos/
+            pathType: Prefix
+            backend: *web
