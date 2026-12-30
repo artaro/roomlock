@@ -1,4 +1,4 @@
-# Let's Encrypt over HTTP-01 through Traefik. bootstrap.sh replaces ACME_EMAIL.
+# Let's Encrypt over HTTP-01 through Traefik. bootstrap-cluster.sh replaces ACME_EMAIL.
 # letsencrypt-staging issues untrusted test certificates with generous rate limits;
 # bootstrap uses it once to prove DNS and ports work before the real one is asked.
 apiVersion: cert-manager.io/v1

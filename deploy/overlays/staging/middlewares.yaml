@@ -1,0 +1,7 @@
+# Traefik wants a middleware's namespace in its name, so each overlay lists them.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd

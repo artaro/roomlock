@@ -323,13 +323,13 @@ Two firewalls guard the server (R14). In the Oracle console, the VCN's security 
 | R7 | Measurement | The `failing-migration` drill (section 6.6), run link in section 11 |
 | R8 | Shell check + measurement | `probe.sh` counts in the job summary; 5 deploys listed in section 11 |
 | R9 | Measurement | The fire drill run (section 6.6), link in section 11 |
-| R10 | Shell check | `007 R10: home, search and hotel pages work on staging` |
+| R10 | Shell check | `007 R10: home, search and hotel pages work` |
 | R11 | Measurement | Two merges within a minute; run links and the final live SHA in section 11 |
 | R12 | Measurement | Merge-to-live times of 3 consecutive deploys from the job summaries, in section 11 |
 | R13 | Shell check | `007 R13: certificate is trusted and has 14 days left`, `007 R13: http redirects permanently to https`, `007 R13: HSTS header is set` |
 | R14 | Shell check | `007 R14: only ports 22, 80, 443 and 6443 are open`, `007 R14: the API is not public` |
 | R15 | Shell check | `007 R15: noindex header is set` |
-| R16 | Shell check | `007 R16: deployer can deploy and nothing more` (a table of `kubectl auth can-i` calls, one per allowed and refused action in R16), `007 R16: staging environment accepts main only` |
+| R16 | Shell check | `007 R16: deployer can deploy and nothing more` (a table of `kubectl auth can-i` calls, one per allowed and refused action in R16), `007 R16: environment accepts main only` |
 | R17 | Shell check (admin mode) | `007 R17: a privileged pod is refused` (`kubectl apply --dry-run=server` as the admin, so Pod Security, not RBAC, refuses it) |
 | R18 | CI step + shell check (admin mode) | `gitleaks` scan in the `checks` job; `007 R18: postgres secret exists and is not in git`, `007 R18: secrets are encrypted at rest` |
 | R19 | Measurement | Delete the Postgres pod, then reboot the server; hotel counts and recovery times in section 11 |
@@ -419,3 +419,4 @@ Shipped in #41 (GitHub tracking), #42 (faster CI), #43 (images, manifests, boots
 - 2026-12-19: Added "At a glance" to section 1 (key decision, result, where to start reading). No requirement or design changed.
 - 2026-12-19: Spec 012 PR 4 raises R21's numbers to 2,560 MiB of limits and 4,608 MiB of node memory in use, for Redpanda and the worker. The shell check is now named `012 R21: memory limits and node usage fit the budget`; section 11's 2026-12-09 run measured the old numbers.
 - 2026-12-28: The change filter runs the web jobs for `api/openapi.yaml` and `deploy/base/web.yaml`, and counts a moved file at both paths (6.2). Each gap let a pull request skip a job that its change could break. The self-test now looks for such files (rule P15).
+- 2026-12-30: Spec 017 PR 1 makes the scripts take the environment's name: `verify-staging.sh` is now `verify.sh staging`, and `bootstrap.sh staging <ssh-target> <acme-email>` reads the host from the overlay. The namespace and the deployer moved from `deploy/cluster/` to `deploy/environment/`, and the deployer may also apply NetworkPolicies (R16). Two checks lost the word "staging" from their names. No requirement changed.

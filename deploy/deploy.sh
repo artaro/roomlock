@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The staging deploy of spec 007 (section 6.5), run by CI's "Deploy to staging" job.
+# The deploy of spec 007 (section 6.5) to one environment, staging or production
+# (spec 017 section 6.1). CI's "Deploy to staging" job runs it.
 #
-#   deploy.sh <sha>                       deploy that commit's images
-#   deploy.sh --drill missing-image       fire drills on the live commit (6.6)
-#   deploy.sh --drill failing-migration
+#   deploy.sh <environment> <sha>                  deploy that commit's images
+#   deploy.sh <environment> --drill missing-image  fire drills on the live commit (6.6)
+#   deploy.sh <environment> --drill failing-migration
 #
 # Needs KUBECONFIG (the deploy credential), kubectl, curl and the full git history.
 # Writes result=deployed|superseded to $GITHUB_OUTPUT and a report to
@@ -12,9 +13,13 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-NS=roomlock-staging
+usage() { echo "usage: deploy.sh staging|production <40-character sha> | --drill <name>" >&2; exit 2; }
+ENV=${1:-}
+case "$ENV" in staging | production) shift ;; *) usage ;; esac
+NS=roomlock-$ENV
 REG=ghcr.io/artaro
-HOST=${HOST:-$(sed -n 's/^HOST=//p' "$here/overlays/staging/staging.env")}
+HOST=${HOST:-$(sed -n 's/^HOST=//p' "$here/overlays/$ENV/$ENV.env")}
+export HOST # probe.sh and verify.sh use the same one
 RUN=${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}
 work=$(mktemp -d)
 
@@ -34,14 +39,14 @@ case "${1:-}" in
     ;;
   *)
     sha=${1:-}
-    is_sha "$sha" || { echo "usage: deploy.sh <40-character sha> | --drill <name>" >&2; exit 2; }
+    is_sha "$sha" || usage
     ;;
 esac
 
 # --- 1. What is live? ----------------------------------------------------------
 live=$(k get deploy web --ignore-not-found -o jsonpath='{.metadata.annotations.roomlock/commit}')
 is_sha "$live" || live=""
-say "### Staging deploy"
+say "### Deploy to $ENV"
 say "- live before: \`${live:-nothing (first deploy)}\`"
 
 if [ -n "$drill" ]; then
@@ -61,7 +66,7 @@ if [ -z "$drill" ] && [ -n "$live" ] && [ "$live" != "$sha" ] && git merge-base 
 fi
 say "- deploying: \`$sha\`"
 
-# render <dir> <api tag> <web tag> <commit>: an overlay on top of overlays/staging
+# render <dir> <api tag> <web tag> <commit>: an overlay on top of overlays/$ENV
 # that pins the image tags and the roomlock/commit annotation.
 render() {
   mkdir -p "$1"
@@ -69,7 +74,7 @@ render() {
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - $(realpath --relative-to="$1" "$here/overlays/staging")
+  - $(realpath --relative-to="$1" "$here/overlays/$ENV")
 images:
   - name: $REG/roomlock-api
     newTag: "$2"
@@ -84,14 +89,14 @@ patches:
         value: "$4"
 YAML
 }
-new=$here/overlays/.deploy-new live_dir=$here/overlays/.deploy-live
+new=$here/overlays/.deploy-$ENV-new live_dir=$here/overlays/.deploy-$ENV-live
 trap 'rm -rf "$work" "$new" "$live_dir"' EXIT
 render "$new" "$sha" "$web_tag" "$sha"
 
 # --- 3. The request probe (R8), only when there is a site to probe ----------------
 probe_pid=""
 if [ -n "$live" ]; then
-  "$here/probe.sh" "$work/probe" 2>"$work/probe.log" &
+  "$here/probe.sh" "$ENV" "$work/probe" 2>"$work/probe.log" &
   probe_pid=$!
 fi
 stop_probe() {
@@ -122,7 +127,7 @@ k rollout status statefulset/postgres --timeout=180s || fail "Postgres is not re
 # completes or fails; print its logs when it fails.
 run_job() {
   local template=$1 name=$2 image=$3 seconds=$4 state i
-  sed -e "s|^  name: NAME$|  name: $name|" -e "s|image: IMAGE$|image: $image|" "$here/jobs/$template" >"$work/$name.yaml"
+  "$here/render-job.sh" "$ENV" "$template" "$name" "$image" >"$work/$name.yaml"
   if [ "$template" = migrate.yaml ] && [ "$drill" = failing-migration ]; then
     # A version that doesn't exist: migrate fails without touching the schema.
     # shellcheck disable=SC2016 # $(DATABASE_URL) is Kubernetes syntax, not shell
@@ -138,7 +143,7 @@ run_job() {
     sleep 3
   done
   echo "Job $name did not complete; its logs:"
-  k logs "job/$name" --tail=100 || true
+  k logs "job/$name" --all-containers --tail=100 || true
   return 1
 }
 
@@ -169,11 +174,11 @@ rollback() {
   for ((i = 0; i < 36; i++)); do
     got=$(curl -sS -o /dev/null -D - --max-time 5 "https://$HOST/" 2>/dev/null | tr -d '\r' | sed -n 's/^x-roomlock-commit: //Ip') || true
     if [ "$got" = "$live" ]; then
-      fail "rolled back: staging serves \`${live:0:7}\` again (R9)"
+      fail "rolled back: $ENV serves \`${live:0:7}\` again (R9)"
     fi
     sleep 5
   done
-  fail "rollback did not bring \`${live:0:7}\` back within 3 minutes; staging serves '${got}'"
+  fail "rollback did not bring \`${live:0:7}\` back within 3 minutes; $ENV serves '${got}'"
 }
 
 kubectl apply -k "$new"
@@ -184,7 +189,7 @@ rollout || rollback "the rollout was not ready within 4 minutes"
 # after the Ingress exists, and Traefik needs a moment to pick up new endpoints.
 smoke_ok=""
 for ((i = 0; i < 12; i++)); do
-  if "$here/verify-staging.sh" smoke "$sha"; then smoke_ok=1; break; fi
+  if "$here/verify.sh" "$ENV" smoke "$sha"; then smoke_ok=1; break; fi
   sleep 15
 done
 [ -n "$smoke_ok" ] || rollback "the smoke test failed for 3 minutes"

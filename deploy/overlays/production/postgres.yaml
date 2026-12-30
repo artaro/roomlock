@@ -1,0 +1,43 @@
+# R4: in production the application's role only owns its database. The superuser is
+# `postgres`, whose password is in a Secret that no application pod uses.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  template:
+    spec:
+      containers:
+        - name: postgres
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_DB
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-superuser
+                  key: password
+            - name: ROOMLOCK_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+          lifecycle:
+            postStart:
+              exec:
+                # At every start, not only for an empty volume as the image's own init
+                # scripts: a start that broke off halfway is repaired by the next one.
+                # 127.0.0.1, because the image's temporary first server has only a socket.
+                command:
+                  - sh
+                  - -ec
+                  - |
+                    until pg_isready -q -h 127.0.0.1; do sleep 0.5; done
+                    psql -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres <<'SQL'
+                    \getenv password ROOMLOCK_PASSWORD
+                    SELECT 'CREATE ROLE roomlock LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'roomlock') \gexec
+                    ALTER ROLE roomlock PASSWORD :'password';
+                    SELECT 'CREATE DATABASE roomlock OWNER roomlock' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'roomlock') \gexec
+                    SQL

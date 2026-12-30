@@ -334,12 +334,26 @@ jobs:
       - uses: actions/checkout@v7
       - run: deploy/check-monitoring.sh
 
+  cluster:
+    name: Both environments on a cluster (spec 017)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install kubectl
+        run: |
+          deploy/install-kubectl.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: deploy/test-cluster.sh
+
   # The one required check (spec 007 R4): passes when every job passed or was
   # skipped by the change filter, fails when any failed or was cancelled.
   ci-ok:
     name: CI ok
     if: always()
-    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring]
+    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring, cluster]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
@@ -468,9 +482,9 @@ jobs:
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
       - name: Deploy (spec 007 section 6.5)
         id: deploy
-        run: deploy/deploy.sh "$GITHUB_SHA"
+        run: deploy/deploy.sh staging "$GITHUB_SHA"
       - name: Check the environment (spec 007 section 6.8)
         if: steps.deploy.outputs.result == 'deployed'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: deploy/verify-staging.sh deployer
+        run: deploy/verify.sh staging deployer

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # The request loop for spec 007 R8: every 500 ms, GET / and one search page on the
-# staging host, until stopped with SIGTERM. A failure is a connection error, a
+# environment's host, until stopped with SIGTERM. A failure is a connection error, a
 # 5 s timeout, a status other than 200, or a search page with no /hotels/<id> link.
 #
-#   probe.sh <out file>     writes "requests=N failures=M" there when stopped
+#   probe.sh <environment> <out file>     writes "requests=N failures=M" there when stopped
 #
-# HOST defaults to the overlay's staging.env.
+# HOST defaults to the one in the environment's overlay.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-HOST=${HOST:-$(sed -n 's/^HOST=//p' "$here/overlays/staging/staging.env")}
-out=${1:?usage: probe.sh <out file>}
+ENV=${1:?usage: probe.sh <environment> <out file>}
+out=${2:?usage: probe.sh <environment> <out file>}
+HOST=${HOST:-$(sed -n 's/^HOST=//p' "$here/overlays/$ENV/$ENV.env")}
 search="https://$HOST/search?city=Bangkok&checkIn=$(date -u -d '+7 day' +%F)&checkOut=$(date -u -d '+9 day' +%F)&guests=2"
 
 requests=0 failures=0

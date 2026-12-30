@@ -46,4 +46,4 @@ jobs:
       - name: Run the drill
         env:
           DRILL: ${{ inputs.drill }}
-        run: deploy/deploy.sh --drill "$DRILL"
+        run: deploy/deploy.sh staging --drill "$DRILL"

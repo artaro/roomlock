@@ -1,4 +1,4 @@
-# Tempo for staging (spec 014 R19): one pod, data on the node's disk (k3s local-path).
+# Tempo (spec 014 R19): one pod, data on the node's disk (k3s local-path).
 # The API, the worker and the web app send traces to port 4318 and work without it (R13).
 apiVersion: v1
 kind: Service

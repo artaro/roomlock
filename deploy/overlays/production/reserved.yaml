@@ -1,0 +1,7 @@
+# R6: without a memory request, Kubernetes requests the limit. So production has reserved
+# what it may use, and its class is above staging's when the node runs out.
+- op: remove
+  path: /spec/template/spec/containers/0/resources/requests/memory
+- op: add
+  path: /spec/template/spec/priorityClassName
+  value: roomlock-production

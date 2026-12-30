@@ -544,7 +544,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Visitors' requests per second at Traefik, by status",
-      "description": "Everything a visitor asks for, pages and files too. It shows a web app that is down, which the API can't see. Staging only: there is no Traefik on a developer's computer.",
+      "description": "Everything a visitor asks for, pages and files too. It shows a web app that is down, which the API can't see. Server only: there is no Traefik on a developer's computer.",
       "gridPos": {
         "x": 0,
         "y": 24,

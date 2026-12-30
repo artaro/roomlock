@@ -3,12 +3,7 @@ kind: Kustomization
 namespace: roomlock-staging
 resources:
   - ../../base
-# The deploy job sets newTag to the commit SHA (R5): `kustomize edit set image`.
-images:
-  - name: ghcr.io/artaro/roomlock-api
-    newTag: dev
-  - name: ghcr.io/artaro/roomlock-web
-    newTag: dev
+  - reseed.yaml
 configMapGenerator:
   - name: staging
     envs: [staging.env]
@@ -27,6 +22,4 @@ replacements:
           - spec.tls.0.hosts.0
           - spec.rules.0.host
 patches:
-  - path: commit.yaml
-    target:
-      kind: Deployment
+  - path: middlewares.yaml

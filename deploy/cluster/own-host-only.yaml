@@ -1,0 +1,58 @@
+# Each environment receives requests for its own host only (spec 017 R1, section 6.1).
+# Traefik merges the routes of all namespaces and the longest path wins, so without this
+# a merge to main could send roomlock.dev/login to staging. The host is on the namespace,
+# where only the bootstrap can write.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: own-host-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["ingresses"]
+        scope: "*" # the default, written out so that a second apply finds no difference
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["services"]
+        scope: "*"
+  variables:
+    - name: host
+      expression: namespaceObject.metadata.annotations['roomlock/host']
+  validations:
+    # The path is checked too, because Traefik copies it into its own rule, where a
+    # backtick could end it and start another.
+    - message: an Ingress may only use its own namespace's host, with plain paths
+      expression: >-
+        object.kind != 'Ingress' || (
+        !has(object.spec.defaultBackend) && has(object.spec.rules) &&
+        object.spec.rules.all(r, has(r.host) && r.host == variables.host && has(r.http) &&
+          r.http.paths.all(p, has(p.path) && p.path.matches('^/[A-Za-z0-9/._-]*$'))) &&
+        (!has(object.spec.tls) || object.spec.tls.all(t, has(t.hosts) && t.hosts.all(h, h == variables.host))) &&
+        (!has(object.metadata.annotations) || object.metadata.annotations.all(a,
+          !a.startsWith('traefik.ingress.kubernetes.io/') || a == 'traefik.ingress.kubernetes.io/router.middlewares')))
+    # NodePort stays allowed: cert-manager's temporary Service is one, and the cloud
+    # network's security list closes those ports.
+    - message: a Service may not take an address of the server
+      expression: >-
+        object.kind != 'Service' || (
+        (!has(object.spec.type) || object.spec.type != 'LoadBalancer') &&
+        (!has(object.spec.externalIPs) || object.spec.externalIPs.size() == 0))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: own-host-only
+spec:
+  policyName: own-host-only
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [roomlock-staging, roomlock-production]

@@ -1,6 +1,6 @@
-# R20: fresh demo data every day. 03:00 Bangkok is 20:00 UTC the day before, and
-# the seed counts days from the UTC date, so 91 days keep today..today+89 covered
-# until the next run. Same seed and RESTART IDENTITY: hotel ids never change.
+# R20: fresh demo data every day, on staging only (spec 017 R4). 03:00 Bangkok is 20:00
+# UTC the day before, and the seed counts days from the UTC date, so 91 days keep
+# today..today+89 covered until the next run. Same seed and RESTART IDENTITY: hotel ids never change.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -16,6 +16,9 @@ spec:
       backoffLimit: 1
       activeDeadlineSeconds: 600
       template:
+        metadata:
+          labels:
+            db: "true" # may connect to Postgres (spec 017 section 6.2)
         spec:
           restartPolicy: Never
           securityContext:
@@ -24,6 +27,22 @@ spec:
             runAsGroup: 65532
             seccompProfile:
               type: RuntimeDefault
+          initContainers:
+            # A new pod's connections are refused until its network rules are in place, up to
+            # a second after it starts (spec 017 R3).
+            - name: wait-for-postgres
+              image: postgres:17-alpine
+              command: ["timeout", "60", "sh", "-c", "until pg_isready -q -t 2 -h postgres; do sleep 0.5; done"]
+              resources:
+                limits:
+                  memory: 32Mi
+              securityContext:
+                runAsUser: 70 # the postgres user in the image
+                runAsGroup: 70
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
           containers:
             - name: seed
               image: ghcr.io/artaro/roomlock-api

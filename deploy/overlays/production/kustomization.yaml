@@ -1,0 +1,36 @@
+# Production (spec 017 section 6.1): the same base as staging, with the differences below.
+# Nothing here resets or reseeds data (R4).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: roomlock-production
+resources:
+  - ../../base
+configMapGenerator:
+  - name: production
+    envs: [production.env]
+    options:
+      disableNameSuffixHash: true
+replacements:
+  - source:
+      kind: ConfigMap
+      name: production
+      fieldPath: data.HOST
+    targets:
+      - select:
+          kind: Ingress
+          name: web
+        fieldPaths:
+          - spec.tls.0.hosts.0
+          - spec.rules.0.host
+patches:
+  - path: middlewares.yaml
+  - path: postgres.yaml
+  - path: reserved.yaml
+    target:
+      kind: Deployment|StatefulSet
+  - path: priority-job.yaml
+    target:
+      kind: CronJob
+  - path: parallel.yaml
+    target:
+      kind: StatefulSet

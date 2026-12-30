@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Approved |
+| Status | Implementing |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
 | Implementation PRs | (filled in later) |
 
@@ -434,7 +434,7 @@ The runbook's checklist. Every step is Art's:
 
 ## 9. Tasks
 
-- [ ] PR 1: two environments: scripts, overlay, network policies, `/daily` with the nights (R1 to R4, R6). Art runs the bootstrap for staging before it merges, because the deploy credential needs a new right.
+- [x] PR 1: two environments: scripts, overlay, network policies, `/daily` with the nights (R1 to R4, R6). Art runs the bootstrap for staging before it merges, because the deploy credential needs a new right.
 - [ ] PR 2: the release workflow, the checks, the older version's tests, rollback (R7 to R12). CONTRIBUTING.md's Environments section says that only Art approves a production deploy.
 - [ ] PR 3: backup, restore, alerts and the outside check, with the runbook (R13 to R17).
 - [ ] PR 4: the middleware, the policy and the limit (R18 to R20). 021 R1 and 014 R10 get a pointer here.

@@ -1,0 +1,62 @@
+# Spec 017 R4: adds the nights that are missing up to 90 days ahead, every day at 03:30
+# Bangkok time. On staging that is after the reseed.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily
+spec:
+  schedule: "30 3 * * *"
+  timeZone: Asia/Bangkok
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            db: "true" # may connect to Postgres (spec 017 section 6.2)
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # A new pod's connections are refused until its network rules are in place, up to
+            # a second after it starts (spec 017 R3).
+            - name: wait-for-postgres
+              image: postgres:17-alpine
+              command: ["timeout", "60", "sh", "-c", "until pg_isready -q -t 2 -h postgres; do sleep 0.5; done"]
+              resources:
+                limits:
+                  memory: 32Mi
+              securityContext:
+                runAsUser: 70 # the postgres user in the image
+                runAsGroup: 70
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          containers:
+            - name: daily
+              image: ghcr.io/artaro/roomlock-api
+              command: ["/daily"]
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres
+                      key: database-url
+              resources:
+                limits:
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
