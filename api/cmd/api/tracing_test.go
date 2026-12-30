@@ -303,6 +303,8 @@ func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 		{http.MethodPost, "/experiments/price-display/exposures", "", http.StatusNoContent}, // Postgres meets the ID again
 		{http.MethodPost, "/experiments/unknown/exposures", "", http.StatusNotFound},
 		{http.MethodGet, "/admin/experiments", "", http.StatusOK},
+		{http.MethodGet, "/admin/experiments/price-display/results", "", http.StatusOK},
+		{http.MethodGet, "/admin/experiments/unknown/results", "", http.StatusNotFound},
 		{http.MethodPost, "/admin/experiments/price-display/stop", "", http.StatusOK},
 		{http.MethodPost, "/experiments/price-display/exposures", "", http.StatusConflict},
 	} {

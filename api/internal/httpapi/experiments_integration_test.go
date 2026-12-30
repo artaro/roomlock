@@ -525,6 +525,9 @@ func TestExperiments_R10_AdminOnly(t *testing.T) {
 		"stop":                  func(token string) req { return authed("POST", "/admin/experiments/"+key+"/stop", token) },
 		"stop, bad key":         func(token string) req { return authed("POST", "/admin/experiments/AB/stop", token) },
 		"stop, unknown key":     func(token string) req { return authed("POST", "/admin/experiments/t-unknown/stop", token) },
+		"results":               func(token string) req { return authed("GET", "/admin/experiments/"+key+"/results", token) },
+		"results, bad key":      func(token string) req { return authed("GET", "/admin/experiments/AB/results", token) },
+		"results, unknown key":  func(token string) req { return authed("GET", "/admin/experiments/t-unknown/results", token) },
 		"create, body too long": func(token string) req { return postExperiment(token, strings.Repeat("x", 5000)) },
 	} {
 		if rec := request("").do(it.h); rec.Code != 401 {
@@ -568,12 +571,108 @@ func TestSimulated_R17_KeptApart(t *testing.T) {
 		if e := it.stopExperiment(admin, key); e.Simulated != want {
 			t.Errorf("stop %s: simulated %v", key, e.Simulated)
 		}
-		rec := authed("GET", "/admin/experiments", admin).do(it.h)
+		rec := authed("GET", "/admin/experiments/"+key+"/results", admin).do(it.h)
+		var result struct{ Data experimentResultJSON }
+		it.must(json.Unmarshal(rec.Body.Bytes(), &result))
+		if got := result.Data.Experiment; got.Key != key || got.Simulated != want {
+			t.Errorf("results of %s: %d %s", key, rec.Code, rec.Body)
+		}
+		rec = authed("GET", "/admin/experiments", admin).do(it.h)
 		var body struct{ Data []experimentJSON }
 		it.must(json.Unmarshal(rec.Body.Bytes(), &body))
 		i := slices.IndexFunc(body.Data, func(e experimentJSON) bool { return e.Key == key })
 		if i < 0 || body.Data[i].Simulated != want {
 			t.Errorf("list: %s missing, or simulated isn't %v", key, want)
+		}
+	}
+}
+
+// Spec 015 R11: until the verdict, the answer says how many visitors each
+// variant has, but only how many booked in both together. An experiment that
+// was stopped by then never gets a verdict. The whole body is compared, so no
+// other field can tell.
+func TestResults_R11_NothingToPeekAt(t *testing.T) {
+	it := newHoldIntegration(t, false)
+	_, admin := it.user("admin")
+	now := time.Date(2030, 5, 20, 12, 0, 0, 700e6, time.UTC)
+	it.setNow(now)
+	full := now.Truncate(time.Second).Add(-7*24*time.Hour - time.Hour) // the last exposure whose verdict is due now
+
+	for _, tc := range []struct {
+		name               string
+		control, treatment int       // visitors, of 5 and 3 planned
+		last               time.Time // of the exposures
+		stopped            bool
+		want               string // after the experiment
+	}{
+		{"filling", 4, 3, full, false,
+			`"verdict":"collecting","visitors":{"control":4,"treatment":3},"booked":4,"resultAt":null,"splitPValue":%s,"test":null`},
+		{"full, a second too early", 5, 3, full.Add(time.Second), false,
+			`"verdict":"collecting","visitors":{"control":5,"treatment":3},"booked":4,"resultAt":"2030-05-20T12:00:01Z","splitPValue":%s,"test":null`},
+		{"stopped while filling", 4, 3, full, true,
+			`"verdict":"stopped_early","visitors":{"control":4,"treatment":3},"booked":4,"resultAt":null,"splitPValue":%s,"test":null`},
+		{"stopped when full, too early", 5, 3, full.Add(time.Second), true,
+			`"verdict":"stopped_early","visitors":{"control":5,"treatment":3},"booked":4,"resultAt":null,"splitPValue":%s,"test":null`},
+		{"due", 5, 3, full, false,
+			`"verdict":"treatment_better","visitors":{"control":5,"treatment":3},"booked":4,"resultAt":"2030-05-20T12:00:00Z","splitPValue":%s,` +
+				`"test":{"control":{"visitors":5,"booked":1,"rate":0.2},"treatment":{"visitors":3,"booked":3,"rate":1},"difference":0.8,%s}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := it.experimentKey("t-")
+			_, err := it.pool.Exec(context.Background(), `
+				INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps,
+				                         planned_control, planned_treatment, started_at)
+				VALUES ($1, 'd', 40, 1000, 200, 5, 3, '2030-05-01')`, key)
+			it.must(err)
+			t.Cleanup(func() {
+				_, err := it.pool.Exec(context.Background(), `DELETE FROM visitor_bookings WHERE visitor_id IN (
+					SELECT x.visitor_id FROM experiment_exposures x JOIN experiments e ON e.id = x.experiment_id WHERE e.key = $1)`, key)
+				it.must(err)
+			})
+			for i := range tc.control + tc.treatment {
+				variant, booked := experiment.Control, i == 0 // one of the control books, and all of the treatment
+				if i >= tc.control {
+					variant, booked = experiment.Treatment, true
+				}
+				_, err := it.pool.Exec(context.Background(), `
+					WITH x AS (
+						INSERT INTO experiment_exposures (experiment_id, visitor_id, variant, exposed_at)
+						SELECT id, gen_random_uuid(), $2, $3 FROM experiments WHERE key = $1 RETURNING visitor_id, exposed_at)
+					INSERT INTO visitor_bookings (event_id, visitor_id, occurred_at)
+					SELECT gen_random_uuid(), visitor_id, exposed_at + interval '1 hour' FROM x WHERE $4`, key, variant, tc.last, booked)
+				it.must(err)
+			}
+			if tc.stopped {
+				it.stopExperiment(admin, key)
+			}
+
+			rec := authed("GET", "/admin/experiments/"+key+"/results", admin).do(it.h)
+			var body struct {
+				Data map[string]json.RawMessage
+			}
+			it.must(json.Unmarshal(rec.Body.Bytes(), &body))
+			number := func(v any) string {
+				b, err := json.Marshal(v)
+				it.must(err)
+				return string(b)
+			}
+			args := []any{number(experiment.SplitPValue(experiment.Counts{Control: tc.control, Treatment: tc.treatment}, 40))}
+			if strings.Count(tc.want, "%s") == 2 {
+				z := experiment.ZTest(experiment.Counts{Control: 5, Treatment: 3}, experiment.Counts{Control: 1, Treatment: 3})
+				args = append(args, fmt.Sprintf(`"low":%s,"high":%s,"pValue":%s`, number(z.Low), number(z.High), number(z.PValue)))
+			}
+			want := `{"data":{"experiment":` + string(body.Data["experiment"]) + `,` + fmt.Sprintf(tc.want, args...) + "}}\n"
+			if rec.Code != 200 || rec.Body.String() != want {
+				t.Errorf("%d %swant %s", rec.Code, rec.Body, want)
+			}
+			if e := decodeExperiment(t, []byte(`{"data":`+string(body.Data["experiment"])+`}`)); e.Key != key || (e.StoppedAt != nil) != tc.stopped {
+				t.Errorf("experiment %+v", e)
+			}
+		})
+	}
+	for path, want := range map[string]int{"t-unknown": 404, "AB": 400} {
+		if rec := authed("GET", "/admin/experiments/"+path+"/results", admin).do(it.h); rec.Code != want {
+			t.Errorf("results of %s: %d %s, want %d", path, rec.Code, rec.Body, want)
 		}
 	}
 }

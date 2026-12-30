@@ -84,7 +84,7 @@ func TestTrace_R8_BookingReachesTheWorker(t *testing.T) {
 
 	ctx, now := context.Background(), time.Now()
 	apiPool := f.tracedPool(apiTracing)
-	holds, svc := hold.NewRepository(apiPool), booking.NewService(apiPool, payment.NewFake(apiPool), 500*time.Millisecond)
+	holds, svc := hold.NewRepository(apiPool), booking.NewService(apiPool, payment.NewFake(apiPool), booking.PaymentTimeout)
 	user, email := f.user()
 	// request runs fn as the API's middleware runs a handler.
 	request := func(fn func(ctx context.Context)) trace.SpanContext {

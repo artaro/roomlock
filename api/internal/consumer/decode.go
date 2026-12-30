@@ -1,6 +1,7 @@
 // Package consumer reads booking events from Kafka and applies them
 // (spec 012 sections 6.5 and 6.6): the email consumer writes the fake
-// mailbox, the analytics consumer the daily stats. Each event is applied at
+// mailbox, the analytics consumer the daily stats, and the experiments consumer
+// which visitors booked (spec 015). Each event is applied at
 // most once per consumer, through processed_events, in the same database
 // transaction as its effect.
 package consumer

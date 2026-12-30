@@ -97,11 +97,12 @@ func TestLogs_R7_EveryLineHasTheRequestID(t *testing.T) {
 			"GET /bookings/{id}":         {authed("GET", "/bookings/11", token), true},
 			"POST /bookings/{id}/cancel": {authed("POST", "/bookings/11/cancel", token), true},
 
-			"GET /experiments/assignments":       {assignments(testVisitor), true},
-			"POST /experiments/{key}/exposures":  {expose("price-display", testVisitor), true},
-			"POST /admin/experiments":            {postExperiment(token, experimentBody), true},
-			"GET /admin/experiments":             {authed("GET", "/admin/experiments", token), true},
-			"POST /admin/experiments/{key}/stop": {authed("POST", "/admin/experiments/price-display/stop", token), true},
+			"GET /experiments/assignments":         {assignments(testVisitor), true},
+			"POST /experiments/{key}/exposures":    {expose("price-display", testVisitor), true},
+			"POST /admin/experiments":              {postExperiment(token, experimentBody), true},
+			"GET /admin/experiments":               {authed("GET", "/admin/experiments", token), true},
+			"POST /admin/experiments/{key}/stop":   {authed("POST", "/admin/experiments/price-display/stop", token), true},
+			"GET /admin/experiments/{key}/results": {authed("GET", "/admin/experiments/price-display/results", token), true},
 		}
 		if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 			route = method + " " + route

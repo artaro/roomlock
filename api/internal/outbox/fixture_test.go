@@ -98,7 +98,7 @@ func newFixture(t *testing.T) *fixture {
 	f.must(pool.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ($1, 'outbox-test-hash') RETURNING id`,
 		f.email).Scan(&f.userID))
 	f.holds = hold.NewRepository(pool)
-	f.svc = booking.NewService(pool, payment.NewFake(pool), 500*time.Millisecond)
+	f.svc = booking.NewService(pool, payment.NewFake(pool), booking.PaymentTimeout) // no test here needs a payment to time out
 	return f
 }
 

@@ -24,6 +24,8 @@ tests:
       - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-email",redpanda_partition="1"}', values: '7x480'}
       - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="0"}', values: '0+1x480'}
       - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="1"}', values: '7x480'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-experiments",redpanda_partition="0"}', values: '0+1x480'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-experiments",redpanda_partition="1"}', values: '7x480'}
       - {series: 'certmanager_certificate_expiration_timestamp_seconds{name="web-tls"}', values: '1300000x480'} # 15 days
       - {series: 'container_fs_usage_bytes{id="/",device="/dev/sda1"}', values: '84x480'}
       - {series: 'container_fs_limit_bytes{id="/",device="/dev/sda1"}', values: '100x480'}
@@ -38,7 +40,8 @@ tests:
       - {expr: 'round(roomlock:search_fast_ratio:rate7d, 0.0001)', eval_time: 2h, exp_samples: [{labels: '{}', value: 0.96}]}
       - {expr: 'roomlock:consumer_lag_events', eval_time: 2h, exp_samples: [
           {labels: 'roomlock:consumer_lag_events{redpanda_group="roomlock-email"}', value: 0},
-          {labels: 'roomlock:consumer_lag_events{redpanda_group="roomlock-analytics"}', value: 0}]}
+          {labels: 'roomlock:consumer_lag_events{redpanda_group="roomlock-analytics"}', value: 0},
+          {labels: 'roomlock:consumer_lag_events{redpanda_group="roomlock-experiments"}', value: 0}]}
 
   - name: idle, with counters that exist and stand still
     interval: 15s
@@ -182,6 +185,8 @@ tests:
       - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-email",redpanda_partition="0"}', values: '2x80'}
       - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="0"}', values: '2x80'}
       - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-analytics",redpanda_partition="1"}', values: '1x80'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-experiments",redpanda_partition="0"}', values: '2x80'}
+      - {series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events",redpanda_group="roomlock-experiments",redpanda_partition="1"}', values: '1x80'}
     alert_rule_test:
       - {eval_time: 9m, alertname: ConsumerLagging}
       - {eval_time: 15m, alertname: ConsumerLagging, exp_alerts: [{exp_labels: {redpanda_group: roomlock-email}}]}
@@ -196,6 +201,7 @@ tests:
         exp_alerts:
           - {exp_labels: {redpanda_group: roomlock-email}}
           - {exp_labels: {redpanda_group: roomlock-analytics}}
+          - {exp_labels: {redpanda_group: roomlock-experiments}}
 
   - name: hold expiry has never worked, and the reconciler stops after 5 minutes
     interval: 15s

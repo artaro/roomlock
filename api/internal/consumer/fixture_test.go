@@ -54,16 +54,17 @@ type fixtureOpts struct {
 }
 
 type fixture struct {
-	t      *testing.T
-	pool   *pgxpool.Pool
-	tag    string
-	hotel  int64
-	rt     int64
-	svc    *booking.Service
-	holds  *hold.Repository
-	mu     sync.Mutex
-	users  []int64
-	events []string // own eventIds, for cleanup of processed_events
+	t       *testing.T
+	pool    *pgxpool.Pool
+	tag     string
+	hotel   int64
+	rt      int64
+	svc     *booking.Service
+	holds   *hold.Repository
+	visitor *string // spec 015: the visitor of the bookings that book makes
+	mu      sync.Mutex
+	users   []int64
+	events  []string // own eventIds, for cleanup of processed_events
 }
 
 func newFixture(t *testing.T, o fixtureOpts) *fixture {
@@ -122,7 +123,7 @@ func newFixture(t *testing.T, o fixtureOpts) *fixture {
 		f.rt, o.stayStart, o.total, o.nights)
 	f.must(err)
 	f.holds = hold.NewRepository(pool)
-	f.svc = booking.NewService(pool, payment.NewFake(pool), 500*time.Millisecond)
+	f.svc = booking.NewService(pool, payment.NewFake(pool), booking.PaymentTimeout) // no test here needs a payment to time out
 	return f
 }
 
@@ -136,6 +137,7 @@ func (f *fixture) cleanup() {
 		arg       any
 	}{
 		{"processed", `DELETE FROM processed_events WHERE event_id::text = ANY($1)`, evs},
+		{"visitor bookings", `DELETE FROM visitor_bookings WHERE event_id::text = ANY($1)`, evs},
 		{"emails", `DELETE FROM sent_emails WHERE user_id = ANY($1)`, users},
 		{"refunds", `DELETE FROM fake_provider_refunds WHERE idempotency_key IN
 			(SELECT 'refund-' || payment_key FROM bookings WHERE user_id = ANY($1))`, users},
@@ -184,7 +186,7 @@ func (f *fixture) book(user int64, in, now time.Time, cancelAt *time.Time) booki
 	}, now)
 	f.must(err)
 	res, err := f.svc.Book(ctx, booking.BookInput{
-		UserID: user, HoldID: h.Hold.ID, PaymentMethod: "pm_card_ok", IdempotencyKey: "book-" + uniq(),
+		UserID: user, HoldID: h.Hold.ID, PaymentMethod: "pm_card_ok", IdempotencyKey: "book-" + uniq(), VisitorID: f.visitor,
 	}, now)
 	f.must(err)
 	b := res.Booking
@@ -260,19 +262,22 @@ func (f *fixture) waitProcessed(consumer string, ids []string, within time.Durat
 	}
 }
 
-// snapshot returns the test's sent_emails and booking_daily_stats rows as
-// sorted text, for comparing two runs.
+// snapshot returns the test's sent_emails, booking_daily_stats and
+// visitor_bookings rows as sorted text, for comparing two runs.
 func (f *fixture) snapshot() []string {
 	f.t.Helper()
 	f.mu.Lock()
-	users := slices.Clone(f.users)
+	users, evs := slices.Clone(f.users), slices.Clone(f.events)
 	f.mu.Unlock()
 	rows, err := f.pool.Query(context.Background(), `
 		SELECT format('email %s %s %s %s %s %s %s', event_id, booking_id, user_id, to_address, kind, subject, body)
 		FROM sent_emails WHERE user_id = ANY($1)
 		UNION ALL
 		SELECT format('stats %s %s %s %s %s %s', day, hotel_id, confirmed, confirmed_revenue, cancelled, refunds_owed)
-		FROM booking_daily_stats WHERE hotel_id = $2`, users, f.hotel)
+		FROM booking_daily_stats WHERE hotel_id = $2
+		UNION ALL
+		SELECT format('visitor %s %s %s', event_id, visitor_id, occurred_at)
+		FROM visitor_bookings WHERE event_id::text = ANY($3)`, users, f.hotel, evs)
 	f.must(err)
 	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	f.must(err)
@@ -288,6 +293,8 @@ func (f *fixture) resetConsumed() {
 	users, evs := slices.Clone(f.users), slices.Clone(f.events)
 	f.mu.Unlock()
 	_, err := f.pool.Exec(ctx, `DELETE FROM processed_events WHERE event_id::text = ANY($1)`, evs)
+	f.must(err)
+	_, err = f.pool.Exec(ctx, `DELETE FROM visitor_bookings WHERE event_id::text = ANY($1)`, evs)
 	f.must(err)
 	_, err = f.pool.Exec(ctx, `DELETE FROM sent_emails WHERE user_id = ANY($1)`, users)
 	f.must(err)
@@ -443,6 +450,10 @@ func emailConsumer() *Consumer {
 
 func analyticsConsumer() *Consumer {
 	return &Consumer{Name: NameAnalytics, Effect: AnalyticsEffect}
+}
+
+func experimentsConsumer() *Consumer {
+	return &Consumer{Name: NameExperiments, Effect: ExperimentsEffect}
 }
 
 // logBuffer collects JSON log lines safely from several goroutines.

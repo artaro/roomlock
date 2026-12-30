@@ -334,6 +334,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/experiments/{key}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an experiment says so far (admin only)
+         * @description One answer, once the planned visitors have had 7 days to book, and then it stays the same. Before that the verdict is collecting, or stopped_early for good, and nothing shows how many booked in one variant (spec 015 R11 to R14).
+         */
+        get: operations["getExperimentResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -498,6 +518,43 @@ export interface components {
         };
         ExperimentResponse: {
             data: components["schemas"]["Experiment"];
+        };
+        ExperimentResult: {
+            experiment: components["schemas"]["Experiment"];
+            /** @enum {string} */
+            verdict: "collecting" | "stopped_early" | "invalid_split" | "treatment_better" | "treatment_worse" | "no_clear_difference";
+            /** @description Everyone who saw the experiment, also after its planned visitors were complete */
+            visitors: {
+                control: number;
+                treatment: number;
+            };
+            /** @description How many of the planned visitors booked, both variants together */
+            booked: number;
+            /**
+             * Format: date-time
+             * @description When the verdict comes or came: null until the planned visitors are complete, and for stopped_early
+             */
+            resultAt: string | null;
+            /** @description Whether visitors were divided as treatmentPercent says; under 0.001 points to a bug. null without visitors. */
+            splitPValue: number | null;
+            /** @description null when the verdict is collecting, stopped_early or invalid_split */
+            test: components["schemas"]["ExperimentTest"] | null;
+        };
+        /** @description A two-proportion z-test on the planned visitors. The p-value decides the verdict; near 0.05 the interval can disagree (spec 015 section 6.4). */
+        ExperimentTest: {
+            control: components["schemas"]["VariantResult"];
+            treatment: components["schemas"]["VariantResult"];
+            /** @description The treatment's rate minus the control's */
+            difference: number;
+            /** @description The 95% interval of the difference; null when nobody booked or everybody did */
+            low: number | null;
+            high: number | null;
+            pValue: number;
+        };
+        VariantResult: {
+            visitors: number;
+            booked: number;
+            rate: number;
         };
         HotelSummary: {
             /** Format: int64 */
@@ -1255,6 +1312,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExperimentResponse"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getExperimentResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ExperimentKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ExperimentResult"];
+                    };
                 };
             };
             400: components["responses"]["InvalidRequest"];

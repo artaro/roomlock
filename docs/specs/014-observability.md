@@ -241,7 +241,7 @@ Without requests in its window, an objective has no result: each ratio's denomin
   for: 10m
 ```
 
-Redpanda reports no committed offset for what a group never committed. So `ConsumerLagging` subtracts sums, and counts a group with no offset at all as `0`. The rules file records the difference first, because Dependencies shows it too. **P1**, with `promtool`:
+Redpanda reports no committed offset for what a group never committed. So `ConsumerLagging` subtracts sums, and counts a group with no offset at all as `0`. [Spec 015](015-experiment-service.md) R20 adds `roomlock-experiments` to the rule. The rules file records the difference first, because Dependencies shows it too. **P1**, with `promtool`:
 
 ```
 partition 0 read, one message in partition 1 that the email group never committed
