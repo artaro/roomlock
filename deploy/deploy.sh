@@ -112,13 +112,10 @@ if [ "$ENV" = staging ] && [ -z "$drill" ] && [ -n "$live" ] && [ "$live" != "$s
 fi
 say "- deploying: \`$sha\`"
 
-# An older version doesn't know a newer schema's number, so its migration would fail. 017 R10
-# has shown that it works there.
+# A version older than the one that `production/schema` names isn't migrated: its image would
+# fail on a number that it doesn't know. 017 R10 has shown that it works on the newer schema.
 migrates=1
-if [ "$schema" != none ] && older_than "$sha" "$schema"; then
-  migrates=""
-  say "- **no backup, migration or seed:** the database is already newer, from \`${schema:0:7}\` (017 R11)"
-fi
+if [ "$schema" != none ] && older_than "$sha" "$schema"; then migrates=""; fi
 
 # render <dir> <commit> <web tag>: that commit's own deploy/ folder in <dir>, with an overlay
 # on top of overlays/$ENV that pins the image tags and the roomlock/commit annotation.
@@ -199,7 +196,36 @@ run_job() {
     # shellcheck disable=SC2016 # $(DATABASE_URL) is Kubernetes syntax, not shell
     sed -i 's|"\$(DATABASE_URL)", "up"\]|"$(DATABASE_URL)", "goto", "99999999"]|' "$work/$name.yaml"
   fi
+  if [ "$name" = "$schema_job" ]; then
+    # shellcheck disable=SC2016 # as above
+    sed -i 's|"\$(DATABASE_URL)", "up"\]|"$(DATABASE_URL)", "version"]|; s|^    app: migrate$|    app: schema|' "$work/$name.yaml"
+  fi
   k apply -f "$work/$name.yaml" && wait_job "$name" "$seconds"
+}
+
+# check_schema: production/schema is written before a migration, which may then have failed, and
+# anyone who may write a commit status can write it. So the database itself says whether it has
+# this version's migrations. Where the two disagree, 017 R10 ran on another schema: stop.
+schema_job=schema-$short-$RUN
+check_schema() {
+  local out has needs
+  if out=$(run_job migrate.yaml "$schema_job" "$REG/roomlock-migrate:$sha" 200 2>&1); then
+    has=$(k logs "job/$schema_job" -c migrate) || fail "the database's version could not be read; nothing was migrated or rolled out"
+  elif grep -qx "error: no migration" <<<"$out"; then
+    has=0 # an empty database
+  else
+    echo "$out"
+    fail "the database's version could not be read; nothing was migrated or rolled out"
+  fi
+  [[ "$has" =~ ^[0-9]+$ ]] || fail "a migration broke off in the database ('$has'), so nothing was migrated or rolled out: docs/runbooks/staging.md, section 4"
+  needs=$(git ls-tree --name-only "$sha:api/migrations" | sed -n 's/^0*\([0-9][0-9]*\)_.*\.up\.sql$/\1/p' | sort -n | tail -1)
+  [ -n "$needs" ] || fail "\`$short\` has no migrations"
+  if [ -z "$migrates" ] && [ "$has" -lt "$needs" ]; then
+    fail "the database has migration $has and \`$short\` needs $needs, but \`${schema:0:7}\` was to have migrated it. Nothing was migrated or rolled out: release \`${schema:0:7}\` or a newer version"
+  elif [ -n "$migrates" ] && [ "$has" -gt "$needs" ]; then
+    fail "the database has migration $has, newer than the $needs of \`$short\`, and GitHub doesn't know which version made it. Nothing was migrated or rolled out"
+  fi
+  [ -n "$migrates" ] || say "- **no backup, migration or seed:** the database already has migration $has, and \`$short\` needs $needs (017 R11)"
 }
 
 rollout() {
@@ -231,6 +257,9 @@ run_job prepull-web.yaml "prepull-$short-$RUN" "$REG/roomlock-web:$sha" 600 ||
   fail "the web image could not be pulled within 10 minutes; nothing changed"
 say "- web image pulled"
 
+# Before the backup when there is a database already, otherwise once Postgres has started.
+[ "$ENV" != production ] || [ -n "$drill" ] || [ -z "$live" ] || check_schema
+
 # --- 3c. Back up production before anything changes in it (spec 017 R9, R13) -------
 if [ "$ENV" = production ] && [ -n "$live" ] && [ -n "$migrates" ] && [ -z "$drill" ]; then
   k create job "backup-$short-$RUN" --from=cronjob/backup && wait_job "backup-$short-$RUN" 600 ||
@@ -244,6 +273,7 @@ k apply -f "$new/base/network.yaml" || fail "the network rules could not be appl
 # a StatefulSet, not a Deployment, and its spec doesn't depend on the commit.
 kubectl apply -k "$new/overlays/pinned" -l app=postgres || rollback "Postgres could not be applied"
 k rollout status statefulset/postgres --timeout=180s || rollback "Postgres is not ready"
+[ "$ENV" != production ] || [ -n "$drill" ] || [ -n "$live" ] || check_schema
 
 # --- 4. Migrate (R7) and 5. seed an empty database (R24) ---------------------------
 if [ -n "$migrates" ]; then
@@ -284,8 +314,8 @@ else
   say "- **live**: \`$short\`, $(( $(date +%s) - merged )) s after the commit landed (R12)"
 fi
 
-# Keep the last 5 prepull, migrate and seed Jobs; the rest are history.
-for app in prepull migrate seed; do
+# Keep the last 5 prepull, schema, migrate and seed Jobs; the rest are history.
+for app in prepull schema migrate seed; do
   k get jobs -l "app=$app" --sort-by=.metadata.creationTimestamp -o name | head -n -5 | xargs -r kubectl -n "$NS" delete
 done
 

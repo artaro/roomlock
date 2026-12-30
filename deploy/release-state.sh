@@ -3,8 +3,9 @@
 # source this file and compare its answer, so a deploy notices what changed in between (R12).
 #
 # A deploy writes two commit statuses: `production/live` once a version serves, and
-# `production/schema` just before a version migrates the database. Needs gh, jq, curl, HOST
-# and a checkout with all of main and its tags.
+# `production/schema` just before a version migrates the database. That migration may have
+# failed, so deploy.sh also asks the database. Needs gh, jq, curl, HOST and a checkout with
+# all of main and its tags.
 
 REPO=${GITHUB_REPOSITORY:-artaro/roomlock}
 
@@ -40,7 +41,7 @@ production_statuses() {
 }
 
 # Prints "<live> <schema>", each a commit or `none`: the version that serves, and the newest
-# one that has migrated the database. After a rollback, the second is newer than the first.
+# one that was to migrate the database. After a rollback, the second is newer than the first.
 # Fails when GitHub doesn't answer, because "nothing is live" would skip the checks.
 production_state() {
   local statuses live schemas schema=none

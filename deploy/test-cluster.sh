@@ -544,7 +544,7 @@ serves() {
 # Everything that a deploy could have changed, for "nothing changed".
 objects() {
   kubectl -n roomlock-production get deploy,statefulset,cronjob,networkpolicy,ingress,service,configmap,job \
-    -o jsonpath='{range .items[*]}{.kind}/{.metadata.name} {.metadata.generation}{"\n"}{end}' | grep -vE "^Job/(backup|prepull)-"
+    -o jsonpath='{range .items[*]}{.kind}/{.metadata.name} {.metadata.generation}{"\n"}{end}' | grep -vE "^Job/(backup|prepull|schema)-"
 }
 jobs_of() { kubectl -n roomlock-production get job -o name | grep -c "/$1-"; }
 # must_fail <text> <command...>: it fails and says why.
@@ -586,8 +586,36 @@ EOY
 }
 born() { kubectl -n roomlock-production get "$1" -o jsonpath='{range .items[*]}{.metadata.creationTimestamp} {.metadata.name}{"\n"}{end}' | grep " $2" | sort | tail -1 | cut -d' ' -f1; }
 
+# The newest version's migration breaks off, and then someone releases the version in between:
+# production/schema says that the database is newer, and it isn't.
+failed_migration() {
+  local bad=0 before
+  production_sql "ALTER TABLE hotels ADD COLUMN release_test TEXT" >/dev/null || return 1 # as the migration does
+  must_fail "the migration failed" release "$broken" "$sha $sha"
+  serves "$sha" 240
+  state_is "$sha $broken"
+  before="$(jobs_of backup) $(objects)"
+  must_fail "a migration broke off" release "$second" "$sha $broken"
+  # Repaired by hand, as the runbook says.
+  production_sql "ALTER TABLE hotels DROP COLUMN release_test; UPDATE schema_migrations SET version = $newest, dirty = false" >/dev/null || return 1
+  must_fail "needs 999999, but" release "$second" "$sha $broken"
+  [ "$before" = "$(jobs_of backup) $(objects)" ] || { echo "a refused version changed something"; diff <(echo "$before") <(echo "$(jobs_of backup) $(objects)"); bad=1; }
+  # The live version needs no migration, so it can still be released again.
+  must_work release "$sha" "$sha $broken"
+  serves "$sha" 240
+
+  # The other way round: a newer schema that GitHub knows nothing about.
+  echo '[]' >"$FAKE_GH/repos/artaro/roomlock/commits/$broken/statuses.json"
+  production_sql "UPDATE schema_migrations SET version = 1000000" >/dev/null
+  must_fail "GitHub doesn't know which version made it" release "$second" "$sha $sha"
+  production_sql "UPDATE schema_migrations SET version = $newest" >/dev/null
+  state_is "$sha $sha"
+  return $bad
+}
+
 failed_release() {
-  local bad=0 before seen
+  local bad=0 before seen newest
+  newest=$(production_sql "SELECT version FROM schema_migrations")
   state_is "$sha $sha"
   before=$(objects)
   must_fail "the backup failed" release "$second" "$sha $sha" # there is no backup job at all
@@ -598,6 +626,7 @@ failed_release() {
   state_is "$sha $sha"
 
   backup_job true || return 1
+  failed_migration || bad=1
   must_work release "$second" "$sha $sha"
   serves "$second" 241
   state_is "$second $second"

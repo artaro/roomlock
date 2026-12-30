@@ -388,4 +388,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #196 | 017 | nit | design-gap | A deploy that changes two middlewares can still answer 404 when the Ingress follows within Traefik's 2-second throttle | `deploy.sh` waits 3 seconds between the two, and the check now changes two middlewares | - |
 | #202 | 016 | - | none | Review 1, light and security: no findings | - | - |
 | #204 | 007 | - | none | Light review: no findings | - | - |
+| #205 | 017 | should-fix | design-gap | `production/schema` is written before the migration, so after a migration that failed, an older tag is deployed without backup, migration or seed on a schema that never changed | `deploy.sh` asks the database for its migration number and stops when the status disagrees; the cluster check breaks a real release's migration | - |
 <!-- review-log:end -->
