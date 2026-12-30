@@ -184,12 +184,15 @@ func TestMigration_R1_BookingsSchemaAndConstraints(t *testing.T) {
 	}
 
 	// The down migration stops while a hold is booked. Spec 012's tables
-	// reference bookings, so 000006 goes down first, as migrate would.
+	// reference bookings and spec 015's change them, so 000008 and 000006 go
+	// down first, as migrate would.
+	down8, err := os.ReadFile("../../migrations/000008_experiments.down.sql")
+	must(err)
 	down6, err := os.ReadFile("../../migrations/000006_events.down.sql")
 	must(err)
 	down, err := os.ReadFile("../../migrations/000005_bookings.down.sql")
 	must(err)
-	if got := failsIn(t, tx, string(down6)+string(down)); got != check {
+	if got := failsIn(t, tx, string(down8)+string(down6)+string(down)); got != check {
 		t.Errorf("down migration over a booked hold: code %q, want %q", got, check)
 	}
 	// Deleting the hotel cascades through holds to bookings.

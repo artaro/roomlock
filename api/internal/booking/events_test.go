@@ -161,8 +161,12 @@ func TestMigration_R1_EventsSchemaAndConstraints(t *testing.T) {
 			outbox, mails, stats, processed)
 	}
 
+	// Spec 015's migration changes processed_events, so it goes down first.
+	down8, err := os.ReadFile("../../migrations/000008_experiments.down.sql")
+	must(err)
 	down, err := os.ReadFile("../../migrations/000006_events.down.sql")
 	must(err)
+	exec(string(down8))
 	exec(string(down))
 	var left int
 	must(tx.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE tablename IN
