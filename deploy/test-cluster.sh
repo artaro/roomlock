@@ -63,6 +63,7 @@ as() { KUBECONFIG=$work/deployer-$1 kubectl "${@:2}"; } # as <environment>: its 
 # --- setup ----------------------------------------------------------------------
 
 sha=$(git -C "$here" rev-parse HEAD) || exit 1
+[ "$(git -C "$here" rev-parse --is-shallow-repository)" = false ] || die "needs the full git history: git fetch --unshallow"
 step "Images of this checkout"
 build() { docker image inspect "$1" >/dev/null 2>&1 || docker build -q -t "$1" "${@:2}"; }
 build "ghcr.io/artaro/roomlock-api:$sha" "$here/../api" & api=$!

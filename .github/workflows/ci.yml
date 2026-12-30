@@ -342,6 +342,8 @@ jobs:
     if: needs.changes.outputs.deploy == 'true'
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # its releases compare versions by history
       - name: Install kubectl
         run: |
           deploy/install-kubectl.sh "$RUNNER_TEMP/bin"
