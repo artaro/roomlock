@@ -134,10 +134,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		DB:     pool,
 		Hotels: hotels,
 
-		Auth:         auth.Service{Repository: accounts, Hasher: hasher},
-		CookieSecure: cfg.CookieSecure,
-		SignInLimit:  httpapi.NewSignInLimit(),
-		SignUpLimit:  httpapi.NewSignUpLimit(),
+		Auth:          auth.Service{Repository: accounts, Hasher: hasher},
+		CookieSecure:  cfg.CookieSecure,
+		SignInLimit:   httpapi.NewSignInLimit(),
+		SignUpLimit:   httpapi.NewSignUpLimit(),
+		ExposureLimit: httpapi.NewExposureLimit(),
 
 		Holds:    holds,
 		Bookings: bookings,
