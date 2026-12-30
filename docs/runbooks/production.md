@@ -34,7 +34,7 @@ Every step is Art's. Nothing is public before step 6.
    ```
 
    It asks for the values of steps 2 to 4 and doesn't show the secret ones. An empty answer skips that Secret, and running it again asks only for what is missing. Save the kubeconfig that it prints as the secret **`PRODUCTION_KUBECONFIG`** in GitHub's environment `production`.
-6. **Practise a release and a rollback** ([section 2](#2-release-and-roll-back)): release `v0.1.0`, then `v0.1.1`. Roll back to `v0.1.0`, and release `v0.1.1` again by hand. After `v0.1.0`, run section 3's checks, the one for the bucket too.
+6. **Practise a release and a rollback** ([section 2](#2-release-and-roll-back)): release `v0.1.0`, then `v0.1.1`. Roll back to `v0.1.0`, and release `v0.1.1` again by hand. After `v0.1.0`, book a room on the site, because one check needs a booking's event. Then run section 3's checks, the one for the bucket too.
 7. **Practise a restore** ([section 4](#4-restore-a-backup)): `--check` first, then a full one. Put the time that it prints into the spec's section 11.
 8. **Practise an alert.** Send the test alert of [section 5](#5-alerts), and see two messages on Discord. On GitHub, run **Actions → Outside check → Run workflow** with the host `wrong.roomlock.dev`, and see GitHub's email.
 9. **Open.** Create the repository variable **`PRODUCTION_LIVE`** with the value `true` (**Settings → Secrets and variables → Actions → Variables**), which starts the outside check. Then release `v1.0.0`.
