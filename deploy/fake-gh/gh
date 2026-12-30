@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Stands in for GitHub's API in test-release.sh and test-cluster.sh, which put this folder
+# first in PATH. Knows only `gh api` as the release scripts use it. $FAKE_GH is a folder:
+#
+#   <path>.json   the answer to GET <path>, without the query; without a file, GitHub has
+#                 no answer, except that a commit has no statuses
+#   down          GitHub answers nothing at all
+set -euo pipefail
+[ "$1" = api ] || { echo "fake gh: only 'gh api'" >&2; exit 2; }
+shift
+[ ! -e "$FAKE_GH/down" ] || { echo "fake gh: HTTP 503" >&2; exit 1; }
+path="" context=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --paginate) ;;
+    -f) [[ "$2" != context=* ]] || context=${2#context=}; shift ;;
+    -*) echo "fake gh: unknown option $1" >&2; exit 2 ;;
+    # Without filter=all, GitHub leaves out a run's earlier attempts.
+    */jobs\?*filter=all*) path=${1%%\?*} ;;
+    */jobs*) echo "fake gh: this script needs every attempt's jobs" >&2; exit 2 ;;
+    *) path=${1%%\?*} ;;
+  esac
+  shift
+done
+if [ -n "$context" ]; then # POST repos/<repo>/statuses/<sha>
+  file=$FAKE_GH/${path%/statuses/*}/commits/${path##*/}/statuses.json
+  mkdir -p "$(dirname "$file")"
+  [ -e "$file" ] || echo '[]' >"$file"
+  jq --arg c "$context" --arg t "$(date -u +%FT%TZ)" '[{context: $c, state: "success", created_at: $t}] + .' "$file" >"$file.new"
+  mv "$file.new" "$file"
+elif [ -e "$FAKE_GH/$path.json" ]; then
+  cat "$FAKE_GH/$path.json"
+elif [[ "$path" = */statuses ]]; then
+  echo '[]'
+else
+  echo "fake gh: HTTP 404 for $path" >&2
+  exit 1
+fi

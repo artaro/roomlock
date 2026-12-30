@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Checks one environment, staging or production. Each check is named "007 Rn: …" so
-# scripts/check_spec_tests.py can find it (007 R23). Three modes, each running only what
+# scripts/check_spec_tests.py can find it (007 R23). Four modes, each running only what
 # its credential can run (007 section 6.8):
 #
 #   verify.sh <environment> smoke <sha>   public HTTPS only       (deploy, 007 R10)
 #   verify.sh <environment> deployer      the deploy kubeconfig   (after a deploy)
+#   verify.sh production github           GitHub's settings       (before and after a release)
 #   verify.sh <environment> admin         k3s admin, on the server (runbook; `sudo` on the server)
 #
 # HOST defaults to the one in the environment's overlay. Exit status: number of failed checks.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: $0 staging|production smoke <sha> | deployer | admin" >&2; exit 2; }
+usage() { echo "usage: $0 staging|production smoke <sha> | deployer | github | admin" >&2; exit 2; }
 ENV=${1:-}
 case "$ENV" in
   staging) other=production ;;
@@ -231,6 +232,32 @@ environment_main_only() {
   gh api "repos/artaro/roomlock/environments/$ENV/deployment-branch-policies" --jq '[.branch_policies[].name] | join(",")' | grep -qx main
 }
 
+# Nobody but Art lets a run have production's credential, and a version tag stays what it is.
+# Needs GH_TOKEN. GitHub shows who may bypass a tag rule only to administrators, so for
+# another token that part isn't checked.
+approved_tags_only() {
+  local repo=repos/artaro/roomlock got ids id bad=0
+  got=$(gh api "$repo/environments/production" | jq -c '{
+    reviewers: [.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].reviewer.login],
+    administrators_bypass: .can_admins_bypass}') || return 1
+  [ "$got" = '{"reviewers":["artaro"],"administrators_bypass":false}' ] || { echo "the environment has $got"; bad=1; }
+  got=$(gh api "$repo/environments/production/deployment-branch-policies" | jq -r '[.branch_policies[] | "\(.type) \(.name)"] | join(", ")') || return 1
+  [ "$got" = "branch main" ] || { echo "these may ask for approval: '$got', want only 'branch main'"; bad=1; }
+
+  ids=$(gh api "$repo/rulesets?targets=tag&per_page=100" | jq -r '.[] | select(.target == "tag" and .enforcement == "active") | .id') || return 1
+  for id in $ids; do
+    got=$(gh api "$repo/rulesets/$id") || return 1
+    if jq -e '(.conditions.ref_name | (.include | any(. == "refs/tags/v*" or . == "~ALL")) and .exclude == [])
+        and ([.rules[].type] | contains(["deletion", "update"])) and (.bypass_actors // []) == []' <<<"$got" >/dev/null; then
+      return $bad
+    fi
+  done
+  echo "no active rule keeps every v* tag from being updated and deleted"
+  return 1
+}
+
+github() { check "017 R8: approved tags only" approved_tags_only; }
+
 deployer() {
   check "007 R5: deployed images are the commit's SHA tags" images_are_sha
   check "007 R5: images have amd64 and arm64 variants" images_multiarch
@@ -247,6 +274,7 @@ deployer() {
   check "014 R10: a visitor can't choose the request ID" visitor_cannot_choose_id
   check "007 R16: deployer can deploy and nothing more" deployer_scope
   check "007 R16: environment accepts main only" environment_main_only
+  if [ "$ENV" = production ]; then github; fi
 }
 
 # --- admin (R17, R18, R20, R21), on the server --------------------------------
@@ -455,6 +483,7 @@ admin() {
 case "${1:-}" in
   smoke) [ -n "${2:-}" ] || usage; smoke "$2" ;;
   deployer) deployer ;;
+  github) [ "$ENV" = production ] || usage; github ;;
   admin)
     kubectl() { k3s kubectl "$@"; }
     admin
