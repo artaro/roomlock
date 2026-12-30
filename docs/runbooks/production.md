@@ -21,7 +21,7 @@ Every step is Art's. Nothing is public before step 6.
    2. In its **Settings**, under **Bucket lock rules**, add a rule for the whole bucket: keep objects for **30 days**.
    3. Under **Object lifecycle rules**, add a rule for the whole bucket: delete objects after **31 days**.
    4. On R2's overview, next to **API Tokens**, select **Manage** and create a token: **Object Read & Write**, for this bucket only, without an end date. That permission can't change the lock. Keep the page with the access key ID, the secret access key and the endpoint open for step 5.
-3. **The key that opens the backups.** On your own computer, install [`age`](https://github.com/FiloSottile/age#installation) and run `age-keygen`. Save the whole output in a password manager, and once more somewhere else. **Without the line `AGE-SECRET-KEY-1...`, no backup can ever be opened.** Never put it on the server or on GitHub. The server gets only the public key, `age1...`.
+3. **The key that opens the backups.** On your own computer, install [`age`](https://github.com/FiloSottile/age#installation) and run `age-keygen`. Save the whole output in a password manager, and once more somewhere else. **Without the line `AGE-SECRET-KEY-...`, no backup can ever be opened.** Never put it on the server or on GitHub. The server gets only the public key, `age1...`, which is one very long line.
 4. **Discord and GitHub.**
    1. In a private Discord channel: **Edit channel → Integrations → Webhooks → New webhook**, then copy its URL. Anyone with this URL can write to the channel.
    2. GitHub, **Settings → Environments → New environment `production`**: required reviewer **artaro**, no bypass for administrators, and only the branch `main`.

@@ -27,12 +27,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 key=""
 if [ "$mode" != list ]; then
   if [ -t 0 ]; then
-    read -rsp "Private key (AGE-SECRET-KEY-1...), not shown: " key
+    read -rsp "Private key (AGE-SECRET-KEY-...), not shown: " key
     echo
   else
-    key=$(grep -m 1 '^AGE-SECRET-KEY-1' || true) # age's key file has comments too
+    key=$(grep -m 1 '^AGE-SECRET-KEY-' || true) # age's key file has comments too
   fi
-  [[ "$key" =~ ^AGE-SECRET-KEY-1[0-9A-Z]+$ ]] || { echo "that isn't an age private key; nothing changed" >&2; exit 1; }
+  [[ "$key" =~ ^AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]+$ ]] || { echo "that isn't an age private key; nothing changed" >&2; exit 1; }
 fi
 
 remote_dir=/tmp/roomlock-restore

@@ -108,8 +108,9 @@ for pair in "$@"; do
     [ -z "$answer" ] || values+=("RCLONE_CONFIG_R2_ACCESS_KEY_ID: \"$answer\"")
     [ -z "$answer" ] || ask "R2 secret access key (not shown)" '[0-9a-f]{64}' hidden
     [ -z "$answer" ] || values+=("RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: \"$answer\"")
-    # Hidden, because someone may paste the private key by mistake.
-    [ -z "$answer" ] || ask "age PUBLIC key (not shown)" 'age1[02-9ac-hj-np-z]{58}' hidden
+    # Hidden, because someone may paste the private key by mistake. Since version 1.4, age
+    # makes post-quantum keys, which are about 2,000 characters long.
+    [ -z "$answer" ] || ask "age PUBLIC key (not shown)" 'age1[02-9ac-hj-np-z]{58}|age1pq1[02-9ac-hj-np-z]{1900,2000}' hidden
     if [ -n "$answer" ]; then
       create_secret "$ns" backup "${values[@]}" "AGE_RECIPIENT: \"$answer\""
     else
