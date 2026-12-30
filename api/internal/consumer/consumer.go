@@ -22,10 +22,12 @@ import (
 
 // Consumer names (processed_events.consumer) and their consumer groups.
 const (
-	NameEmail      = "email"
-	NameAnalytics  = "analytics"
-	GroupEmail     = "roomlock-email"
-	GroupAnalytics = "roomlock-analytics"
+	NameEmail        = "email"
+	NameAnalytics    = "analytics"
+	NameExperiments  = "experiments" // spec 015
+	GroupEmail       = "roomlock-email"
+	GroupAnalytics   = "roomlock-analytics"
+	GroupExperiments = "roomlock-experiments"
 )
 
 // Back-off and shutdown limits of spec 012 R10 and section 6.5.
@@ -62,7 +64,7 @@ func NewClient(brokers []string, topic, group string, extra ...kgo.Opt) (*kgo.Cl
 
 // Consumer runs one consumer group's loop.
 type Consumer struct {
-	Name   string // NameEmail or NameAnalytics
+	Name   string // NameEmail, NameAnalytics or NameExperiments
 	Client *kgo.Client
 	Pool   *pgxpool.Pool
 	Effect Effect
@@ -76,8 +78,8 @@ type Consumer struct {
 
 	// after waits between retries; tests replace it to record the waits.
 	after func(time.Duration) <-chan time.Time
-	// clock is time.Now and pollLimit the constant, unless a test sets them.
-	clock     func() time.Time
+	// Clock is time.Now and pollLimit the constant, unless a test sets them.
+	Clock     func() time.Time
 	pollLimit time.Duration
 	moved     atomic.Pointer[time.Time] // when the loop last moved; keeps the monotonic clock
 }
@@ -102,8 +104,8 @@ func Healthz(consumers ...*Consumer) http.Handler {
 }
 
 func (c *Consumer) now() time.Time {
-	if c.clock != nil {
-		return c.clock()
+	if c.Clock != nil {
+		return c.Clock()
 	}
 	return time.Now()
 }

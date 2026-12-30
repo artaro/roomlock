@@ -19,6 +19,7 @@ type fakeExperiments struct {
 	assignments []experiment.Assignment
 	list        []experiment.Experiment
 	one         experiment.Experiment
+	result      experiment.Result
 	err         error
 }
 
@@ -34,6 +35,9 @@ func (f *fakeExperiments) List(context.Context) ([]experiment.Experiment, error)
 }
 func (f *fakeExperiments) Stop(context.Context, string, time.Time) (experiment.Experiment, error) {
 	return f.one, f.err
+}
+func (f *fakeExperiments) Results(context.Context, string, time.Time) (experiment.Result, error) {
+	return f.result, f.err
 }
 
 // experimentRouter is a router with a fake guest and a fake admin session.
@@ -87,12 +91,25 @@ func experimentContractCases(t *testing.T) []contractCase {
 		admin           = "/admin/experiments"
 		stop            = "/admin/experiments/{key}/stop"
 		stopURL         = "/admin/experiments/price-display/stop"
+		results         = "/admin/experiments/{key}/results"
+		resultsURL      = "/admin/experiments/price-display/results"
 	)
+	// One with every value, and one with every null.
+	sample, booked := experiment.Counts{Control: 3841, Treatment: 3841}, experiment.Counts{Control: 262, Treatment: 353}
+	verdict, test := experiment.Judge(50, sample, sample, booked)
+	full := experiment.Result{
+		Experiment: running, Verdict: verdict, Visitors: sample, Booked: 615,
+		ResultAt: &stopped, SplitPValue: experiment.SplitPValue(sample, 50), Test: test,
+	}
+	nobody := experiment.ZTest(sample, experiment.Counts{})
+	noInterval := full
+	noInterval.Test = &nobody
 	h, guest, token := experimentRouter(t, &fakeExperiments{
 		assignments: []experiment.Assignment{{Key: "photo-size", Variant: "treatment"}, {Key: "price-display", Variant: "control"}},
-		list:        []experiment.Experiment{simulated, running}, one: running,
+		list:        []experiment.Experiment{simulated, running}, one: running, result: full,
 	})
-	hEmpty, _, tokenEmpty := experimentRouter(t, &fakeExperiments{one: simulated})
+	hEmpty, _, tokenEmpty := experimentRouter(t, &fakeExperiments{one: simulated, result: experiment.Result{Experiment: simulated, Verdict: experiment.StoppedEarly}})
+	hNobody, _, tokenNobody := experimentRouter(t, &fakeExperiments{result: noInterval})
 	cases := []contractCase{
 		{"assignments: two", assignmentsPath, h, assignments(testVisitor), 200},
 		{"assignments: none", assignmentsPath, hEmpty, assignments(testVisitor), 200},
@@ -111,6 +128,12 @@ func experimentContractCases(t *testing.T) []contractCase {
 		{"stop: bad key", stop, h, authed("POST", "/admin/experiments/ab/stop", token), 400},
 		{"stop: no cookie", stop, h, authed("POST", stopURL, ""), 401},
 		{"stop: guest", stop, h, authed("POST", stopURL, guest), 403},
+		{"results: a verdict", results, h, authed("GET", resultsURL, token), 200},
+		{"results: nothing to show", results, hEmpty, authed("GET", resultsURL, tokenEmpty), 200},
+		{"results: nobody booked", results, hNobody, authed("GET", resultsURL, tokenNobody), 200},
+		{"results: bad key", results, h, authed("GET", "/admin/experiments/ab/results", token), 400},
+		{"results: no cookie", results, h, authed("GET", resultsURL, ""), 401},
+		{"results: guest", results, h, authed("GET", resultsURL, guest), 403},
 	}
 	failing := func(err error) (http.Handler, string) {
 		h, _, admin := experimentRouter(t, &fakeExperiments{err: err})
@@ -119,7 +142,8 @@ func experimentContractCases(t *testing.T) []contractCase {
 	h, token = failing(experiment.ErrNotFound)
 	cases = append(cases,
 		contractCase{"exposure: unknown", exposures, h, expose("price-display", testVisitor), 404},
-		contractCase{"stop: unknown", stop, h, authed("POST", stopURL, token), 404})
+		contractCase{"stop: unknown", stop, h, authed("POST", stopURL, token), 404},
+		contractCase{"results: unknown", results, h, authed("GET", resultsURL, token), 404})
 	h, _ = failing(experiment.ErrStopped)
 	cases = append(cases, contractCase{"exposure: stopped", exposures, h, expose("price-display", testVisitor), 409})
 	h, token = failing(experiment.ErrKeyTaken)
@@ -130,7 +154,8 @@ func experimentContractCases(t *testing.T) []contractCase {
 		contractCase{"exposure: database error", exposures, h, expose("price-display", testVisitor), 500},
 		contractCase{"create: database error", admin, h, postExperiment(token, experimentBody), 500},
 		contractCase{"experiments: database error", admin, h, authed("GET", admin, token), 500},
-		contractCase{"stop: database error", stop, h, authed("POST", stopURL, token), 500})
+		contractCase{"stop: database error", stop, h, authed("POST", stopURL, token), 500},
+		contractCase{"results: database error", results, h, authed("GET", resultsURL, token), 500})
 }
 
 // Spec 015 section 6.3: the endpoints match the contract (0.10.0), never let
@@ -157,6 +182,8 @@ func TestContract_R7_ExperimentEndpoints(t *testing.T) {
 		{"unknown variant", "GET", "/experiments/assignments", `{"data":[{"experimentKey":"price-display","variant":"b"}]}`},
 		{"visitor returned", "GET", "/experiments/assignments", `{"data":[{"experimentKey":"price-display","variant":"control","visitorId":"x"}]}`},
 		{"simulated missing", "POST", "/admin/experiments/{key}/stop", `{"data":{` + good + `,"stoppedAt":null}}`},
+		{"results with one variant's bookings", "GET", "/admin/experiments/{key}/results", `{"data":{"experiment":{` + good + `,"simulated":false,"stoppedAt":null},` +
+			`"verdict":"collecting","visitors":{"control":1,"treatment":1},"booked":1,"bookedControl":1,"resultAt":null,"splitPValue":1,"test":null}}`},
 		{"stoppedAt missing", "POST", "/admin/experiments/{key}/stop", `{"data":{` + good + `,"simulated":false}}`},
 	} {
 		t.Run("rejects "+tc.name, func(t *testing.T) {

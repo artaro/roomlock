@@ -1,5 +1,5 @@
-# The event worker (spec 012 R21): the API image running /worker, with the email and
-# analytics consumers. Only Prometheus connects to it. It exits at startup when
+# The event worker (spec 012 R21): the API image running /worker, with the email,
+# analytics and experiments (spec 015) consumers. Only Prometheus connects to it. It exits at startup when
 # KAFKA_BROKERS is bad (R16), which fails the deploy's rollout.
 # Where Prometheus finds every pod of the worker, both of them during a deploy (spec 014).
 apiVersion: v1

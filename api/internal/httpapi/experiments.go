@@ -20,6 +20,7 @@ type ExperimentService interface {
 	Create(ctx context.Context, in experiment.CreateInput, now time.Time) (experiment.Experiment, error)
 	List(ctx context.Context) ([]experiment.Experiment, error)
 	Stop(ctx context.Context, key string, now time.Time) (experiment.Experiment, error)
+	Results(ctx context.Context, key string, now time.Time) (experiment.Result, error)
 }
 
 type assignmentJSON struct {
@@ -175,5 +176,57 @@ func stopExperiment(logger *slog.Logger, svc ExperimentService, now func() time.
 			return
 		}
 		writeJSON(w, http.StatusOK, dataBody{Data: toExperimentJSON(e)})
+	}
+}
+
+type experimentResultJSON struct {
+	Experiment  experimentJSON      `json:"experiment"`
+	Verdict     experiment.Verdict  `json:"verdict"`
+	Visitors    variantCountsJSON   `json:"visitors"`
+	Booked      int                 `json:"booked"`
+	ResultAt    *string             `json:"resultAt"`
+	SplitPValue *float64            `json:"splitPValue"`
+	Test        *experimentTestJSON `json:"test"`
+}
+
+type experimentTestJSON struct {
+	Control    variantResultJSON `json:"control"`
+	Treatment  variantResultJSON `json:"treatment"`
+	Difference float64           `json:"difference"`
+	Low        *float64          `json:"low"`
+	High       *float64          `json:"high"`
+	PValue     float64           `json:"pValue"`
+}
+
+type variantResultJSON struct {
+	Visitors int     `json:"visitors"`
+	Booked   int     `json:"booked"`
+	Rate     float64 `json:"rate"`
+}
+
+// getExperimentResults is GET /admin/experiments/{key}/results (R11 to R14).
+func getExperimentResults(logger *slog.Logger, svc ExperimentService, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := chi.URLParam(r, "key")
+		if err := experiment.ValidateKey(key); err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		res, err := svc.Results(r.Context(), key, now())
+		if err != nil {
+			writeExperimentError(w, r, logger, "read experiment results", err)
+			return
+		}
+		out := experimentResultJSON{
+			Experiment: toExperimentJSON(res.Experiment), Verdict: res.Verdict, Visitors: variantCountsJSON(res.Visitors),
+			Booked: res.Booked, ResultAt: timestamp(res.ResultAt), SplitPValue: res.SplitPValue,
+		}
+		if t := res.Test; t != nil {
+			out.Test = &experimentTestJSON{
+				Control: variantResultJSON(t.Control), Treatment: variantResultJSON(t.Treatment),
+				Difference: t.Difference, Low: t.Low, High: t.High, PValue: t.PValue,
+			}
+		}
+		writeJSON(w, http.StatusOK, dataBody{Data: out})
 	}
 }

@@ -64,7 +64,8 @@ groups:
           scalar(sum(redpanda_kafka_max_offset{redpanda_topic="booking-events"}))
           - (sum by (redpanda_group) (redpanda_kafka_consumer_group_committed_offset{redpanda_topic="booking-events"})
           or label_replace(vector(0), "redpanda_group", "roomlock-email", "", "")
-          or label_replace(vector(0), "redpanda_group", "roomlock-analytics", "", ""))
+          or label_replace(vector(0), "redpanda_group", "roomlock-analytics", "", "")
+          or label_replace(vector(0), "redpanda_group", "roomlock-experiments", "", ""))
       - alert: ConsumerLagging
         expr: roomlock:consumer_lag_events > 0
         for: 10m

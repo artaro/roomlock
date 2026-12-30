@@ -91,6 +91,7 @@ func NewRouter(d Deps) http.Handler {
 		r.Post("/experiments", createExperiment(logger, d.Experiments, d.Now))
 		r.Get("/experiments", listExperiments(logger, d.Experiments))
 		r.Post("/experiments/{key}/stop", stopExperiment(logger, d.Experiments, d.Now))
+		r.Get("/experiments/{key}/results", getExperimentResults(logger, d.Experiments, d.Now))
 	})
 
 	// Spec 015: what the web app asks for any visitor, signed in or not.

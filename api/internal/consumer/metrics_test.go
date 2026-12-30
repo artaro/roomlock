@@ -110,7 +110,7 @@ func TestWorker_R6_Healthz(t *testing.T) {
 	run := func(t *testing.T, c *Consumer, clock *fakeClock, addrs []string, topic string) (http.Handler, *logBuffer) {
 		t.Helper()
 		logger, logs := newLogger()
-		c.Logger, c.clock = logger, clock.now
+		c.Logger, c.Clock = logger, clock.now
 		cl, err := NewClient(addrs, topic, "g-"+uniq(), groupOpts...)
 		if err != nil {
 			t.Fatal(err)
@@ -213,7 +213,7 @@ func TestWorker_R6_Healthz(t *testing.T) {
 			return nil
 		}
 		other := analyticsConsumer() // its loop always moves
-		other.clock = clock.now
+		other.Clock = clock.now
 		run(t, c, clock, cluster.ListenAddrs(), topic)
 		t.Cleanup(func() { close(release) }) // before run's own cleanup, which waits for the loop
 		h := Healthz(other, c)
