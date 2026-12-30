@@ -388,4 +388,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #196 | 017 | nit | design-gap | A deploy that changes two middlewares can still answer 404 when the Ingress follows within Traefik's 2-second throttle | `deploy.sh` waits 3 seconds between the two, and the check now changes two middlewares | - |
 | #202 | 016 | - | none | Review 1, light and security: no findings | - | - |
 | #204 | 007 | - | none | Light review: no findings | - | - |
+| #207 | 016 | nit | test-robustness | `'016 R2: unchanged page when in doubt'` never has a price on screen, so its check that no exposure is sent can't fail | The test's window is tall enough to show every price, and it now fails when the page reports without a variant | P10 |
 <!-- review-log:end -->

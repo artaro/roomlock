@@ -197,6 +197,8 @@ test("016 R2: the variant is in the first HTML", async ({ request }) => {
 });
 
 test("016 R2: unchanged page when in doubt", async ({ page, context }) => {
+  // Every price is on screen, so an exposure would be sent if one could be.
+  await page.setViewportSize({ width: 1280, height: 3000 });
   const layout = () =>
     rooms(page).evaluateAll((rows) =>
       rows.map((r) =>
