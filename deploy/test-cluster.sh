@@ -767,6 +767,7 @@ check "017 R12: live changed" live_changed
 
 # --- R13 --------------------------------------------------------------------------
 
+ended() { kubectl -n roomlock-production get job "$1" -o jsonpath='{.status.conditions[*].type}' | grep -qE 'Complete|Failed'; }
 # backup_of <database> <name> [lines of shell]: a backup as the CronJob makes it, of another
 # database of the same server, after those lines. Tried once, without the CronJob's retry.
 backup_of() {
@@ -779,7 +780,8 @@ job["spec"]["backoffLimit"] = 0
 container = job["spec"]["template"]["spec"]["containers"][0]
 container["command"] = ["bash", "-c", "DATABASE_URL=${DATABASE_URL/\\/roomlock\\?//%s?}\n%s\nexec backup" % (os.environ["DB"], os.environ["LINES"])]
 json.dump(job, sys.stdout)' | kubectl -n roomlock-production apply -f - >/dev/null || return 2
-  until_ok 120 kubectl -n roomlock-production wait --for=condition=Complete "job/$2" --timeout=1s || code=1
+  until_ok 120 ended "$2"
+  kubectl -n roomlock-production wait --for=condition=Complete "job/$2" --timeout=1s >/dev/null 2>&1 || code=1
   kubectl -n roomlock-production logs "job/$2" 2>&1
   return $code
 }
