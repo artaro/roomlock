@@ -358,4 +358,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #183 | 016 | nit | spec-accuracy | Review 2: 6.2 says Reserve wraps today between 640 and 853 px, but that stops between 800 and 810 px | 6.2 says from 640 to about 800 px | - |
 | #183 | 016 | nit | spec-accuracy | Review 2: section 8 still calls the page without an experiment the control, which R2 now makes today's page | Section 8 says today's page | - |
 | #184 | 015 | should-fix | missing-edge-test | Every exposure and every checked plan in the HTTP tests uses a 50% split, so storing exposures at a fixed 50%, or swapping the two planned numbers, passes every test | The tests use a 10% split, and each of the two mistakes now fails one | P10 |
+| #184 | 015 | - | none | Review 2, of the fix for review 1's finding: no findings | - | - |
 <!-- review-log:end -->
