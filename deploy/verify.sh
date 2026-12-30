@@ -79,11 +79,15 @@ images_are_sha() {
 }
 
 images_multiarch() {
-  local sha name
+  local sha name arch platforms
   sha=$(live_sha)
   for name in api web migrate; do
-    docker buildx imagetools inspect "ghcr.io/artaro/roomlock-$name:$sha" | grep -q 'linux/arm64' || { echo "$name: no arm64"; return 1; }
-    docker buildx imagetools inspect "ghcr.io/artaro/roomlock-$name:$sha" | grep -q 'linux/amd64' || { echo "$name: no amd64"; return 1; }
+    # Not a pipe into `grep -q`: grep stops reading at the first match, and then buildx,
+    # which is still writing, sometimes fails.
+    platforms=$(docker buildx imagetools inspect "ghcr.io/artaro/roomlock-$name:$sha") || { echo "$name: can't read its image"; return 1; }
+    for arch in arm64 amd64; do
+      grep -q "linux/$arch" <<<"$platforms" || { echo "$name: no $arch"; return 1; }
+    done
   done
 }
 
