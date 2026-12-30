@@ -350,4 +350,11 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #176 | 007 | nit | test-robustness | Review 2: the self-test's search takes an import of `../api/client` inside `web/src/lib/` for the Go app's folder, so a correct change would fail CI | The search keeps only paths that exist from the repository's root | - |
 | #182 | 015 | should-fix | concurrency | Migration `000008` locks `bookings` before `processed_events`, the reverse of the email consumer, so a booking email during the deploy can deadlock it and leave the schema dirty | `bookings` is changed last, and `TestMigration_R1_NoDeadlockWithTheWorker` stops a worker between its two locks, for up and down | - |
 | #182 | 015 | - | none | Review 2, of the fix for review 1's finding: no findings | - | - |
+| #183 | 016 | should-fix | spec-accuracy | 6.2 says both variants take the same space, but from 640 to 853 px the longer line moves the price and pushes Reserve under it; R3 checks only 375 and 1280 px | Both variants hold the same three lines, invisible in the control; compared at 16 widths, and tested at 7 | - |
+| #183 | 016 | nit | missing-edge-test | No test for a failed exposure staying silent (R4), the ID in the web's log lines (R8), or no-store and noindex (R10) | Three tests added to section 8 | P10 |
+| #183 | 016 | nit | design-gap | The experiment form's ranges and error texts aren't stated, nor which field shows the sum rule | Table in 6.3 | P2 |
+| #183 | 016 | nit | spec-accuracy | Without JavaScript the hotel page shows only its skeleton, not the variant | Section 5 corrected | - |
+| #183 | 016 | nit | reproducibility | 015's exposure measurement sends 100 from one address, which R6 now refuses after 20 | PR 1 gives each request its own address (6.2) | P4 |
+| #183 | 016 | nit | spec-accuracy | Review 2: 6.2 says Reserve wraps today between 640 and 853 px, but that stops between 800 and 810 px | 6.2 says from 640 to about 800 px | - |
+| #183 | 016 | nit | spec-accuracy | Review 2: section 8 still calls the page without an experiment the control, which R2 now makes today's page | Section 8 says today's page | - |
 <!-- review-log:end -->
