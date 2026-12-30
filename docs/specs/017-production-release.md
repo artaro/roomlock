@@ -428,7 +428,7 @@ The runbook's checklist. Every step is Art's:
 - **Many accounts could hold many rooms.** 021 allows an address 120 new accounts a day, and 009 limits the holds of each. The seed has 1.6 million room-nights.
 - **Between 016's PR 2 and PR 5, staging sets the visitor ID without asking.** Art allowed that on 2026-12-30.
 
-- **[BLOCKING]** May it use Art's Cloudflare account for backups (R14) and a Discord webhook for alerts (R16)? The spec assumes both.
+No [BLOCKING] questions.
 
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P9, P10, P11):
 
@@ -451,4 +451,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 ## Changelog
 
 - 2026-12-30: Draft created and opened for review.
-- 2026-12-30: Art chose a public production site beside staging.
+- 2026-12-30: Art chose a public production site beside staging, Cloudflare R2 for backups and Discord for alerts.
