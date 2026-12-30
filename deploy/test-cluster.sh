@@ -684,7 +684,7 @@ failed_release() {
   state_is "$sha $sha"
 
   # Data for the restore below, which every stored backup has: two visitors, one of them
-  # in two experiments, their bookings, and an experiment that runs.
+  # in two experiments, their bookings, an experiment that runs, and someone signed in.
   production_sql "INSERT INTO users (email, password_hash) VALUES ('visitor@example.com', 'x');
     INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, status, expires_at, idempotency_key)
       SELECT id, 1, current_date + 9, current_date + 10, 1, 1, 'booked', now() + interval '1 minute', 'x' FROM users;
@@ -694,7 +694,8 @@ failed_release() {
       VALUES ('one', 'x', 50, 1000, 100, 100, 100, now()), ('two', 'x', 50, 1000, 100, 100, 100, now());
     INSERT INTO experiment_exposures SELECT id, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'control', now() FROM experiments;
     INSERT INTO experiment_exposures SELECT max(id), 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'treatment', now() FROM experiments;
-    INSERT INTO visitor_bookings VALUES (gen_random_uuid(), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now())" >/dev/null || return 1
+    INSERT INTO visitor_bookings VALUES (gen_random_uuid(), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now());
+    INSERT INTO sessions (token_hash, user_id, expires_at) SELECT sha256('x'), id, now() + interval '7 days' FROM users" >/dev/null || return 1
 
   failed_migration || bad=1
   must_work release "$second" "$sha $sha"
@@ -892,8 +893,8 @@ restore_works() {
   # The withdrawn ID is nowhere, its records are, and one visitor is still one.
   out=$(production_sql "SELECT concat_ws(' ', (SELECT count(*) FROM experiment_exposures), (SELECT count(DISTINCT substr(visitor_id::text, 1)) FROM experiment_exposures),
     (SELECT count(*) FROM visitor_bookings b JOIN experiment_exposures e USING (visitor_id)), (SELECT count(*) FROM bookings WHERE visitor_id IS NULL),
-    (SELECT count(*) FROM experiment_exposures WHERE substr(visitor_id::text, 15, 1) <> '8'), (SELECT count(*) FROM experiments WHERE stopped_at IS NULL))")
-  [ "$out" = "3 2 2 1 0 0" ] || { echo "exposures, visitors, their bookings, bookings without an ID, visitors' own IDs, running experiments: $out"; bad=1; }
+    (SELECT count(*) FROM experiment_exposures WHERE substr(visitor_id::text, 15, 1) <> '8'), (SELECT count(*) FROM experiments WHERE stopped_at IS NULL), (SELECT count(*) FROM sessions))")
+  [ "$out" = "3 2 2 1 0 0 0" ] || { echo "exposures, visitors, their bookings, bookings without an ID, visitors' own IDs, running experiments, sessions: $out"; bad=1; }
   [ "$(production_sql "SELECT count(*) FROM job_runs WHERE last_success_at > now() - interval '10 minutes'")" = 2 ] || { echo "the jobs look stale"; bad=1; }
   [ "$(kubectl -n roomlock-production get cronjob -o jsonpath='{.items[*].spec.suspend}')" = "false false" ] || { echo "a job is still paused"; bad=1; }
   [ -z "$(kubectl -n roomlock-production get pod restore --ignore-not-found -o jsonpath='{.metadata.deletionTimestamp}{.metadata.name}' | grep -x restore)" ] || { echo "the pod with the decrypted copy is still there"; bad=1; }
@@ -925,12 +926,18 @@ alerts_on_discord() {
   [ "$(messages | grep -c 'Alerting works')" = 1 ] || { echo "'Alerting works' came $(messages | grep -c 'Alerting works') times"; bad=1; }
   # An alert of the other environment's pod, and then a real one of production's.
   kubectl -n roomlock-production exec alertmanager-0 -- amtool alert add MemoryNearLimit namespace=roomlock-staging pod=api-1 --alertmanager.url=http://localhost:9093 || bad=1
+  # One that began long ago and ends now: its last message has the time of the end.
+  kubectl -n roomlock-production exec alertmanager-0 -- amtool alert add TestAlert --alertmanager.url=http://localhost:9093 \
+    --start=2001-01-01T03:17:00Z --end="$(date -u -d '+30 seconds' +%Y-%m-%dT%H:%M:%SZ)" || bad=1
   production_sql "UPDATE job_runs SET last_success_at = now() - interval '2 hours 1 second' WHERE job = 'backup'"
   start=$(date +%s)
   until_ok 120 message_after "$start" "🔴 BackupStale" || { echo "no message within 2 minutes that the alert fires"; bad=1; }
   production_sql "UPDATE job_runs SET last_success_at = now() WHERE job = 'backup'"
   start=$(date +%s)
   until_ok 120 message_after "$start" "🟢 BackupStale is over" || { echo "no message within 2 minutes that the alert has ended"; bad=1; }
+  until_ok 60 message_after 0 "🟢 TestAlert is over" || { echo "no message that the test alert has ended"; bad=1; }
+  message_after 0 "🔴 TestAlert" | grep -F "Since 2001-01-01 03:17 UTC" >/dev/null || { echo "a new alert doesn't say when it began"; bad=1; }
+  message_after 0 "🟢 TestAlert is over" | grep -F "Over since $(date -u +%Y-%m-%d)" >/dev/null || { echo "an alert that is over doesn't say when it ended"; bad=1; }
   if messages | grep -E "staging|MemoryNearLimit"; then echo "Art was told about staging"; bad=1; fi
   messages
   return $bad

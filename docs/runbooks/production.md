@@ -92,7 +92,11 @@ deploy/restore.sh ubuntu@<server ip> [name]           # replaces the database
 
 Without a name it takes the newest backup. It asks for the private key and doesn't show or store it.
 
-**What is lost:** everything since the backup, so at most about an hour with the newest one. Visitors get new experiment IDs, and running experiments stop.
+**What is lost:** everything since the backup, so at most about an hour with the newest one. Everyone has to sign in again, visitors get new experiment IDs, and running experiments stop. Someone who stopped being an admin since the backup is one again, so look who is, on the server:
+
+```bash
+sudo k3s kubectl -n roomlock-production exec postgres-0 -c postgres -- psql -U postgres -d roomlock -c "SELECT email FROM users WHERE role = 'admin'"
+```
 
 **When it fails,** it says at which step. Before "Pause the jobs and stop the site", nothing has changed. After that, it starts the site again by itself. Running it again is safe.
 

@@ -130,10 +130,11 @@ if [ "$has" -lt "$needs" ]; then
   k exec restore -c migrate -- sh -c 'migrate -path /migrations -database "$RESTORE_URL" up'
 fi
 
-step "Unlink every visitor, and stop the experiments"
+step "Unlink every visitor, sign everyone out, and stop the experiments"
 # Visitors may have withdrawn their ID since (R24), and the backup doesn't know who. The
 # records stay, under a random ID that nobody has. A running experiment would count
-# returning visitors twice. The jobs' times start again, as after a migration.
+# returning visitors twice. A session that someone has ended since, perhaps because its
+# cookie was stolen, would work again, so everyone signs in again. The jobs' times start again, as after a migration.
 copy_sql <<'SQL'
 BEGIN;
 CREATE TEMP TABLE old ON COMMIT DROP AS
@@ -143,6 +144,7 @@ UPDATE experiment_exposures e SET visitor_id = o.unlinked_id FROM old o WHERE e.
 UPDATE visitor_bookings b SET visitor_id = o.unlinked_id, event_id = gen_random_uuid()
 FROM old o WHERE b.visitor_id = o.visitor_id;
 UPDATE bookings SET visitor_id = NULL WHERE visitor_id IS NOT NULL;
+DELETE FROM sessions;
 UPDATE experiments SET stopped_at = greatest(now(), started_at) WHERE stopped_at IS NULL;
 UPDATE job_runs SET last_success_at = now();
 COMMIT;

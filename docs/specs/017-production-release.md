@@ -258,7 +258,7 @@ The default seed took 1.6 s within 256 MiB. With 20,000 more accounts, 31 days t
 
 **`restore.sh <ssh-target> [name]`** runs from Art's computer over SSH, and uses the newest backup by default:
 
-1. Download it on the server, decrypt it, and restore it into `roomlock_restore`. The private key only goes through a pipe. Unlink every visitor ID in it, of any age (6.6), because some may have been withdrawn since. Stop every running experiment in it, because returning visitors would count twice. Run the live version's migrations if the backup's schema is older. **With `--check`, stop here, print the counts and drop it.**
+1. Download it on the server, decrypt it, and restore it into `roomlock_restore`. The private key only goes through a pipe. Unlink every visitor ID in it, of any age (6.6), because some may have been withdrawn since. Stop every running experiment in it, because returning visitors would count twice. Delete every session, or a signed-out cookie would work again. Run the live version's migrations if the backup's schema is older. **With `--check`, stop here, print the counts and drop it.**
 2. Pause the CronJobs, stop `web`, `api` and `worker`, and close the other connections.
 3. In one transaction, rename `roomlock` to `roomlock_before_<time>`, and `roomlock_restore` to `roomlock`.
 4. Start everything again and smoke-test.
@@ -366,7 +366,7 @@ IDs over 180 days old after /daily: 0. Time: 180 ms for /daily, under 1 ms for o
 
 ### 6.7 Alerts and the outside check
 
-Alertmanager (`prom/alertmanager:v0.34.1`) runs only in production. It groups by alert name and repeats after 12 hours. An alert that always fires makes the daily message.
+Alertmanager (`prom/alertmanager:v0.34.1`) runs only in production. It groups by alert name and repeats after 12 hours.
 
 Only R17's workflow notices a dead server. GitHub may start scheduled runs late, and stops them after 60 days without a commit. The schedule starts when the repository variable `PRODUCTION_LIVE` is `true`.
 
@@ -432,7 +432,7 @@ The runbook's checklist. Every step is Art's:
 | R24 | 015's results before and after, with several visitors in the second that fills the sample; 179, 180 and 181 days; run twice; `sim-` experiments | `TestDaily_R24_ResultsStay` | A count changes, or old rows get a new ID every day |
 | R25 | The banner, and 6.6's three states | `'017 R25: no axe violations'`, `check_first_load_js.py` | A state isn't accessible, or `/search` is over 170 kB |
 
-**Isolation (P11).** R7, R8 and R10 run in `deploy/test-release.sh`, R18 in `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` changes no data. Its `bucket` check stores one small file.
+**Isolation (P11).** R7, R8 and R10 run in `deploy/test-release.sh`, R18 in `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` only stores one small file (`bucket`).
 
 ## 9. Tasks
 

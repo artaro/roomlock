@@ -23,7 +23,7 @@ receivers:
       - webhook_url_file: /etc/alertmanager-discord/webhook-url
         title: '{{ if eq .Status "firing" }}🔴 {{ .CommonLabels.alertname }}{{ else }}🟢 {{ .CommonLabels.alertname }} is over{{ end }}'
         message: |-
-          {{ range .Alerts }}{{ if eq .Status "firing" }}Since{{ else }}Over, since{{ end }} {{ .StartsAt.UTC.Format "2006-01-02 15:04" }} UTC{{ range (.Labels.Remove (stringSlice "alertname")).SortedPairs }}, {{ .Name }} {{ .Value }}{{ end }}
+          {{ range .Alerts }}{{ if eq .Status "firing" }}Since {{ .StartsAt.UTC.Format "2006-01-02 15:04" }}{{ else }}Over since {{ .EndsAt.UTC.Format "2006-01-02 15:04" }}{{ end }} UTC{{ range (.Labels.Remove (stringSlice "alertname")).SortedPairs }}, {{ .Name }} {{ .Value }}{{ end }}
           {{ end }}[What to do](https://github.com/artaro/roomlock/blob/main/docs/runbooks/production.md#5-alerts)
   - name: discord-daily
     discord_configs:
