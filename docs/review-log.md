@@ -384,4 +384,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #192 | 017 | nit | design-gap | Production's first deploy starts Postgres before any network rule exists | `deploy.sh` applies `network.yaml` first; `listed connections only` compares the two creation times | - |
 | #192 | 017 | nit | naming-style | Review 2: two comments and the PR say that the host policy is applied last, but kustomize sorts the issuers and Traefik's settings after it | Both comments and the PR now say that it comes after the priority classes, which is what a deploy needs | - |
 | #192 | 017 | - | none | Review of the merge with `main` after #193: no findings | - | - |
+| #202 | 016 | - | none | Review 1, light and security: no findings | - | - |
 <!-- review-log:end -->
