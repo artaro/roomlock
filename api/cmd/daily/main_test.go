@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -45,7 +46,9 @@ func ownDatabase(t *testing.T) (*pgx.Conn, string) {
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 
-	files, err := filepath.Glob("../../migrations/*.up.sql") // sorted
+	// A release runs these tests on a newer version's schema (spec 017 R10).
+	dir := cmp.Or(os.Getenv("TEST_MIGRATIONS_DIR"), "../../migrations")
+	files, err := filepath.Glob(filepath.Join(dir, "*.up.sql")) // sorted
 	if err != nil || len(files) == 0 {
 		t.Fatalf("migrations: %v, %v", files, err)
 	}

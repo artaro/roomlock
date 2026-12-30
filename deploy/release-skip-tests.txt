@@ -1,0 +1,3 @@
+# Go tests that old-tests.sh skips, because they fail on a newer schema for a reason that
+# doesn't matter in production (spec 017 R10). One a line: the test's name, then why. A
+# release reads this file from main, so a line helps older versions too.

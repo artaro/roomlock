@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -124,7 +125,9 @@ func ownDatabase(t *testing.T) (*pgx.Conn, string) {
 // migrate creates the schema in a test's own database.
 func migrate(t *testing.T, conn *pgx.Conn) {
 	t.Helper()
-	migrations, err := filepath.Glob("../../migrations/*.up.sql") // sorted
+	// A release runs these tests on a newer version's schema (spec 017 R10).
+	dir := cmp.Or(os.Getenv("TEST_MIGRATIONS_DIR"), "../../migrations")
+	migrations, err := filepath.Glob(filepath.Join(dir, "*.up.sql")) // sorted
 	if err != nil || len(migrations) == 0 {
 		t.Fatalf("migrations: %v, %v", migrations, err)
 	}
