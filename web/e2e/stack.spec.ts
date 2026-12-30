@@ -443,8 +443,11 @@ test("017 R20: one trace per page", async ({ request }) => {
   const visit = `visit=${rand()}`;
   const plain = `/login?${visit}`;
   const withTrace = `/signup?${visit}`;
+  // Only the home page has the health check's query.
+  const likeProbe = `/${visit}?probe`;
   await request.get(plain);
   await request.get(withTrace, { headers });
+  await request.get(likeProbe);
   for (const path of [
     `/photos/hotel-01-640.webp?${visit}`,
     `/photos/unknown.webp?${visit}`,
@@ -462,8 +465,10 @@ test("017 R20: one trace per page", async ({ request }) => {
   const spans = await allSpans();
   expect(spans.filter((s) => s.traceId === chosen)).toEqual([]);
   const seen = spans.filter((s) => s.target?.includes(visit));
-  expect(seen.map((s) => s.target).sort()).toEqual([plain, withTrace]);
-  expect(new Set(seen.map((s) => s.traceId)).size).toBe(2);
+  expect(seen.map((s) => s.target).sort()).toEqual(
+    [plain, withTrace, likeProbe].sort()
+  );
+  expect(new Set(seen.map((s) => s.traceId)).size).toBe(3);
   expect(spans.filter((s) => s.target?.startsWith("/?probe"))).toEqual([]);
 });
 

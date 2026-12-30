@@ -15,7 +15,13 @@ const nextConfig: NextConfig = {
     return config;
   },
   // Spec 011 R17: a Server Action is a public endpoint; its forms are tiny.
-  experimental: { serverActions: { bodySizeLimit: "16kb" } },
+  // With a middleware, Next.js first keeps a copy of each body, by default up to
+  // 10 MB, so a few uploads would fill the pod's memory. The copy's limit is
+  // above the actions' own, so that they still refuse a large form themselves.
+  experimental: {
+    serverActions: { bodySizeLimit: "16kb" },
+    middlewareClientMaxBodySize: "32kb",
+  },
   async headers() {
     return [
       // Spec 007 R6: which commit served this response.
