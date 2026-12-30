@@ -359,4 +359,18 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #183 | 016 | nit | spec-accuracy | Review 2: section 8 still calls the page without an experiment the control, which R2 now makes today's page | Section 8 says today's page | - |
 | #184 | 015 | should-fix | missing-edge-test | Every exposure and every checked plan in the HTTP tests uses a 50% split, so storing exposures at a fixed 50%, or swapping the two planned numbers, passes every test | The tests use a 10% split, and each of the two mistakes now fails one | P10 |
 | #184 | 015 | - | none | Review 2, of the fix for review 1's finding: no findings | - | - |
+| #185 | 017 | blocker | security | Staging's deploy credential can create an Ingress for `roomlock.dev` on the shared Traefik, and its longer path wins over production's | An admission policy ties each namespace to its own host, tried with 10 ways around it on k3s; R1 and a test row say so | - |
+| #185 | 017 | should-fix | security | The release workflow and its checks are read from the tagged commit, so an unmerged tag can skip them and a rollback uses an old skip list | The workflow and scripts run from `main`, with the tag as input, and only `main` may ask for approval (R7, R8) | - |
+| #185 | 017 | should-fix | spec-sql-mismatch | Unlinking changes the visitor ID, which orders exposures of the same second, so a final result can change | A new column keeps the order: 0 of 100 simulated results change instead of 10 (6.6) | P1 |
+| #185 | 017 | should-fix | test-robustness | R10's older tests in `cmd/api` create databases from their own migrations, so they never see the newer schema | Those tests read the migrations from `TEST_MIGRATIONS_DIR`, set to the newer version's, and R10's test has such a case | - |
+| #185 | 017 | should-fix | design-gap | A restore brings back withdrawn visitor IDs, and the replaced database is kept without an end date | The restore unlinks every ID, `/daily` drops the old database after 7 days, and `/privacy` says so | - |
+| #185 | 017 | should-fix | security | The page for an unknown path under `/photos/` has no script policy and isn't limited | A plain `404` there, and a policy that allows nothing for every file (R19) | - |
+| #185 | 017 | nit | design-gap | The policy without `'unsafe-eval'` stops pages from working in `next dev` | Added in development only | - |
+| #185 | 017 | nit | design-gap | "No thanks" in the banner doesn't unlink an ID that already exists | It follows the same steps as turning it off (R23) | - |
+| #185 | 017 | nit | design-gap | R11 doesn't cover a run by hand on the tag that is live | It is released again | - |
+| #185 | 017 | nit | design-gap | Nothing notices when Prometheus or Alertmanager is down, and the go-live list never tries R17's email | A daily "alerting works" message, and a step in 6.8 | - |
+| #185 | 017 | nit | design-gap | Review 2: the smoke test from `main` checks an older version on a rollback, and can undo a good one | The smoke test and `verify.sh` come from the deployed version | - |
+| #185 | 017 | nit | security | Review 2: any workflow can set the `staging/verified` status that R7 trusts | R7 reads the step's result in CI's own run on `main` | - |
+| #185 | 017 | nit | design-gap | Review 2: nobody is named to stop running experiments after a restore | `restore.sh` stops them in the copy | - |
+| #185 | 017 | nit | security | Review 2: a badly encoded path under `/photos/` still gets a page without a policy or limit | R19 names it as the exception | - |
 <!-- review-log:end -->
