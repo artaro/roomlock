@@ -96,6 +96,7 @@ func TestMetrics_R5_ScrapeWithoutPostgres(t *testing.T) {
 			reg := prometheus.NewRegistry()
 			RegisterPool(reg, pool)
 			RegisterOutbox(reg, pool, quietLogger())
+			RegisterJobs(reg, pool, quietLogger()) // spec 017
 			CacheLookups(reg)
 			TaskSuccess(reg)
 
@@ -122,10 +123,51 @@ func TestMetrics_R5_ScrapeWithoutPostgres(t *testing.T) {
 				t.Errorf("%d series, want 11: %v", len(samples), samples)
 			}
 			for series := range samples {
-				if strings.Contains(series, "outbox") {
+				if strings.Contains(series, "outbox") || strings.Contains(series, "job") {
 					t.Errorf("%s is present without Postgres", series)
 				}
 			}
 		})
+	}
+}
+
+// Spec 017 R16: one series for each row of job_runs, with its time, read on every scrape.
+func TestMetrics_R16_JobRuns(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1 // the temporary table below hides the real one, on this connection only
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`CREATE TEMP TABLE job_runs (LIKE public.job_runs)`)
+	exec(`INSERT INTO job_runs VALUES ('backup', '2026-12-30T02:07:13Z'), ('daily', '2026-12-29T20:30:00.5Z')`)
+	reg := prometheus.NewRegistry()
+	RegisterJobs(reg, pool, quietLogger())
+	const (
+		backup = `roomlock_job_last_success_timestamp_seconds{name="backup"}`
+		daily  = `roomlock_job_last_success_timestamp_seconds{name="daily"}`
+	)
+	telemetrytest.Scrape(t, reg).Want(t, telemetrytest.Samples{backup: 1798596433, daily: 1798576200.5})
+	exec(`UPDATE job_runs SET last_success_at = '2026-12-30T03:07:13Z' WHERE job = 'backup'`)
+	exec(`DELETE FROM job_runs WHERE job = 'daily'`)
+	got := telemetrytest.Scrape(t, reg)
+	got.Want(t, telemetrytest.Samples{backup: 1798600033})
+	if _, ok := got[daily]; ok {
+		t.Error("a job without a row is still reported")
 	}
 }

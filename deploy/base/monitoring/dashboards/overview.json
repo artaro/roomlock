@@ -33,7 +33,7 @@
       "id": 1,
       "type": "table",
       "title": "Alerts firing now",
-      "description": "What each one means is in deploy/base/monitoring/rules.yaml. No alert here also needs Prometheus to be running: if it isn't, every panel shows an error.",
+      "description": "What each one means is in deploy/base/monitoring/rules.yaml, and for production also in deploy/overlays/production/monitoring/rules-production.yaml. No alert here also needs Prometheus to be running: if it isn't, every panel shows an error.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -51,7 +51,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (alertname, about) (label_replace(label_join(ALERTS{alertstate=\"firing\"}, \"about\", \" \", \"task\", \"redpanda_group\", \"container\", \"pod\", \"name\"), \"about\", \"-\", \"about\", \" *\"))",
+          "expr": "sum by (alertname, about) (label_replace(label_join(ALERTS{alertstate=\"firing\",alertname!=\"AlertingWorks\"}, \"about\", \" \", \"task\", \"redpanda_group\", \"container\", \"pod\", \"name\"), \"about\", \"-\", \"about\", \" *\"))",
           "instant": true,
           "range": false,
           "format": "table"

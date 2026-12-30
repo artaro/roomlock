@@ -144,7 +144,7 @@ Grafana, Prometheus and Tempo (spec 014) have no address on the internet. This c
 ssh -t -L 3001:127.0.0.1:3001 ubuntu@<server ip> sudo k3s kubectl -n roomlock-staging port-forward service/grafana 3001:3000
 ```
 
-Then open http://localhost:3001. There is no sign-in, and nobody can change anything: the dashboards are files in `deploy/base/monitoring/dashboards/`. Start with **Overview**, which lists the alerts that fire; nobody is told about them until spec 017. To follow one request, copy the `request_id` from a line of the API's, the worker's or the web app's log into the box on **Requests**.
+Then open http://localhost:3001. There is no sign-in, and nobody can change anything: the dashboards are files in `deploy/base/monitoring/dashboards/`. Start with **Overview**, which lists the alerts that fire. Nobody is told about staging's; production's go to Discord ([its runbook](production.md#5-alerts)). To follow one request, copy the `request_id` from a line of the API's, the worker's or the web app's log into the box on **Requests**.
 
 **Every panel says "No data".** Prometheus has no pod before the first bootstrap that knows its service account ([section 2](#2-bootstrap-k3s-once-and-after-changing-deployversionsenv-deploycluster-or-deployenvironment)). After that bootstrap, Kubernetes can wait up to 17 minutes before it tries again. To start it at once, run on the server:
 

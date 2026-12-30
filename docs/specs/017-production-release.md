@@ -252,16 +252,16 @@ The `backup` CronJob runs at minute 17 of each hour, in a new image: `postgres:1
 4. Encrypt for Art's public key, and upload as `production/2026-12-30T02-07-13Z.dump.age` to Cloudflare R2.
 5. Update `job_runs`.
 
-The default seed took 1.6 s within 256 MiB. With 20,000 more accounts a backup has 1.9 MB, so 31 days take 1.4 GB of R2's free 10 GB. **A dump cut in half passed `pg_restore --list`, and only the restore refused it.**
+The default seed took 1.6 s within 256 MiB. With 20,000 more accounts, 31 days take 1.4 GB of R2's free 10 GB. **A dump cut in half passed `pg_restore --list`, and only the restore refused it.**
 
 **Who can destroy them?** Not someone who takes over the server: an [R2 bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) refuses that for 30 days, whoever asks. And they can't read them. A lifecycle rule deletes them after 31.
 
-**`restore.sh [name]`** runs from Art's computer over SSH, and uses the newest backup by default:
+**`restore.sh <ssh-target> [name]`** runs from Art's computer over SSH, and uses the newest backup by default:
 
-1. Download it on the server, decrypt it, and restore it into `roomlock_restore`. The private key only goes through a pipe. Unlink every visitor ID in it, of any age (6.6), because some may have been withdrawn since. Stop every running experiment in it, because returning visitors would count twice. **With `--check`, stop here, print the counts and drop it.**
+1. Download it on the server, decrypt it, and restore it into `roomlock_restore`. The private key only goes through a pipe. Unlink every visitor ID in it, of any age (6.6), because some may have been withdrawn since. Stop every running experiment in it, because returning visitors would count twice. Run the live version's migrations if the backup's schema is older. **With `--check`, stop here, print the counts and drop it.**
 2. Pause the CronJobs, stop `web`, `api` and `worker`, and close the other connections.
 3. In one transaction, rename `roomlock` to `roomlock_before_<time>`, and `roomlock_restore` to `roomlock`.
-4. Run the live version's migrations if the backup's schema is older. Start everything again and smoke-test.
+4. Start everything again and smoke-test.
 
 `/daily` drops a `roomlock_before_<time>` after 7 days.
 
@@ -366,7 +366,7 @@ IDs over 180 days old after /daily: 0. Time: 180 ms for /daily, under 1 ms for o
 
 ### 6.7 Alerts and the outside check
 
-Alertmanager (`prom/alertmanager:v0.34.1`) runs only in production. It groups by alert name and repeats after 12 hours. The prototype delivered an alert to a fake Discord. The daily message comes from an alert that always fires, so a day without it means that alerting is broken.
+Alertmanager (`prom/alertmanager:v0.34.1`) runs only in production. It groups by alert name and repeats after 12 hours. An alert that always fires makes the daily message.
 
 Only R17's workflow notices a dead server. GitHub may start scheduled runs late, and stops them after 60 days without a commit. The schedule starts when the repository variable `PRODUCTION_LIVE` is `true`.
 
@@ -416,7 +416,7 @@ The runbook's checklist. Every step is Art's:
 | R11 | k3s: release A, then B with a migration, back to A, then B again | `check "017 R11: back and forward"` | The rollback runs the migration and fails |
 | R12 | k3s: live changes after the checks; a deploy killed halfway | `check "017 R12: live changed"` | An outdated run goes back in time, or a killed deploy blocks every later one |
 | R13 | Fake storage: a good run, a cut dump, no hotels, a dirty schema, a refused upload | `check "017 R13: restorable only"` | A bad dump is stored, or a failed run updates `job_runs` |
-| R14 | The real bucket, before go-live: delete and overwrite with the server's credential | `check "017 R14: locked backups"` | The lock is missing or shorter |
+| R14 | The real bucket, before go-live: delete and overwrite with the server's credential. k3s: a bucket without a lock fails that check | `check "017 R14: locked backups"` | The lock is missing or shorter |
 | R15 | k3s: an older backup under traffic, a wrong key, a cut file, an older schema, a visitor who withdrew since, a running experiment; `/daily` after 6 and 8 days | `check "017 R15: restore"` | The live database changes too early, the old one is lost or stays forever, the ID is back, or the experiment still runs |
 | R15 | 6.4, on production | Section 11 | It takes over 10 minutes |
 | R16 | `promtool`: each rule, a job that never ran, staging's series. k3s: an alert and its end at a fake Discord | `rules-production-test.yaml`, `check "017 R16: Discord"` | A missing row counts as healthy, or a staging pod alerts Art |
@@ -432,13 +432,13 @@ The runbook's checklist. Every step is Art's:
 | R24 | 015's results before and after, with several visitors in the second that fills the sample; 179, 180 and 181 days; run twice; `sim-` experiments | `TestDaily_R24_ResultsStay` | A count changes, or old rows get a new ID every day |
 | R25 | The banner, and 6.6's three states | `'017 R25: no axe violations'`, `check_first_load_js.py` | A state isn't accessible, or `/search` is over 170 kB |
 
-**Isolation (P11).** R7, R8 and R10 run in `deploy/test-release.sh`, R18 in `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` stores nothing.
+**Isolation (P11).** R7, R8 and R10 run in `deploy/test-release.sh`, R18 in `deploy/test-page-limit.sh`. `deploy/test-cluster.sh` makes its own cluster and runs its checks in the order above, because later ones need a release to be live. Go tests that touch every row (`TestDaily_*`) create their own database. The Playwright tests set their own cookies. On production, `verify.sh` changes no data. Its `bucket` check stores one small file.
 
 ## 9. Tasks
 
 - [x] PR 1: two environments: scripts, overlay, network policies, `/daily` with the nights (R1 to R4, R6). Art runs the bootstrap for staging before it merges, because the deploy credential needs a new right.
 - [x] PR 2: the release workflow, the checks, the older version's tests, rollback (R7 to R12). CONTRIBUTING.md's Environments section says that only Art approves a production deploy.
-- [ ] PR 3: backup, restore, alerts and the outside check, with the runbook (R13 to R17).
+- [x] PR 3: backup, restore, alerts and the outside check, with the runbook (R13 to R17).
 - [x] PR 4: the middleware, the policy and the limit (R18 to R20). 021 R1 and 014 R10 get a pointer here.
 - [ ] PR 5: consent, `/privacy`, unlinking and the notice (R5, R21 to R25), after 016. 015 R12 and 016 R1 get a pointer here.
 - [ ] Art goes live with 6.8, and the Done PR fills in section 11.
@@ -481,3 +481,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: PR 4, review 1 (1 blocker, 1 should-fix, 1 nit). No requirement changed. With a middleware, Next.js keeps a copy of each request's body, so `next.config.ts` limits it to 32 kB (011 R17). Only `/?probe` goes untraced, not every page with that query.
 - 2026-12-30: PR 1 (#192). No requirement changed. The bootstrap also needs the server's SSH address and an email: `bootstrap.sh staging|production|both <ssh-target> <email>`. It makes a `PriorityClass` for each environment, so that the same Job templates serve both. Production's database role is created at every start of Postgres, not only the first, so a first start that broke off repairs itself (P14). The review found that cert-manager's annotations could give staging a certificate for production's host: 6.1 now lists the allowed annotations, and a deploy stops at once when the policy is missing. 6.2's row for `alertmanager` and the metric for `job_runs` come with the alerts, in PR 3.
 - 2026-12-30: PR 2 (#205). No requirement changed, and five things are stricter than 6.3 said. (1) After a rollback, or a release that failed after its migration, the database is newer than the live version. So each release writes the status `production/schema` just before it migrates, R10 tests against that version, R12 compares it too, and any version older than it is deployed without a migration. (2) The settings of R8 are also checked before the approval, because GitHub creates a missing environment without protection. (3) A failed release goes back to the live version's own manifests, not only its images, on staging too. (4) When the new version's Postgres doesn't start, the live one comes back. (5) The status is written before the migration, which may then fail. So a Job first asks the database for its migration number, and the release stops when that number and the status disagree, or when a migration broke off. So a rollback can't repair a Postgres that is down: PR 3's production runbook says how to restore its manifest by hand. Until PR 3 adds the `backup` job, a second release stops at its backup.
+- 2026-12-30: PR 3. No requirement changed. (1) `restore.sh` migrates an older backup beside the live database, before the site stops, so a failing migration harms nobody. (2) It takes the server's SSH address, and `--list` shows the backups. (3) Alertmanager drops staging's alerts, so its own tool tests that, not `promtool`. (4) `verify.sh production bucket` makes R14's check. It can't see how long the lock lasts, so the runbook asks Art to look. (5) A restore also resets the times in `job_runs`, or old ones would alert at once.

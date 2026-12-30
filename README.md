@@ -41,7 +41,7 @@ api/                Go service: cmd/api, cmd/worker, cmd/seed, cmd/daily, cmd/pr
 web/                Next.js frontend
 docs/specs/         One spec per feature, and BACKLOG.md, the order they are built in
 docs/adr/           Architecture decision records
-docs/runbooks/      Operating staging by hand
+docs/runbooks/      Operating staging and production by hand
 docs/review-log.md  Every AI review finding, tagged so repeats become prevention rules
 deploy/             k3s manifests, bootstrap, deploy and verification scripts
 .github/            CI, image publishing, staging deploy and fire drills

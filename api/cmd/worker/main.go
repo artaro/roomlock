@@ -65,6 +65,7 @@ func run(ctx context.Context, logger *slog.Logger, consumers []*consumer.Consume
 
 	reg := prometheus.NewRegistry() // spec 014
 	telemetry.RegisterPool(reg, pool)
+	telemetry.RegisterJobs(reg, pool, logger)
 	onEvent := telemetry.ConsumerEvents(reg, consumer.NameEmail, consumer.NameAnalytics, consumer.NameExperiments)
 	groups := map[string]string{
 		consumer.NameEmail: consumer.GroupEmail, consumer.NameAnalytics: consumer.GroupAnalytics,

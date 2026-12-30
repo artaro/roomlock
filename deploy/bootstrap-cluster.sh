@@ -5,7 +5,8 @@
 #   bootstrap-cluster.sh <server address> <acme email> <environment>=<host>...
 #
 # KUBECTL is the command to use, `k3s kubectl` by default. Every step checks before it
-# changes anything, so a second run changes nothing. Generated passwords are never shown.
+# changes anything, so a second run changes nothing. For production it asks for the values
+# of two Secrets, on stdin. No password or other secret is ever shown.
 set -euo pipefail
 
 address=$1 email=$2
@@ -71,6 +72,63 @@ for pair in "$@"; do
     else
       create_secret "$ns" postgres-superuser "password: \"$(openssl rand -hex 32)\""
     fi
+  fi
+done
+
+# ask <question> <pattern> [hidden]: puts a line that matches the whole pattern in $answer.
+# Asks again until one does. An empty line, or the end of the input, leaves $answer empty.
+ask() {
+  local options=(-r)
+  [ -z "${3:-}" ] || options+=(-s)
+  while :; do
+    printf '%s: ' "$1"
+    answer=""
+    read "${options[@]}" answer || answer=""
+    [ -z "${3:-}" ] || echo
+    if [ -z "$answer" ] || [[ "$answer" =~ ^($2)$ ]]; then return 0; fi
+    echo "That doesn't look right. Try again, or press Enter to skip."
+  done
+}
+
+# Two Secrets whose values come from Art (spec 017 section 6.8). The names of the first
+# one's keys are the variables that backup/backup.sh and rclone read.
+for pair in "$@"; do
+  [ "${pair%%=*}" = production ] || continue
+  ns=roomlock-production
+  log "4. Where the backups go, and the key that closes them (docs/runbooks/production.md, section 1)"
+  if kubectl -n "$ns" get secret backup >/dev/null 2>&1; then
+    echo "$ns: secret backup already exists"
+  else
+    values=()
+    ask "R2 endpoint (https://<account>.r2.cloudflarestorage.com)" 'https://[0-9a-f]{32}(\.[a-z]+)?\.r2\.cloudflarestorage\.com'
+    [ -z "$answer" ] || values+=("RCLONE_CONFIG_R2_ENDPOINT: \"$answer\"")
+    [ -z "$answer" ] || ask "R2 bucket" '[a-z0-9][a-z0-9-]{1,61}[a-z0-9]'
+    [ -z "$answer" ] || values+=("R2_BUCKET: \"$answer\"")
+    [ -z "$answer" ] || ask "R2 access key ID (not shown)" '[0-9a-f]{32}' hidden
+    [ -z "$answer" ] || values+=("RCLONE_CONFIG_R2_ACCESS_KEY_ID: \"$answer\"")
+    [ -z "$answer" ] || ask "R2 secret access key (not shown)" '[0-9a-f]{64}' hidden
+    [ -z "$answer" ] || values+=("RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: \"$answer\"")
+    # Hidden, because someone may paste the private key by mistake.
+    [ -z "$answer" ] || ask "age PUBLIC key (not shown)" 'age1[02-9ac-hj-np-z]{58}' hidden
+    if [ -n "$answer" ]; then
+      create_secret "$ns" backup "${values[@]}" "AGE_RECIPIENT: \"$answer\""
+    else
+      echo "$ns: SKIPPED. Production has no backups, and can't release twice, until you run this again"
+    fi
+    unset values answer
+  fi
+
+  log "4. Where the alerts go"
+  if kubectl -n "$ns" get secret discord >/dev/null 2>&1; then
+    echo "$ns: secret discord already exists"
+  else
+    ask "Discord webhook URL (not shown)" 'https://discord\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+' hidden
+    if [ -n "$answer" ]; then
+      create_secret "$ns" discord "webhook-url: \"$answer\""
+    else
+      echo "$ns: SKIPPED. Production tells nobody about its alerts until you run this again"
+    fi
+    unset answer
   fi
 done
 

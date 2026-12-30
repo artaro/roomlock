@@ -34,6 +34,7 @@ func everyMetric(t *testing.T) map[string]bool {
 	reg := prometheus.NewRegistry()
 	RegisterPool(reg, pool)
 	RegisterOutbox(reg, emptyOutbox{}, quietLogger())
+	names := map[string]bool{"roomlock_job_last_success_timestamp_seconds": true} // needs Postgres: TestMetrics_R16_JobRuns
 	CacheLookups(reg)
 	ConsumerEvents(reg, "email")
 	TaskSuccess(reg)
@@ -46,7 +47,6 @@ func everyMetric(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[string]bool{}
 	for _, f := range families {
 		if f.GetMetric()[0].GetHistogram() == nil {
 			names[f.GetName()] = true
@@ -71,7 +71,11 @@ func TestDashboards_R16_KnownMetrics(t *testing.T) {
 	for _, m := range regexp.MustCompile(`record: (\S+)`).FindAllSubmatch(rules, -1) {
 		known[string(m[1])] = true
 	}
-	files := map[string][]byte{"rules.yaml": rules}
+	production, err := os.ReadFile("../../../deploy/overlays/production/monitoring/rules-production.yaml") // spec 017 R16
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"rules.yaml": rules, "rules-production.yaml": production}
 	dashboards, err := filepath.Glob(dir + "dashboards/*.json")
 	if err != nil || len(dashboards) != 3 {
 		t.Fatalf("found dashboards %v (err %v), want 3", dashboards, err)

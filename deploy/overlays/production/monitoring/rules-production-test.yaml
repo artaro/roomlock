@@ -1,0 +1,58 @@
+# Tests of production's alerts (spec 017 R16): deploy/check-monitoring.sh runs them with
+# promtool, as those of deploy/base/monitoring/rules-test.yaml. promtool's clock starts at 0,
+# so a job that worked at 0 is as old as the time of the test.
+rule_files: [rules-production.yaml, ../../../base/monitoring/rules.yaml]
+evaluation_interval: 15s
+
+tests:
+  - name: a backup every hour and a daily run each day
+    interval: 1m
+    input_series: # two workers, as during a deploy
+      - {series: 'roomlock_job_last_success_timestamp_seconds{name="backup",instance="a"}', values: '0x59 3600x59 7200x59 10800x59 14400x60'}
+      - {series: 'roomlock_job_last_success_timestamp_seconds{name="backup",instance="b"}', values: '0x300'} # stopped reading
+      - {series: 'roomlock_job_last_success_timestamp_seconds{name="daily",instance="a"}', values: '0x300'}
+    promql_expr_test:
+      - {expr: 'ALERTS{alertname=~"BackupStale|DailyStale"}', eval_time: 5h, exp_samples: []}
+
+  - name: the last good backup and daily run get too old
+    interval: 1m
+    input_series:
+      - {series: 'roomlock_job_last_success_timestamp_seconds{name="backup"}', values: '0x1600 97200x20'} # works again after 26 h 40 min
+      - {series: 'roomlock_job_last_success_timestamp_seconds{name="daily"}', values: '0x1620'}
+    alert_rule_test:
+      - {alertname: BackupStale, eval_time: 2h, exp_alerts: []}
+      - {alertname: BackupStale, eval_time: 2h1m, exp_alerts: [{exp_labels: {name: backup}}]}
+      - {alertname: BackupStale, eval_time: 27h, exp_alerts: []}
+      - {alertname: DailyStale, eval_time: 26h, exp_alerts: []}
+      - {alertname: DailyStale, eval_time: 26h1m, exp_alerts: [{exp_labels: {name: daily}}]}
+
+  # A job that never ran has the time of the migration, which is the case above. Here
+  # nobody reports a time at all.
+  - name: no worker reports the jobs, or one row is gone
+    interval: 1m
+    input_series:
+      - {series: 'roomlock_job_last_success_timestamp_seconds{name="daily"}', values: '0x30 _x60'}
+    alert_rule_test:
+      - {alertname: BackupStale, eval_time: 9m, exp_alerts: []}
+      - {alertname: BackupStale, eval_time: 11m, exp_alerts: [{exp_labels: {name: backup}}]}
+      - {alertname: DailyStale, eval_time: 30m, exp_alerts: []}
+      - {alertname: DailyStale, eval_time: 50m, exp_alerts: [{exp_labels: {name: daily}}]}
+
+  - name: the sign of life always fires
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - {alertname: AlertingWorks, eval_time: 0m, exp_alerts: [{exp_labels: {}}]}
+      - {alertname: AlertingWorks, eval_time: 48h, exp_alerts: [{exp_labels: {}}]}
+
+  # Prometheus sees the whole server. alertmanager.yaml drops these two by their namespace,
+  # so the alerts must keep it. check-monitoring.sh asks amtool where they go.
+  - name: another environment's pod and certificate
+    interval: 15s
+    input_series:
+      - {series: 'container_memory_working_set_bytes{namespace="roomlock-staging",container="api",pod="api-1"}', values: '95x80'}
+      - {series: 'container_spec_memory_limit_bytes{namespace="roomlock-staging",container="api",pod="api-1"}', values: '100x80'}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{name="web-tls",namespace="roomlock-staging"}', values: '86400x80'}
+    alert_rule_test:
+      - {alertname: MemoryNearLimit, eval_time: 15m, exp_alerts: [{exp_labels: {namespace: roomlock-staging, container: api, pod: api-1}}]}
+      - {alertname: CertificateExpiring, eval_time: 15m, exp_alerts: [{exp_labels: {namespace: roomlock-staging, name: web-tls}}]}

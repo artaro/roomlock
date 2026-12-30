@@ -5,7 +5,14 @@ kind: Kustomization
 namespace: roomlock-production
 resources:
   - ../../base
+  - backup.yaml
+  - monitoring/alertmanager-pod.yaml
 configMapGenerator:
+  - name: alertmanager
+    files: [monitoring/alertmanager.yaml]
+  - name: prometheus-cluster # beside the base's file, for ../../base/monitoring/prometheus.yaml
+    behavior: merge
+    files: [monitoring/rules-production.yaml, monitoring/alertmanagers.yaml]
   - name: production
     envs: [production.env]
     options:

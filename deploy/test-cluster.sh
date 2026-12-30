@@ -2,7 +2,7 @@
 # Runs both environments on a throwaway k3s in Docker and checks them (spec 017 section 8,
 # "Isolation"). CI runs it when deploy/ changes; on a computer it needs Docker and kubectl.
 #
-#   deploy/test-cluster.sh          about 15 minutes
+#   deploy/test-cluster.sh          about 20 minutes
 #   KEEP=1 deploy/test-cluster.sh   leaves the cluster running, to look at a failure
 #
 # It uses the server's own scripts: the bootstrap, then a deploy of each environment with
@@ -69,7 +69,8 @@ build() { docker image inspect "$1" >/dev/null 2>&1 || docker build -q -t "$1" "
 build "ghcr.io/artaro/roomlock-api:$sha" "$here/../api" & api=$!
 build "ghcr.io/artaro/roomlock-migrate:$sha" -f "$here/../api/migrations.Dockerfile" "$here/../api" & migrate=$!
 build "ghcr.io/artaro/roomlock-web:$sha" --build-arg "COMMIT_SHA=$sha" "$here/../web" & web=$!
-wait "$api" && wait "$migrate" && wait "$web" || die "an image doesn't build"
+build "ghcr.io/artaro/roomlock-backup:$sha" "$here/backup" & backup=$!
+wait "$api" && wait "$migrate" && wait "$web" && wait "$backup" || die "an image doesn't build"
 
 step "k3s $K3S_VERSION"
 # shellcheck disable=SC2086
@@ -80,7 +81,7 @@ until_ok 60 docker exec "$name" test -s /etc/rancher/k3s/k3s.yaml || die "k3s di
 docker exec "$name" cat /etc/rancher/k3s/k3s.yaml | sed "s/127.0.0.1/$ip/" >"$KUBECONFIG"
 chmod 600 "$KUBECONFIG"
 until_ok 60 docker exec "$name" ctr -n k8s.io version || die "containerd didn't start"
-docker save "ghcr.io/artaro/roomlock-api:$sha" "ghcr.io/artaro/roomlock-migrate:$sha" "ghcr.io/artaro/roomlock-web:$sha" |
+docker save "ghcr.io/artaro/roomlock-api:$sha" "ghcr.io/artaro/roomlock-migrate:$sha" "ghcr.io/artaro/roomlock-web:$sha" "ghcr.io/artaro/roomlock-backup:$sha" |
   docker exec -i "$name" ctr -n k8s.io images import - >/dev/null || die "import the images"
 until_ok 180 kubectl -n kube-system get service traefik || die "Traefik wasn't installed"
 until_ok 120 kubectl -n kube-system rollout status deploy/traefik --timeout=5s || die "Traefik isn't ready"
@@ -125,19 +126,86 @@ kubectl -n kube-system rollout restart deploy/coredns >/dev/null
 kubectl -n kube-system rollout status deploy/coredns --timeout=120s >/dev/null || die "CoreDNS"
 kubectl -n pebble wait --for=condition=Ready pod/pebble --timeout=120s >/dev/null || die "Pebble isn't ready"
 
+step "A storage service and a Discord to talk to, in this checkout's own images"
+kubectl apply -f - <<EOY || die "storage and Discord"
+apiVersion: v1
+kind: Namespace
+metadata: {name: outside}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: storage, namespace: outside, labels: {app: storage}}
+spec:
+  containers:
+    - name: storage
+      image: ghcr.io/artaro/roomlock-backup:$sha
+      command: ["sh", "-c", "mkdir -p /tmp/s3/backups && exec rclone serve s3 --addr :9000 --auth-key right-id,right-key /tmp/s3"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: storage, namespace: outside}
+spec: {selector: {app: storage}, ports: [{port: 9000}]}
+---
+# Prints each message on a line of its log, after the time.
+apiVersion: v1
+kind: Pod
+metadata: {name: discord, namespace: outside, labels: {app: discord}}
+spec:
+  containers:
+    - name: discord
+      image: ghcr.io/artaro/roomlock-web:$sha
+      command:
+        - node
+        - -e
+        - |
+          require("http").createServer((q, s) => {
+            let b = "";
+            q.on("data", (d) => (b += d)).on("end", () => {
+              console.log(Math.floor(Date.now() / 1000), q.url, b.replace(/\\s+/g, " "));
+              s.writeHead(204).end();
+            });
+          }).listen(8080);
+---
+apiVersion: v1
+kind: Service
+metadata: {name: discord, namespace: outside}
+spec: {selector: {app: discord}, ports: [{port: 8080}]}
+EOY
+kubectl -n outside wait --for=condition=Ready pod --all --timeout=120s >/dev/null || die "storage or Discord isn't ready"
+age_key=$(kubectl -n outside exec storage -- age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-1') || die "age-keygen"
+age_public=$(kubectl -n outside exec -i storage -- age-keygen -y <<<"$age_key") || die "age-keygen -y"
+
 # The bootstrap as the server gets it, except for the address of the certificate authority.
 cp -R "$here" "$work/deploy"
 sed -i 's|^    server: https://acme.*|    server: https://pebble.pebble:14000/dir\n    skipTLSVerify: true|' "$work/deploy/cluster/issuers.yaml"
 bootstrap() { KUBECTL=kubectl "$work/deploy/bootstrap-cluster.sh" "$ip" ci@example.com "$@"; }
+# What Art would enter for production, with two mistakes. The last two are secrets too.
+hex() { openssl rand -hex "$1"; }
+typed_endpoint=https://$(hex 16).r2.cloudflarestorage.com typed_id=$(hex 16) typed_key=$(hex 32)
+typed_webhook=https://discord.com/api/webhooks/1234567890/$(hex 20)
+typed="$typed_endpoint/
+$typed_endpoint
+backups
+$typed_id
+$typed_key
+$age_key
+$age_public
+$typed_webhook"
 both=("staging=$staging_host" "production=$production_host")
 
 step "Bootstrap: staging alone, as the server has it today, then both"
-bootstrap "${both[0]}" >"$work/bootstrap-1" 2>&1 || { tail -40 "$work/bootstrap-1"; die "bootstrap of staging"; }
-bootstrap "${both[@]}" >"$work/bootstrap-2" 2>&1 || { tail -40 "$work/bootstrap-2"; die "bootstrap of both"; }
+bootstrap "${both[0]}" >"$work/bootstrap-1" 2>&1 </dev/null || { tail -40 "$work/bootstrap-1"; die "bootstrap of staging"; }
+bootstrap "${both[@]}" >"$work/bootstrap-2" 2>&1 <<<"$typed" || { tail -40 "$work/bootstrap-2"; die "bootstrap of both"; }
 for env in staging production; do
   sed -n "/^----- $env: copy/,/^----- END $env/{/^-----/!p}" "$work/bootstrap-2" >"$work/deployer-$env"
   chmod 600 "$work/deployer-$env"
 done
+entered=$(kubectl -n roomlock-production get secret backup discord -o jsonpath='{range .items[*]}{range .data.*}{@}{"\n"}{end}{end}' | while read -r value; do base64 -d <<<"$value"; echo; done)
+# The storage and the Discord of this cluster take the place of the real ones.
+storage_key() { kubectl -n roomlock-production patch secret backup --type=merge -p "{\"stringData\":{\"RCLONE_CONFIG_R2_SECRET_ACCESS_KEY\":\"$1\"}}" >/dev/null; }
+kubectl -n roomlock-production patch secret backup --type=merge -p '{"stringData":{"RCLONE_CONFIG_R2_ENDPOINT":"http://storage.outside:9000","RCLONE_CONFIG_R2_ACCESS_KEY_ID":"right-id"}}' >/dev/null &&
+  storage_key right-key &&
+  kubectl -n roomlock-production patch secret discord --type=merge -p '{"stringData":{"webhook-url":"http://discord.outside:8080/hook"}}' >/dev/null || die "the Secrets backup and discord"
 # curl reads its settings from here, in deploy.sh and verify.sh too.
 kubectl get --raw /api/v1/namespaces/pebble/services/https:pebble:15000/proxy/roots/0 >"$work/ca.pem" || die "Pebble's root certificate"
 export CURL_HOME=$work
@@ -170,10 +238,14 @@ pids+=($!)
 wait "${pids[0]}" || { tail -40 "$work/deploy-staging"; die "deploy of staging"; }
 wait "${pids[1]}" || { tail -40 "$work/deploy-production"; die "deploy of production"; }
 for env in staging production; do
-  for workload in statefulset/redpanda statefulset/prometheus statefulset/tempo deploy/redis deploy/grafana; do
+  extra=""
+  [ "$env" = staging ] || extra=statefulset/alertmanager
+  for workload in $extra statefulset/redpanda statefulset/prometheus statefulset/tempo deploy/redis deploy/grafana; do
     kubectl -n "roomlock-$env" rollout status "$workload" --timeout=180s >/dev/null || die "$env: $workload isn't ready"
   done
 done
+# The checks count the backups, so none may start by itself. A deploy leaves this as it is.
+kubectl -n roomlock-production patch cronjob backup --type=merge -p '{"spec":{"suspend":true}}' >/dev/null || die "the CronJob backup"
 step "Checks"
 
 # --- R1 -------------------------------------------------------------------------
@@ -292,7 +364,12 @@ bootstrap_twice() {
   local before after bad=0 env secret password
   before=$(secrets_now)
   [ "$(grep -c '/postgres' <<<"$before")" -eq 3 ] || { echo "want 3 database secrets"; return 1; }
-  bootstrap "${both[@]}" >"$work/bootstrap-3" 2>&1 || { tail -20 "$work/bootstrap-3"; return 1; }
+  # What Art entered is stored, without the mistakes, and wasn't shown. Nothing of it is
+  # asked again: the run below has no input.
+  [ "$(sort <<<"$entered")" = "$(printf '%s\n' "$typed_endpoint" backups "$typed_id" "$typed_key" "$age_public" "$typed_webhook" | sort)" ] ||
+    { echo "the Secrets backup and discord don't have what was entered"; bad=1; }
+  if grep -qF -e "$typed_id" -e "$typed_key" -e "$age_key" -e "$typed_webhook" "$work"/bootstrap-2; then echo "a secret that Art entered was shown"; bad=1; fi
+  bootstrap "${both[@]}" >"$work/bootstrap-3" 2>&1 </dev/null || { tail -20 "$work/bootstrap-3"; return 1; }
   after=$(secrets_now)
   [ "$before" = "$after" ] || { echo "a secret changed"; bad=1; }
   if grep -aE ' (created|configured|deleted)$|" deleted' "$work/bootstrap-3"; then echo "the last run changed these"; bad=1; fi
@@ -319,7 +396,7 @@ deploy_needs_bootstrap() {
     echo "the deploy didn't stop at once: $out"
     bad=1
   fi
-  bootstrap "${both[@]}" >"$work/bootstrap-4" 2>&1 || { tail -20 "$work/bootstrap-4"; return 1; }
+  bootstrap "${both[@]}" >"$work/bootstrap-4" 2>&1 </dev/null || { tail -20 "$work/bootstrap-4"; return 1; }
   until_ok 30 theirs_refused || { echo "a second bootstrap didn't bring the rule back"; bad=1; }
   return $bad
 }
@@ -327,7 +404,7 @@ check "017 R2: deploy needs the bootstrap" deploy_needs_bootstrap
 
 # --- R3 -------------------------------------------------------------------------
 
-# Section 6.2's table: who may connect to a service's port. Nobody may to Grafana's,
+# allowed <service:port> <environment>: section 6.2's table, who may connect to it. Nobody may to Grafana's,
 # which is opened through the API server.
 allowed() {
   case "$1" in
@@ -337,11 +414,12 @@ allowed() {
     redpanda:9092) echo api worker ;;
     tempo:4318) echo web api worker ;;
     tempo:3200 | prometheus:9090) echo grafana ;;
+    alertmanager:9093) [ "$2" = staging ] || echo prometheus ;; # staging has none
     api-metrics:9464 | worker-metrics:9464 | redpanda:9644) echo prometheus ;;
     web:3000 | grafana:3000) ;;
   esac
 }
-targets="web:3000 api:8080 postgres:5432 redis:6379 redpanda:9092 tempo:4318 tempo:3200 api-metrics:9464 worker-metrics:9464 redpanda:9644 prometheus:9090 grafana:3000"
+targets="web:3000 api:8080 postgres:5432 redis:6379 redpanda:9092 tempo:4318 tempo:3200 api-metrics:9464 worker-metrics:9464 redpanda:9644 prometheus:9090 grafana:3000 alertmanager:9093"
 sources="web api worker prometheus grafana db traefik stranger"
 
 # A pod with the labels of a real one. It is never ready, so no Service sends it requests.
@@ -381,7 +459,7 @@ listed_connections_only() {
       for e in staging production; do
         for t in $targets; do
           want=closed
-          [ "$env" = "$e" ] && [[ " $(allowed "$t") " = *" $source "* ]] && want=open
+          [ "$env" = "$e" ] && [[ " $(allowed "$t" "$e") " = *" $source "* ]] && want=open
           got=$(awk -v t="${t%:*}.roomlock-$e:${t#*:}" '$1 == t {print $2}' <<<"$log")
           [ "$got" = "$want" ] || { echo "$env's $source to $e's $t: $got, want $want"; bad=1; }
           [ "$got" = open ] && open=$((open + 1))
@@ -520,10 +598,10 @@ version() {
 # images <sha>: this checkout's images as that version's, with its migrations and header.
 images() {
   local reg=ghcr.io/artaro/roomlock
-  docker tag "$reg-api:$sha" "$reg-api:$1" &&
+  docker tag "$reg-api:$sha" "$reg-api:$1" && docker tag "$reg-backup:$sha" "$reg-backup:$1" &&
     docker build -q -t "$reg-migrate:$1" -f "$releases/api/migrations.Dockerfile" "$releases/api" &&
     printf 'FROM %s\nUSER root\nRUN sed -i s/%s/%s/g .next/routes-manifest.json\nUSER node\n' "$reg-web:$sha" "$sha" "$1" | docker build -q -t "$reg-web:$1" - &&
-    docker save "$reg-api:$1" "$reg-migrate:$1" "$reg-web:$1" | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null
+    docker save "$reg-api:$1" "$reg-migrate:$1" "$reg-web:$1" "$reg-backup:$1" | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null
 }
 echo "ALTER TABLE hotels ADD COLUMN release_test TEXT;" >"$releases/api/migrations/999999_release_test.up.sql"
 second=$(version v0.2.0 241) && images "$second" >/dev/null || die "the second version"
@@ -562,28 +640,8 @@ must_work() {
   out=$("$@" 2>&1) || { echo "failed: ${*:1:2}: $(tail -25 <<<"$out")"; bad=1; }
 }
 
-# The backup itself is PR 3's; a release only starts it and waits. <command>: true or false.
-backup_job() {
-  kubectl -n roomlock-production apply -f - <<EOY
-apiVersion: batch/v1
-kind: CronJob
-metadata: {name: backup}
-spec:
-  schedule: "0 0 1 1 *"
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      template:
-        spec:
-          restartPolicy: Never
-          securityContext: {runAsNonRoot: true, runAsUser: 70, seccompProfile: {type: RuntimeDefault}}
-          containers:
-            - name: backup
-              image: postgres:17-alpine
-              command: ["$1"]
-              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-EOY
-}
+# The names of the stored backups, which are the real CronJob's.
+stored() { kubectl -n outside exec storage -- find /tmp/s3 -type f | sort; }
 born() { kubectl -n roomlock-production get "$1" -o jsonpath='{range .items[*]}{.metadata.creationTimestamp} {.metadata.name}{"\n"}{end}' | grep " $2" | sort | tail -1 | cut -d' ' -f1; }
 
 # The newest version's migration breaks off, and then someone releases the version in between:
@@ -594,12 +652,12 @@ failed_migration() {
   must_fail "the migration failed" release "$broken" "$sha $sha"
   serves "$sha" 240
   state_is "$sha $broken"
-  before="$(jobs_of backup) $(objects)"
+  before="$(stored) $(objects)"
   must_fail "a migration broke off" release "$second" "$sha $broken"
   # Repaired by hand, as the runbook says.
   production_sql "ALTER TABLE hotels DROP COLUMN release_test; UPDATE schema_migrations SET version = $newest, dirty = false" >/dev/null || return 1
   must_fail "needs 999999, but" release "$second" "$sha $broken"
-  [ "$before" = "$(jobs_of backup) $(objects)" ] || { echo "a refused version changed something"; diff <(echo "$before") <(echo "$(jobs_of backup) $(objects)"); bad=1; }
+  [ "$before" = "$(stored) $(objects)" ] || { echo "a refused version changed something"; diff <(echo "$before") <(echo "$(stored) $(objects)"); bad=1; }
   # The live version needs no migration, so it can still be released again.
   must_work release "$sha" "$sha $broken"
   serves "$sha" 240
@@ -618,14 +676,26 @@ failed_release() {
   newest=$(production_sql "SELECT version FROM schema_migrations")
   state_is "$sha $sha"
   before=$(objects)
-  must_fail "the backup failed" release "$second" "$sha $sha" # there is no backup job at all
-  backup_job false || return 1
-  before=$(objects)
+  storage_key wrong-key
   must_fail "the backup failed" release "$second" "$sha $sha"
+  storage_key right-key
   [ "$before" = "$(objects)" ] || { echo "a failed backup changed something"; diff <(echo "$before") <(objects); bad=1; }
+  [ -z "$(stored)" ] || { echo "a failed backup was stored: $(stored)"; bad=1; }
   state_is "$sha $sha"
 
-  backup_job true || return 1
+  # Data for the restore below, which the first stored backup has: two visitors, one of them
+  # in two experiments, their bookings, and an experiment that runs.
+  production_sql "INSERT INTO users (email, password_hash) VALUES ('visitor@example.com', 'x');
+    INSERT INTO holds (user_id, room_type_id, check_in, check_out, guests, total_price, status, expires_at, idempotency_key)
+      SELECT id, 1, current_date + 9, current_date + 10, 1, 1, 'booked', now() + interval '1 minute', 'x' FROM users;
+    INSERT INTO bookings (user_id, hold_id, status, payment_method, total_price, free_cancellation, idempotency_key, charge_ref, created_at, confirmed_at, visitor_id)
+      SELECT user_id, id, 'confirmed', 'pm_card_visa', 1, false, 'x', 'x', now(), now(), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' FROM holds;
+    INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps, planned_control, planned_treatment, started_at)
+      VALUES ('one', 'x', 50, 1000, 100, 100, 100, now()), ('two', 'x', 50, 1000, 100, 100, 100, now());
+    INSERT INTO experiment_exposures SELECT id, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'control', now() FROM experiments;
+    INSERT INTO experiment_exposures SELECT max(id), 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'treatment', now() FROM experiments;
+    INSERT INTO visitor_bookings VALUES (gen_random_uuid(), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now())" >/dev/null || return 1
+
   failed_migration || bad=1
   must_work release "$second" "$sha $sha"
   serves "$second" 241
@@ -644,11 +714,11 @@ check "017 R9: a failed release" failed_release
 
 back_and_forward() {
   local bad=0 migrations backups before
-  migrations=$(jobs_of migrate) backups=$(jobs_of backup)
+  migrations=$(jobs_of migrate) backups=$(stored)
   must_work release "$sha" "$second $second"
   serves "$sha" 240
   state_is "$sha $second"
-  [ "$migrations $backups" = "$(jobs_of migrate) $(jobs_of backup)" ] || { echo "a rollback made a backup or a migration"; bad=1; }
+  [ "$migrations $backups" = "$(jobs_of migrate) $(stored)" ] || { echo "a rollback made a backup or a migration"; bad=1; }
   # A run whose checks were done before that rollback.
   before=$(objects)
   must_fail "production changed after the checks" release "$second" "$second $second"
@@ -693,6 +763,174 @@ live_changed() {
   return $bad
 }
 check "017 R12: live changed" live_changed
+
+# --- R13 --------------------------------------------------------------------------
+
+# backup_of <database> <name> [lines of shell]: a backup as the CronJob makes it, of another
+# database of the same server, after those lines. Tried once, without the CronJob's retry.
+backup_of() {
+  local code=0
+  kubectl -n roomlock-production create job "$2" --from=cronjob/backup --dry-run=client -o json |
+    DB=$1 LINES="${3:-}" python3 -c '
+import json, os, sys
+job = json.load(sys.stdin)
+job["spec"]["backoffLimit"] = 0
+container = job["spec"]["template"]["spec"]["containers"][0]
+container["command"] = ["bash", "-c", "DATABASE_URL=${DATABASE_URL/\\/roomlock\\?//%s?}\n%s\nexec backup" % (os.environ["DB"], os.environ["LINES"])]
+json.dump(job, sys.stdout)' | kubectl -n roomlock-production apply -f - >/dev/null || return 2
+  until_ok 120 kubectl -n roomlock-production wait --for=condition=Complete "job/$2" --timeout=1s || code=1
+  kubectl -n roomlock-production logs "job/$2" 2>&1
+  return $code
+}
+last_backup() { production_sql "SELECT last_success_at FROM job_runs WHERE job = 'backup'" "$1"; }
+
+restorable_only() {
+  local bad=0 name before out
+  # A small database with what a backup looks at, and one mistake in each copy.
+  production_sql "CREATE DATABASE good OWNER roomlock" postgres
+  production_sql "SET ROLE roomlock; CREATE TABLE schema_migrations (version bigint, dirty bool); INSERT INTO schema_migrations VALUES (9, false);
+    CREATE TABLE hotels (id int); INSERT INTO hotels SELECT generate_series(1, 20000);
+    CREATE TABLE job_runs (job text, last_success_at timestamptz); INSERT INTO job_runs VALUES ('backup', '2001-01-01Z')" good
+  for name in no_hotels dirty; do production_sql "CREATE DATABASE $name OWNER roomlock TEMPLATE good" postgres; done
+  production_sql "DELETE FROM hotels" no_hotels
+  production_sql "UPDATE schema_migrations SET dirty = true" dirty
+
+  # not_stored <text> <database> <name> [lines]: it fails with that text, stores and records nothing.
+  not_stored() {
+    before=$(stored)
+    if out=$(backup_of "${@:2}") || [[ "$out" != *"$1"* ]]; then echo "$3: want a failure with '$1': $out"; bad=1; fi
+    [ "$(stored)" = "$before" ] || { echo "$3 was stored"; bad=1; }
+    [[ "$(last_backup "$2")" = 2001-* ]] || { echo "$3 counts as a good backup"; bad=1; }
+  }
+  not_stored "'9 f f'" no_hotels check-no-hotels
+  not_stored "'9 t t'" dirty check-dirty
+  not_stored "pg_restore: error" good check-cut 'pg_dump() { command pg_dump "$@" && truncate -s 40% /work/db.dump; }; export -f pg_dump'
+  storage_key wrong-key
+  not_stored Forbidden good check-refused
+  storage_key right-key
+
+  before=$(stored)
+  out=$(backup_of good check-good) || { echo "a good database: $out"; bad=1; }
+  name=$(comm -13 <(echo "$before") <(stored))
+  [[ "$name" =~ ^/tmp/s3/backups/production/20[0-9-]{8}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z\.dump\.age$ ]] || { echo "stored as '$name'"; return 1; }
+  [[ "$(last_backup good)" != 2001-* ]] || { echo "the good backup isn't recorded"; bad=1; }
+  # Only the private key opens it.
+  kubectl -n outside exec -i storage -- sh -c "head -c 21 $name; echo; age -d -i - $name | pg_restore -l | grep -c 'TABLE DATA'" <<<"$age_key" >"$work/opened"
+  [ "$(cat "$work/opened")" = "age-encryption.org/v1"$'\n'3 ] || { echo "the stored file has: $(cat "$work/opened")"; bad=1; }
+  kubectl -n outside exec storage -- rm "$name" # the restores below take the newest
+  for name in good no_hotels dirty; do production_sql "DROP DATABASE $name WITH (FORCE)" postgres; done
+  return $bad
+}
+check "017 R13: restorable only" restorable_only
+
+# --- R14 --------------------------------------------------------------------------
+
+# This storage has no lock, so the check for the real bucket must fail here.
+unlocked_noticed() {
+  local out
+  mkdir -p "$work/bin"
+  printf '#!/bin/sh\nexec "$@"\n' >"$work/bin/k3s" # `k3s kubectl`, as on the server
+  chmod +x "$work/bin/k3s"
+  if out=$(PATH=$work/bin:$PATH "$here/verify.sh" production bucket 2>&1); then echo "it passed: $out"; return 1; fi
+  [[ "$out" = *"could be changed"*"could be deleted"* ]] || { echo "$out"; return 1; }
+  kubectl -n roomlock-production delete pod bucket-check >/dev/null
+}
+check "017 R14: an unlocked bucket is noticed" unlocked_noticed
+
+# --- R15 --------------------------------------------------------------------------
+
+restore() { KUBECTL=kubectl "$here/restore-cluster.sh" "$@" <<<"$age_key"; }
+databases() { production_sql "SELECT datname FROM pg_database WHERE datname LIKE 'roomlock%' ORDER BY 1" postgres | xargs; }
+# What a restore must not change before it has the whole backup.
+live_data() { production_sql "SELECT md5(string_agg(u::text, ',' ORDER BY id)) FROM users u" "${1:-roomlock}"; production_sql "SELECT count(*) FROM pg_stat_user_tables" "${1:-roomlock}"; }
+site_answers() { while :; do curl -s -o /dev/null -w "$(date +%s) %{http_code}\n" --max-time 5 "https://$production_host/login"; sleep 0.3; done; }
+
+restore_works() {
+  local bad=0 oldest newest_backup before out pid old days name
+  oldest=$(stored | head -1 | sed 's|.*/||; s|\.dump\.age$||')
+  newest_backup=$(stored | tail -1 | sed 's|.*/||; s|\.dump\.age$||')
+  [ "$oldest" != "$newest_backup" ] || { echo "want two backups"; return 1; }
+  production_sql "INSERT INTO users (email, password_hash) VALUES ('after@example.com', 'x')" >/dev/null
+  before="$(live_data) $(databases)"
+
+  # What can't be restored touches nothing, and the site answers all the time.
+  site_answers >"$work/during" &
+  pid=$!
+  must_fail "there is no backup '2001-01-01T00-00-00Z'" restore replace 2001-01-01T00-00-00Z
+  must_fail "the key doesn't open this backup" env KUBECTL=kubectl "$here/restore-cluster.sh" replace "$oldest" <<<"$(kubectl -n outside exec storage -- age-keygen 2>/dev/null | tail -1)"
+  kubectl -n outside exec storage -- sh -c "cd /tmp/s3/backups/production && head -c 100000 $oldest.dump.age >2001-01-02T00-00-00Z.dump.age"
+  must_fail "the file is damaged" restore replace 2001-01-02T00-00-00Z
+  kubectl -n outside exec storage -- rm /tmp/s3/backups/production/2001-01-02T00-00-00Z.dump.age
+  out=$(restore check "$oldest") || { echo "--check failed: $out"; bad=1; }
+  [[ "$out" = *"restored copy: hotels 500, users 1, bookings 1, newest booking 20"*"Nothing changed"* ]] || { echo "--check says: $out"; bad=1; }
+  out=$(restore check) || bad=1
+  grep -qx "$newest_backup" <<<"$out" || { echo "without a name it doesn't take $newest_backup: $out"; bad=1; }
+  [ "$(restore list | sed '1,/Look for/d')" = "$(stored | sed 's|.*/||; s|\.dump\.age$||')" ] || { echo "the list isn't what is stored"; bad=1; }
+  kill "$pid"
+  wait "$pid" 2>/dev/null
+  [ "$(grep -c ' 200$' "$work/during")" -gt 50 ] && ! grep -v ' 200$' "$work/during" || { echo "the site didn't answer all the time"; bad=1; }
+  [ "$before" = "$(live_data) $(databases)" ] || { echo "the live database changed: $before, now $(live_data) $(databases)"; bad=1; }
+  [ "$bad" = 0 ] || return 1
+
+  # The real one. The backup is from before a migration, a withdrawal and another account.
+  site_answers >"$work/during" &
+  pid=$!
+  restore replace "$oldest" >"$work/restore" 2>&1 || { cat "$work/restore"; bad=1; }
+  kill "$pid"
+  wait "$pid" 2>/dev/null
+  echo "the site didn't answer for $(grep -vc ' 200$' "$work/during") tries"
+  old=$(databases | tr ' ' '\n' | grep '^roomlock_before_')
+  [[ "$(databases)" =~ ^roomlock\ roomlock_before_[0-9]{8}t[0-9]{6}z$ ]] || { echo "databases: $(databases)"; bad=1; }
+  [ "$before" = "$(live_data "$old") roomlock" ] || { echo "the old database isn't what it was"; bad=1; }
+  [ "$(production_sql "SELECT string_agg(email, ' ') FROM users")" = visitor@example.com ] || { echo "the site doesn't have the backup's accounts"; bad=1; }
+  [ "$(production_sql "SELECT version FROM schema_migrations")" = 999999 ] && production_sql "SELECT release_test FROM hotels LIMIT 1" >/dev/null || { echo "the backup wasn't migrated"; bad=1; }
+  # The withdrawn ID is nowhere, its records are, and one visitor is still one.
+  out=$(production_sql "SELECT concat_ws(' ', (SELECT count(*) FROM experiment_exposures), (SELECT count(DISTINCT substr(visitor_id::text, 1)) FROM experiment_exposures),
+    (SELECT count(*) FROM visitor_bookings b JOIN experiment_exposures e USING (visitor_id)), (SELECT count(*) FROM bookings WHERE visitor_id IS NULL),
+    (SELECT count(*) FROM experiment_exposures WHERE substr(visitor_id::text, 15, 1) <> '8'), (SELECT count(*) FROM experiments WHERE stopped_at IS NULL))")
+  [ "$out" = "3 2 2 1 0 0" ] || { echo "exposures, visitors, their bookings, bookings without an ID, visitors' own IDs, running experiments: $out"; bad=1; }
+  [ "$(production_sql "SELECT count(*) FROM job_runs WHERE last_success_at > now() - interval '10 minutes'")" = 2 ] || { echo "the jobs look stale"; bad=1; }
+  [ "$(kubectl -n roomlock-production get cronjob -o jsonpath='{.items[*].spec.suspend}')" = "false false" ] || { echo "a job is still paused"; bad=1; }
+  [ -z "$(kubectl -n roomlock-production get pod restore --ignore-not-found -o jsonpath='{.metadata.deletionTimestamp}{.metadata.name}' | grep -x restore)" ] || { echo "the pod with the decrypted copy is still there"; bad=1; }
+  if grep -qF "$age_key" "$work/restore"; then echo "the private key was shown"; bad=1; fi
+
+  # /daily keeps the replaced databases for 7 days. Two more, from 6 and from 8 days ago.
+  for days in 6 8; do production_sql "CREATE DATABASE roomlock_before_$(date -u -d "-$days days" +%Y%m%dt%H%M%Sz) OWNER roomlock" postgres; done
+  kubectl -n roomlock-production create job check-daily-drops --from=cronjob/daily >/dev/null
+  kubectl -n roomlock-production wait --for=condition=Complete job/check-daily-drops --timeout=100s >/dev/null || { kubectl -n roomlock-production logs job/check-daily-drops; bad=1; }
+  name=$(production_sql "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'roomlock_before%'" postgres)
+  [[ "$name" =~ ^roomlock_before_$(date -u -d "-6 days" +%Y%m%d)t[0-9]+z\ $old$ ]] || { echo "after /daily there are: $name"; bad=1; }
+
+  # A second restore keeps both old databases.
+  out=$(restore replace) || { echo "$out"; bad=1; }
+  [ "$(databases | tr ' ' '\n' | grep -c "^roomlock_before_")" = 3 ] || { echo "after a second restore: $(databases)"; bad=1; }
+  return $bad
+}
+check "017 R15: restore" restore_works
+
+# --- R16 --------------------------------------------------------------------------
+
+messages() { kubectl -n outside logs discord; }
+# message_after <time> <text>: Discord got it after that time.
+message_after() { messages | awk -v t="$1" '$1 >= t' | grep -F -- "$2"; }
+
+alerts_on_discord() {
+  local bad=0 start
+  # The daily sign of life came with the first deploy, once.
+  [ "$(messages | grep -c 'Alerting works')" = 1 ] || { echo "'Alerting works' came $(messages | grep -c 'Alerting works') times"; bad=1; }
+  # An alert of the other environment's pod, and then a real one of production's.
+  kubectl create --raw /api/v1/namespaces/roomlock-production/services/alertmanager:9093/proxy/api/v2/alerts -f - >/dev/null <<<'[{"labels": {"alertname": "MemoryNearLimit", "namespace": "roomlock-staging", "pod": "api-1"}}]' || bad=1
+  production_sql "UPDATE job_runs SET last_success_at = now() - interval '2 hours 1 second' WHERE job = 'backup'"
+  start=$(date +%s)
+  until_ok 120 message_after "$start" "🔴 BackupStale" || { echo "no message within 2 minutes that the alert fires"; bad=1; }
+  production_sql "UPDATE job_runs SET last_success_at = now() WHERE job = 'backup'"
+  start=$(date +%s)
+  until_ok 120 message_after "$start" "🟢 BackupStale is over" || { echo "no message within 2 minutes that the alert has ended"; bad=1; }
+  if messages | grep -E "staging|MemoryNearLimit"; then echo "Art was told about staging"; bad=1; fi
+  messages
+  return $bad
+}
+check "017 R16: Discord" alerts_on_discord
 
 step "Done"
 echo "$failed check(s) failed"

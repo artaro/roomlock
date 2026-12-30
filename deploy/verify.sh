@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Checks one environment, staging or production. Each check is named "007 Rn: …" so
-# scripts/check_spec_tests.py can find it (007 R23). Four modes, each running only what
-# its credential can run (007 section 6.8):
+# scripts/check_spec_tests.py can find it (007 R23). Each mode runs only what its
+# credential can run (007 section 6.8):
 #
 #   verify.sh <environment> smoke <sha>   public HTTPS only       (deploy, 007 R10)
 #   verify.sh <environment> deployer      the deploy kubeconfig   (after a deploy)
 #   verify.sh production github           GitHub's settings       (before and after a release)
+#   verify.sh production outside          public HTTPS only       (every 15 minutes, 017 R17)
+#   verify.sh production bucket           k3s admin, on the server (before go-live, 017 R14)
 #   verify.sh <environment> admin         k3s admin, on the server (runbook; `sudo` on the server)
 #
 # HOST defaults to the one in the environment's overlay. Exit status: number of failed checks.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: $0 staging|production smoke <sha> | deployer | github | admin" >&2; exit 2; }
+usage() { echo "usage: $0 staging|production smoke <sha> | deployer | github | outside | bucket | admin" >&2; exit 2; }
 ENV=${1:-}
 case "$ENV" in
   staging) other=production ;;
@@ -82,7 +84,8 @@ images_are_sha() {
 images_multiarch() {
   local sha name arch platforms
   sha=$(live_sha)
-  for name in api web migrate; do
+  # Staging runs no backups.
+  for name in api web migrate $([ "$ENV" = staging ] || echo backup); do
     # Not a pipe into `grep -q`: grep stops reading at the first match, and then buildx,
     # which is still writing, sometimes fails.
     platforms=$(docker buildx imagetools inspect "ghcr.io/artaro/roomlock-$name:$sha") || { echo "$name: can't read its image"; return 1; }
@@ -97,7 +100,7 @@ live_header_matches() { home_has_commit "$(live_sha)"; }
 cert_trusted() {
   local end days
   curl -fsS --max-time 10 -o /dev/null "$BASE/" || return 1 # default CA bundle, no -k
-  end=$(echo | openssl s_client -servername "$HOST" -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+  end=$(echo | timeout 10 openssl s_client -servername "$HOST" -connect "$HOST:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
   days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
   echo "certificate ends $end ($days days)"
   [ "$days" -ge 14 ]
@@ -258,6 +261,65 @@ approved_tags_only() {
 
 github() { check "017 R8: approved tags only" approved_tags_only; }
 
+# --- outside (017 R17), on GitHub ---------------------------------------------
+
+# One lost answer isn't "down": three tries, within 2 minutes unless answers are slow.
+site_works_outside() {
+  local try
+  for try in 1 2 3; do
+    [ "$try" = 1 ] || sleep 50
+    echo "try $try, $(date -u +%T) UTC"
+    # The home page is a part of the certificate's check, which trusts no unknown issuer.
+    if cert_trusted && pages_work; then return 0; fi
+  done
+  return 1
+}
+
+# --- bucket (017 R14), on the server --------------------------------------------
+
+# With the server's own credential, stores a small object where the backups go, and then
+# tries to change and to delete it. The bucket's lock must refuse both. The object stays
+# until the lifecycle rule deletes it; restore.sh doesn't take it for a backup.
+locked_backups() {
+  local image
+  image=$(kubectl -n "$NS" get cronjob backup -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}') || return 1
+  kubectl -n "$NS" delete pod bucket-check --ignore-not-found >/dev/null
+  kubectl -n "$NS" apply -f - >/dev/null <<YAML || return 1
+apiVersion: v1
+kind: Pod
+metadata: {name: bucket-check}
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 300
+  automountServiceAccountToken: false
+  priorityClassName: $NS
+  securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: check
+      image: $image
+      envFrom: [{secretRef: {name: backup}}]
+      command:
+        - sh
+        - -c
+        - |
+          file="r2:\$R2_BUCKET/production/lock-check-\$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+          store() { echo "\$1" | rclone rcat --retries 1 "\$file"; }
+          store first || { echo "can't store anything"; exit 1; }
+          if store second; then echo "NOT LOCKED: it could be changed"; bad=1; fi
+          if rclone deletefile --retries 1 "\$file"; then echo "NOT LOCKED: it could be deleted"; bad=1; fi
+          [ "\$(rclone cat "\$file")" = first ] || { echo "it isn't what was stored"; bad=1; }
+          exit "\${bad:-0}"
+      resources: {limits: {memory: 128Mi}}
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      volumeMounts: [{name: work, mountPath: /work}]
+  volumes: [{name: work, emptyDir: {}}]
+YAML
+  kubectl -n "$NS" wait --for=jsonpath='{.status.containerStatuses[0].state.terminated.reason}' pod/bucket-check --timeout=300s >/dev/null || return 1
+  kubectl -n "$NS" logs bucket-check
+  [ "$(kubectl -n "$NS" get pod bucket-check -o jsonpath='{.status.phase}')" = Succeeded ] || return 1
+  kubectl -n "$NS" delete pod bucket-check >/dev/null
+}
+
 deployer() {
   check "007 R5: deployed images are the commit's SHA tags" images_are_sha
   check "007 R5: images have amd64 and arm64 variants" images_multiarch
@@ -369,7 +431,9 @@ search_page() { curl -fsS -o /dev/null --max-time 15 "$BASE/search?city=Bangkok&
 # The objectives need requests between two scrapes, so this searches until they exist.
 metrics_exist() {
   local wanted found missing="" _
-  wanted=$(cat "$here"/base/monitoring/dashboards/*.json "$here/base/monitoring/rules.yaml" |
+  local rules=("$here/base/monitoring/rules.yaml")
+  [ "$ENV" = staging ] || rules+=("$here/overlays/production/monitoring/rules-production.yaml")
+  wanted=$(cat "$here"/base/monitoring/dashboards/*.json "${rules[@]}" |
     grep -oE '\b(roomlock[_:]|redpanda_kafka_|traefik_|certmanager_|container_(memory|spec|fs)_)[a-z0-9_:]+' | sort -u)
   [ "$(wc -l <<<"$wanted")" -ge 20 ] || { echo "found too few metric names in $here/base/monitoring: $wanted"; return 1; }
   for _ in $(seq 12); do
@@ -396,7 +460,7 @@ dashboards_work() { metrics_exist && nobody_can_edit; }
 
 no_way_in() {
   local name type routes bad=0
-  for name in prometheus tempo grafana; do
+  for name in prometheus tempo grafana $([ "$ENV" = staging ] || echo alertmanager); do
     type=$(kubectl -n "$NS" get service "$name" -o jsonpath='{.spec.type}') || return 1
     [ "$type" = ClusterIP ] || { echo "service $name is a $type"; bad=1; }
   done
@@ -405,7 +469,17 @@ no_way_in() {
     -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}: {..service.name} {..services[*].name}{"\n"}{end}') || return 1
   echo "$routes"
   grep -q '^Ingress/web: web' <<<"$routes" || { echo "the site's own route isn't in the list"; return 1; }
-  ! grep -E ': .*\b(prometheus|tempo|grafana)\b' <<<"$routes" && [ "$bad" = 0 ]
+  ! grep -E ': .*\b(prometheus|tempo|grafana|alertmanager)\b' <<<"$routes" && [ "$bad" = 0 ]
+}
+
+# Prometheus has an Alertmanager, and that one has the alert that always fires and sent it
+# to Discord without an error.
+alerts_are_sent() {
+  local alerts failures
+  alerts=$(in_cluster alertmanager:9093 "/api/v2/alerts?filter=alertname%3DAlertingWorks") || return 1
+  [[ "$alerts" = *'"receivers":[{"name":"discord-daily"}]'* ]] || { echo "Alertmanager doesn't have the alert AlertingWorks: $alerts"; return 1; }
+  failures=$(in_cluster alertmanager:9093 /metrics | grep '^alertmanager_notifications_failed_total{integration="discord"' | grep -v ' 0$')
+  [ -z "$failures" ] || { echo "Discord refused messages:"; echo "$failures"; return 1; }
 }
 
 prometheus_scope() {
@@ -469,6 +543,7 @@ admin() {
     check "012 R21: memory limits and node usage fit the budget" memory_budget
   else
     check "017 R6: memory budget" memory_budget
+    check "017 R16: alerts are sent" alerts_are_sent
   fi
   check "012 R21: booking-events exists with 3 partitions" topic_has_3_partitions
   check "013 R13: search pages are cached in Redis" search_is_cached
@@ -484,6 +559,12 @@ case "${1:-}" in
   smoke) [ -n "${2:-}" ] || usage; smoke "$2" ;;
   deployer) deployer ;;
   github) [ "$ENV" = production ] || usage; github ;;
+  outside) [ "$ENV" = production ] || usage; check "017 R17: the site works from outside" site_works_outside ;;
+  bucket)
+    [ "$ENV" = production ] || usage
+    kubectl() { k3s kubectl "$@"; }
+    check "017 R14: locked backups" locked_backups
+    ;;
   admin)
     kubectl() { k3s kubectl "$@"; }
     admin

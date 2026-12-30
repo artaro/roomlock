@@ -1,0 +1,23 @@
+# The alerts that only production has (spec 017 R16, section 6.7), beside those of
+# deploy/base/monitoring/rules.yaml. rules-production-test.yaml tests them.
+groups:
+  - name: production
+    rules:
+      # Each job updates its row in job_runs last, and the worker reports the rows. A job
+      # that never ran has the time of the migration that made its row.
+      - alert: BackupStale # it runs every hour
+        expr: time() - max by (name) (roomlock_job_last_success_timestamp_seconds{name="backup"}) > 2 * 3600
+      - alert: DailyStale
+        expr: time() - max by (name) (roomlock_job_last_success_timestamp_seconds{name="daily"}) > 26 * 3600
+      # Nobody reports it: the row is gone, or the worker can't read it. The wait is for a
+      # deploy, when no worker has been asked yet.
+      - alert: BackupStale
+        expr: absent(roomlock_job_last_success_timestamp_seconds{name="backup"})
+        for: 10m
+      - alert: DailyStale
+        expr: absent(roomlock_job_last_success_timestamp_seconds{name="daily"})
+        for: 10m
+
+      # Alertmanager sends it once a day, as a sign of life.
+      - alert: AlertingWorks
+        expr: vector(1)
