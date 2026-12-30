@@ -1,6 +1,6 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 
-import { apiCalls, utcDay } from "./helpers";
+import { apiCalls, test, utcDay } from "./helpers";
 
 // Spec 011 PRs 2 and 3: Reserve, checkout, the trip page, cancelling and My trips against the fake API
 // (e2e/mock-api.ts). The email's first word picks the fake API's behaviour;

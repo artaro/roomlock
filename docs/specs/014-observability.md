@@ -71,7 +71,7 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md): metrics, 
 | R7 | Every page or action the web app serves SHALL have one request ID, which its `api call failed` line and every API log line written for it SHALL carry as `request_id`. A request that reaches the API without a valid `traceparent` SHALL get a new ID. |
 | R8 | THE trace of a search page whose search misses the cache and runs its own query SHALL hold the web's page span, the API's request span under it, and Redis and Postgres spans under that. THE trace of a booking confirmed or cancelled within its own request SHALL also hold one span per consumer, whose log lines carry the same `request_id`. |
 | R9 | WHEN an event has no `traceparent` or a malformed one, THE worker SHALL process it as today, under a new request ID. |
-| R10 | WHEN a visitor sends `traceparent` or `tracestate`, THE web app SHALL NOT receive them on staging. |
+| R10 | WHEN a visitor sends `traceparent` or `tracestate`, THE web app SHALL NOT receive them on staging. Since [017](017-production-release.md) R20, the web app also drops them itself. |
 | R11 | Health checks of any process, `/metrics`, background sweeps and the relay's polling SHALL create no traces. |
 | R12 | No span, metric or log line SHALL contain an email address, password, session token, cookie, visitor's IP address, payment method or reference, idempotency key, SQL parameter value, or Redis value. |
 | R13 | WHEN Tempo is down, hangs or refuses data, every page, action, API request and event SHALL get the same result as with Tempo up, and each Go process SHALL log at most one `warn` line a minute about it. At shutdown, THE API and the worker SHALL spend at most 2 seconds sending what is left, even though their context is cancelled. |
@@ -420,4 +420,5 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-28: PR 4 (#171). No requirement changed. 6.4 and 6.5 now say that rules record the objectives and the consumer lag, and section 8 has a row each for R17 and R18.
 - 2026-12-28: PR 5 (#172). No requirement changed. Section 5's assumption about the kubelet held on a k3s of staging's version, and section 10 has Grafana's memory there. Review 1 (1 should-fix): 6.3 gives the two StatefulSets `podManagementPolicy: Parallel`.
 - 2026-12-28: Done. Section 11 has the results, and section 10 keeps `MemoryNearLimit` at 90%. No requirement changed.
+- 2026-12-30: R10 points to 017 R20: the web app now chooses the ID of each page request itself.
 - 2026-12-30: Spec 017 PR 1 raises R20's number for the node to 8,192 MiB, because production runs beside staging. No other requirement changed.

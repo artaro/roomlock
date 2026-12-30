@@ -1,20 +1,15 @@
-import {
-  type Attributes,
-  type Context,
-  context,
-  propagation,
-  type SpanKind,
-  trace,
-} from "@opentelemetry/api";
+import { subscribe } from "node:diagnostics_channel";
+import type { IncomingMessage } from "node:http";
+
+import { context, propagation, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
+  AlwaysOffSampler,
   BatchSpanProcessor,
   ParentBasedSampler,
-  type Sampler,
-  SamplingDecision,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
 
@@ -23,26 +18,25 @@ import {
 
 type Env = Record<string, string | undefined>;
 
-/** The path that Kubernetes checks (deploy/base/web.yaml). It leaves no trace. */
-export const PROBE_PATH = "/?probe";
+/**
+ * Records only what continues a trace. src/middleware.ts starts one for every
+ * page request, so files, health checks and the middleware's own run, which
+ * have none, leave nothing (spec 017 R20).
+ */
+const sampler = new ParentBasedSampler({ root: new AlwaysOffSampler() });
 
-const rootSampler: Sampler = {
-  shouldSample(
-    _context: Context,
-    _traceId: string,
-    _name: string,
-    _kind: SpanKind,
-    attributes: Attributes
-  ) {
-    return {
-      decision:
-        attributes["http.target"] === PROBE_PATH
-          ? SamplingDecision.NOT_RECORD
-          : SamplingDecision.RECORD_AND_SAMPLED,
-    };
-  },
-  toString: () => "all but health checks",
-};
+/**
+ * Drops the trace that a visitor sent, before Next.js reads it. The middleware
+ * replaces it too late: Next.js makes the middleware's own trace first (R20).
+ * Node.js publishes this just before it hands the request over.
+ */
+function ignoreVisitorsTraces() {
+  subscribe("http.server.request.start", (message) => {
+    const { headers } = (message as { request: IncomingMessage }).request;
+    delete headers.traceparent;
+    delete headers.tracestate;
+  });
+}
 
 /**
  * True for http:// or https://, a host and at most a port, the same rule as in
@@ -68,6 +62,7 @@ export function startTracing(
   log: (line: Record<string, unknown>) => void = (line) =>
     console.error(JSON.stringify(line))
 ) {
+  ignoreVisitorsTraces();
   const endpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "";
   const send = isEndpoint(endpoint);
   if (endpoint && !send)
@@ -82,7 +77,7 @@ export function startTracing(
   propagation.setGlobalPropagator(new W3CTraceContextPropagator());
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": "web" }),
-    sampler: new ParentBasedSampler({ root: rootSampler }),
+    sampler,
     spanProcessors: send
       ? [
           new BatchSpanProcessor({

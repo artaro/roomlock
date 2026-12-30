@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
-import { axeViolations, gotoReady, mockupUrl, THEMES } from "./helpers";
+import { axeViolations, gotoReady, mockupUrl, test, THEMES } from "./helpers";
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 375, height: 812 };

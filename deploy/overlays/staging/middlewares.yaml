@@ -4,4 +4,12 @@ kind: Ingress
 metadata:
   name: web
   annotations:
+    # headers before limit, or a 429 has no security headers.
+    traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd,roomlock-staging-limit@kubernetescrd
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-files
+  annotations:
     traefik.ingress.kubernetes.io/router.middlewares: roomlock-staging-redirect-https@kubernetescrd,roomlock-staging-headers@kubernetescrd

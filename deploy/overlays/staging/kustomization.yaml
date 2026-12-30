@@ -17,7 +17,6 @@ replacements:
     targets:
       - select:
           kind: Ingress
-          name: web
         fieldPaths:
           - spec.tls.0.hosts.0
           - spec.rules.0.host

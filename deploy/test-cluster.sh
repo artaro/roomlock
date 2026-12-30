@@ -356,7 +356,7 @@ EOY
 created() { kubectl -n roomlock-production get "$1" -o jsonpath='{.metadata.creationTimestamp}'; }
 
 listed_connections_only() {
-  local env source e t got want bad=0 open=0 log
+  local env source e t got want bad=0 open=0 log path
   # The rules are there before the first pod that listens.
   [[ ! "$(created networkpolicy/refuse-everything-else)" > "$(created statefulset/postgres)" ]] || { echo "Postgres started before the network rules"; bad=1; }
   for env in staging production; do for source in $sources; do connection_pod "$env" "$source"; done; done | kubectl apply -f - >/dev/null || return 1
@@ -380,6 +380,10 @@ listed_connections_only() {
   # What no pod may open answers all the same: the site through Traefik, Grafana through the API server.
   for env in staging production; do
     curl -fsS -o /dev/null --max-time 10 "https://$(host_of "$env")/" || { echo "$env's site doesn't answer"; bad=1; }
+    # Pages and files have an Ingress each, and both add the security headers.
+    for path in / /photos/unknown.webp; do
+      curl -sS -o /dev/null -D - --max-time 10 "https://$(host_of "$env")$path" | grep -qi '^x-frame-options: DENY' || { echo "$env's $path has no security headers"; bad=1; }
+    done
     kubectl get --raw "/api/v1/namespaces/roomlock-$env/services/grafana:3000/proxy/api/health" >/dev/null || { echo "$env's Grafana doesn't answer"; bad=1; }
   done
   return $bad

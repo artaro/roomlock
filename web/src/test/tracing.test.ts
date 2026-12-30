@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { ROOT_CONTEXT, trace, TraceFlags } from "@opentelemetry/api";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { searchResults } from "@/fixtures/search";
@@ -14,6 +15,15 @@ const SEARCH = {
   checkOut: "2027-01-17",
   guests: "2",
 };
+
+/** What src/middleware.ts gives a page request: without it, nothing is recorded. */
+const pageRequest = () =>
+  trace.setSpanContext(ROOT_CONTEXT, {
+    traceId: crypto.randomUUID().replaceAll("-", ""),
+    spanId: crypto.randomUUID().slice(-12).padStart(16, "1"),
+    traceFlags: TraceFlags.SAMPLED,
+    isRemote: true,
+  });
 
 const servers: ReturnType<typeof createServer>[] = [];
 afterEach(() => servers.splice(0).forEach((s) => s.close()));
@@ -56,7 +66,7 @@ describe("tracing", () => {
     const ids: string[] = [];
     // Each page is a span; the second makes its two calls at the same time.
     const page = (run: () => Promise<unknown>) =>
-      tracer.startActiveSpan("page", async (span) => {
+      tracer.startActiveSpan("page", {}, pageRequest(), async (span) => {
         const { traceId, spanId } = span.spanContext();
         ids.push(`00-${traceId}-${spanId}-01`);
         await run();
@@ -97,7 +107,7 @@ describe("tracing", () => {
       );
       const before = seen.posts;
       for (let i = 0; i < 3; i++)
-        provider.getTracer("test").startSpan("page").end();
+        provider.getTracer("test").startSpan("page", {}, pageRequest()).end();
       await provider.forceFlush();
       return { log, sent: seen.posts - before };
     };

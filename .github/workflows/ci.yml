@@ -348,12 +348,22 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: deploy/test-cluster.sh
 
+  page-limit:
+    name: Page limit on k3s (spec 017 R18)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: deploy/test-page-limit.sh
+
   # The one required check (spec 007 R4): passes when every job passed or was
   # skipped by the change filter, fails when any failed or was cancelled.
   ci-ok:
     name: CI ok
     if: always()
-    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring, cluster]
+    needs: [changes, checks, api, web, web-e2e, stack, images, monitoring, cluster, page-limit]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
