@@ -1,4 +1,4 @@
-# Prometheus, Tempo and Grafana on staging (spec 014 R19, section 6.3). The ConfigMaps get
+# Prometheus, Tempo and Grafana on the server (spec 014 R19, section 6.3). The ConfigMaps get
 # a hash of their content in their name, so changing a file restarts the pod that reads it.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

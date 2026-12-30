@@ -1,4 +1,4 @@
-# Redpanda for staging (spec 012 R21): one broker, data on the node's disk (k3s local-path).
+# Redpanda (spec 012 R21): one broker, data on the node's disk (k3s local-path).
 # One unnamed listener, so the bind and advertised addresses match; Docker Compose's
 # internal/external pair exists only to reach the broker from the host.
 apiVersion: v1

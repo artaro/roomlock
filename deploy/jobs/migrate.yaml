@@ -4,7 +4,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: NAME
-  namespace: roomlock-staging
+  namespace: NAMESPACE
   labels:
     app: migrate
 spec:
@@ -12,14 +12,34 @@ spec:
   activeDeadlineSeconds: 180
   ttlSecondsAfterFinished: 86400
   template:
+    metadata:
+      labels:
+        db: "true" # may connect to Postgres (spec 017 section 6.2)
     spec:
       restartPolicy: Never
+      priorityClassName: NAMESPACE
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # A new pod's connections are refused until its network rules are in place, up to
+        # a second after it starts (spec 017 R3).
+        - name: wait-for-postgres
+          image: postgres:17-alpine
+          command: ["timeout", "60", "sh", "-c", "until pg_isready -q -t 2 -h postgres; do sleep 0.5; done"]
+          resources:
+            limits:
+              memory: 32Mi
+          securityContext:
+            runAsUser: 70 # the postgres user in the image
+            runAsGroup: 70
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: migrate
           image: IMAGE

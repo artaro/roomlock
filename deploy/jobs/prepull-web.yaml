@@ -6,7 +6,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: NAME
-  namespace: roomlock-staging
+  namespace: NAMESPACE
   labels:
     app: prepull
 spec:
@@ -16,6 +16,7 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      priorityClassName: NAMESPACE
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

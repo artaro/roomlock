@@ -12,6 +12,7 @@ COPY --from=build /out/seed /seed
 COPY --from=build /out/simulate /simulate
 COPY --from=build /out/promote /promote
 COPY --from=build /out/worker /worker
+COPY --from=build /out/daily /daily
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/api"]

@@ -1,0 +1,5 @@
+# P14: the default never replaces a pod that isn't ready, even with a fixed version.
+# Staging's databases keep the default, because it can't be changed later.
+- op: add
+  path: /spec/podManagementPolicy
+  value: Parallel

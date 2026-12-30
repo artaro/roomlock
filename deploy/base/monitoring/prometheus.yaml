@@ -1,4 +1,4 @@
-# What Prometheus reads and evaluates (spec 014 section 6.3), locally and on staging.
+# What Prometheus reads and evaluates (spec 014 section 6.3), locally and on the server.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -11,7 +11,7 @@ storage:
       time: 15d
       size: 1GB
 
-# Staging adds prometheus-cluster.yaml here; in Docker Compose the folder doesn't exist.
+# The server adds prometheus-cluster.yaml here; in Docker Compose the folder doesn't exist.
 scrape_config_files: [/etc/prometheus-cluster/*.yaml]
 
 scrape_configs:

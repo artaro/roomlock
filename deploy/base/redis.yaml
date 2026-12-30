@@ -1,4 +1,4 @@
-# The search cache for staging (spec 013 R13): one Redis with the same flags as Docker
+# The search cache (spec 013 R13): one Redis with the same flags as Docker
 # Compose. Nothing is stored on disk, so a restart only empties the cache. The API works
 # without it (R8), so a deploy doesn't wait for it.
 apiVersion: v1

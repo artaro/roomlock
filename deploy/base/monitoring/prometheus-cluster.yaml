@@ -1,5 +1,5 @@
 # What only a cluster has to read (spec 014 section 6.3). prometheus.yaml includes this file
-# where it is mounted, which is on staging and not in Docker Compose.
+# where it is mounted, which is on the server and not in Docker Compose.
 scrape_configs:
   # Memory of every container, and the node's disk, from the kubelet. The token goes only
   # to a kubelet whose certificate the cluster's own CA signed.

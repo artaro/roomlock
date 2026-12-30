@@ -81,7 +81,7 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md): metrics, 
 | R17 | Overview SHALL show two objectives over the last 7 days: **(a)** 99.5% of API requests succeed, where `5xx` and `499` fail; **(b)** 95% of `GET /hotels` requests take at most 100 ms (002 R15's limit). Without requests it SHALL show "no data". |
 | R18 | Prometheus SHALL evaluate 6.5's ten alerts, and Overview SHALL list those firing. Each SHALL fire in a unit test on the failure it names, and stay quiet on a healthy, idle system. |
 | R19 | Staging SHALL run one pod each of Prometheus, Tempo and Grafana within the namespace's Pod Security level. Prometheus SHALL keep at most 15 days or 1 GB. Tempo SHALL keep 7 days and accept at most 20 kB/s on average. Both SHALL keep their data when their pod restarts. |
-| R20 | THE memory limits of all Roomlock pods SHALL add up to at most 3,584 MiB and the node SHALL use at most 5,632 MiB, replacing 012 R21's numbers. |
+| R20 | (The node's number is superseded by [spec 017 R6](017-production-release.md): 8,192 MiB with both environments.) THE memory limits of all Roomlock pods SHALL add up to at most 3,584 MiB and the node SHALL use at most 5,632 MiB, replacing 012 R21's numbers. |
 | R21 | None of the three SHALL be reachable from the internet. Prometheus's service account SHALL only list nodes and read their metrics. |
 | R22 | WHILE all three are stopped, a search and a hold SHALL still work. A deploy SHALL NOT wait for them. |
 | R23 | `make up` SHALL start what it starts today. `make up-monitoring` SHALL also start the three, with staging's rules and dashboards. |
@@ -421,3 +421,4 @@ In [`docs/learn/014-observability.md`](../learn/014-observability.md).
 - 2026-12-28: PR 5 (#172). No requirement changed. Section 5's assumption about the kubelet held on a k3s of staging's version, and section 10 has Grafana's memory there. Review 1 (1 should-fix): 6.3 gives the two StatefulSets `podManagementPolicy: Parallel`.
 - 2026-12-28: Done. Section 11 has the results, and section 10 keeps `MemoryNearLimit` at 90%. No requirement changed.
 - 2026-12-30: R10 points to 017 R20: the web app now chooses the ID of each page request itself.
+- 2026-12-30: Spec 017 PR 1 raises R20's number for the node to 8,192 MiB, because production runs beside staging. No other requirement changed.

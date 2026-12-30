@@ -1,0 +1,14 @@
+# Spec 017 R6: when the node runs out of memory, Kubernetes stops the pods that use more
+# than they requested, and among those the lowest priority first. Each class has its
+# namespace's name. Staging's other pods have no class, which also means 0.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: roomlock-production
+value: 1000
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: roomlock-staging
+value: 0

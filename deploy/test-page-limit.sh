@@ -61,7 +61,7 @@ done
 docker cp -q "$here" "$run:/deploy" || die "no manifests"
 
 retry 90 k get serviceaccount default || die "the cluster isn't ready"
-k apply -f /deploy/cluster/namespace.yaml -f /deploy/cluster/traefik-config.yaml >/dev/null || die "no namespace"
+sed "s/NAMESPACE/$NS/; s/HOST/$HOST/" "$here/environment/namespace.yaml" | k apply -f - -f /deploy/cluster/traefik-config.yaml >/dev/null || die "no namespace"
 retry 180 k get crd middlewares.traefik.io || die "Traefik has no CRDs"
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$HOST" -addext "subjectAltName=DNS:$HOST" \
