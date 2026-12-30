@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 008, 010, 012, 014 |
 | Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182), [#184](https://github.com/artaro/roomlock/pull/184), [#186](https://github.com/artaro/roomlock/pull/186), [#195](https://github.com/artaro/roomlock/pull/195) |
 
@@ -23,7 +23,7 @@
 **At a glance**
 
 - **Key decision:** The API gives no rates and no verdict until the planned number of visitors has had time to book, and the verdict then stays the same. The alternative, a live p-value, is wrong far more often than it says: in our simulation, looking 20 times found a "significant" difference in 25% of experiments where nothing differed, instead of 5%.
-- **Result:** Filled in when the spec is Done.
+- **Result:** over 10,000 simulated experiments each, 5.03% found a difference that wasn't there, and 80.07% found a real one. Two runs on staging gave the expected answers (section 11).
 - **Read first:** 6.4 The result.
 
 ## 2. Why
@@ -465,13 +465,57 @@ No [BLOCKING] questions.
 - [x] P10: every row says when its test fails. The implementation PRs break the code once per new test.
 - [x] P11: see "Isolation" in section 8.
 
-## 11. Outcome (filled in when Done)
+## 11. Outcome
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in four PRs, all merged on 2026-12-30: [#182](https://github.com/artaro/roomlock/pull/182) (tables, assignment and statistics), [#184](https://github.com/artaro/roomlock/pull/184) (endpoints, and the visitor on a booking), [#186](https://github.com/artaro/roomlock/pull/186) (the consumer and the results) and [#195](https://github.com/artaro/roomlock/pull/195) (`simulate` and the measurements). No requirement changed after approval, until spec 016 added a limit per address to R4.
+
+**Does the method work?**
+
+R15, the Go functions over 10,000 simulated experiments each (#182):
+
+| True rates | Found a difference | Allowed |
+| --- | --- | --- |
+| 10% and 10% | 5.03% | 4% to 6% |
+| 10% and 12% | 80.07%, all as `treatment_better` | 78% to 82% |
+
+On staging, 2026-12-30, Art ran the runbook's two simulations. These visitors are invented, so the numbers say nothing about Roomlock's own. Both runs gave the same counts as a local run before them (R16):
+
+| Key | True rates | Booked, of 3,841 each | p | Verdict |
+| --- | --- | --- | --- | --- |
+| `sim-price-display` | 10% and 12% | 369 and 461 | 0.0007 | `treatment_better` |
+| `sim-no-difference` | 10% and 10% | 368 and 412 | 0.096 | `no_clear_difference` |
+
+**Speed (R19),** as in 6.6, local, Postgres 16, before 016 limited exposures:
+
+| Request | p50 | p95 | Limit for p95 |
+| --- | --- | --- | --- |
+| (a) Assignments | 0.20 ms | 0.33 ms | 10 ms |
+| (b) An exposure | 0.37 ms | 0.57 ms | 10 ms |
+| (c) Results, 100,000 exposures | 190 ms | 295 ms | 500 ms |
+
+**Memory (R20):** no new pod and no higher limit. Locally and idle, the worker used 7.9 MiB with three consumers and 7.3 MiB with two. Its limit is 64 MiB. It wasn't measured again on staging.
+
+**What surprised us**
+
+- **Counting could take 37 seconds instead of one.** When Postgres's statistics say that a table is empty, it reads the whole bookings index once per visitor. That happened after many rows had been added and removed. It showed up only because two of about 50 test runs were strangely slow. `simulate` now runs `ANALYZE` first (6.5).
+- **A migration could have deadlocked with the running worker.** Both lock the same two tables, in opposite order. Review 1 of #182 found it, and the migration now takes the worker's order.
+- **The p-value and the interval can disagree.** Near 0.05, a result can be significant while its interval includes 0. We kept the two standard methods, let the p-value decide, and wrote down why (6.4).
+- **An event couldn't carry the visitor.** An old worker would have skipped an event with a new field, and the guest's email with it. The consumer looks the visitor up instead (6.2).
+
+**Reviews ([ADR 0008](../adr/0008-two-reviews-at-most.md))**
+
+| | PRs | Reviews per PR | Blockers | Should-fix | Third reviews |
+| --- | --- | --- | --- | --- | --- |
+| 014's code PRs | 5 | 1, 1, 1, 1, 2 | 0 | 1 | none |
+| 015's code PRs | 4 | 2, 2, 2, 1 | 0 | 3 | none |
+
+The spec PR (#175) took two reviews.
+
+**What we would do differently:** test the slow path on tables that have been used, not only on fresh ones. A new database hid both the 37 seconds and a test that passed for the wrong reason. Still open for later specs: real visitors come with 016, and consent and deleting their data with 017.
 
 ## 12. Interview notes
 
-In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md), written when the spec is Done.
+In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 
 ## 13. Further reading
 
@@ -487,3 +531,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 - 2026-12-30: PR 2 (#184). No requirement changed. `openapi.yaml` 0.10.0 gets the results endpoint in PR 3, with its handler.
 - 2026-12-30: PR 3 (#186). No requirement changed. Section 5 says when the new group can look late after its first deploy.
 - 2026-12-30: PR 4 (#195). No requirement changed. `simulate` runs `ANALYZE` before it counts (6.5), and section 8 names three more of its tests.
+- 2026-12-30: Done. Section 11 has the results. No requirement changed.

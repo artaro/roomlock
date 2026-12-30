@@ -3,6 +3,7 @@ import addFormats from "ajv-formats";
 import { describe, expect, test } from "vitest";
 
 import * as e2e from "@/fixtures/e2e";
+import * as experiments from "@/fixtures/experiments";
 import * as hotel from "@/fixtures/hotel";
 import * as search from "@/fixtures/search";
 import type { DetailResponse, SearchResponse } from "@/fixtures/types";
@@ -33,6 +34,10 @@ const SEARCH_FIXTURES: Record<string, SearchResponse> = {
   // The fake API's extra pages (spec 006).
   searchPage2: e2e.searchPage2,
   searchPage3: e2e.searchPage3,
+};
+const EXPERIMENT_FIXTURES = {
+  experimentsMixed: experiments.experimentsMixed,
+  experimentsUsed: experiments.experimentsUsed,
 };
 const DETAIL_FIXTURES: Record<string, DetailResponse> = {
   hotelAvailable: hotel.hotelAvailable,
@@ -126,6 +131,18 @@ describe("fixtures against the API contract", () => {
       /bad: \/data\/rating [^]*\/data\/roomTypes\/0\/basePrice/
     );
     expect(problems("bad", SCHEMA.error, { error: "nope" })).not.toEqual([]);
+  });
+
+  test("016 R11: experiment fixtures validate against the OpenAPI schemas", () => {
+    const list = ok200("/admin/experiments");
+    const plan = ok200("/admin/experiments/plan").replace("/get/", "/post/");
+    expect([
+      ...Object.entries(EXPERIMENT_FIXTURES).flatMap(([n, data]) =>
+        problems(n, list, { data })
+      ),
+      ...problems("planFixture", plan, experiments.planFixture),
+    ]).toEqual([]);
+    expect(problems("bad", list, { data: [{ key: "x" }] })).not.toEqual([]);
   });
 
   test("005 R10: fixtures obey the cross-field rules", () => {

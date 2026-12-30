@@ -320,4 +320,88 @@ const inVariant = (variant: "control" | "treatment"): PageState => ({
     });
   },
 });
-export const EXPERIMENT_STATES = [inVariant("control"), inVariant("treatment")];
+export const PRICE_STATES = [inVariant("control"), inVariant("treatment")];
+
+// ---- Spec 016: the admin's experiments (R18, section 6.5) ----
+
+const checkPlan = (description: string) => async (page: Page) => {
+  await page.getByLabel("Description").fill(description);
+  await page.getByRole("button", { name: "Check the plan" }).click();
+};
+
+export const EXPERIMENT_STATES: PageState[] = [
+  {
+    name: "experiments empty",
+    ...fromLogin,
+    act: signedIn("admin", "/admin/experiments", text("No experiments yet")),
+  },
+  {
+    name: "experiments list",
+    ...fromLogin,
+    act: signedIn("adminmixed", "/admin/experiments", text("sim-aa-check")),
+  },
+  {
+    name: "experiments field-errors",
+    ...fromLogin,
+    act: signedIn("admin", "/admin/experiments", async (page) => {
+      await page.getByLabel("Usual booking rate (%)").fill("99");
+      await checkPlan("")(page);
+      await text("Write 1 to 200 characters, without line breaks.")(page);
+    }),
+  },
+  {
+    name: "experiments plan",
+    ...fromLogin,
+    act: signedIn("admin", "/admin/experiments", async (page) => {
+      // The longest word a description can be.
+      await checkPlan("x".repeat(200))(page);
+      await text("This needs 3,841 visitors")(page);
+    }),
+  },
+  {
+    name: "experiments running-already",
+    ...fromLogin,
+    act: signedIn("adminrunning", "/admin/experiments", async (page) => {
+      await checkPlan("Second try")(page);
+      await page.getByRole("button", { name: "Start experiment" }).click();
+      await text("The price experiment is already running.")(page);
+    }),
+  },
+  {
+    name: "experiments guest",
+    ...fromLogin,
+    act: signedIn(
+      "user",
+      "/admin/experiments",
+      text("This page is for admins.")
+    ),
+  },
+  {
+    name: "experiments error",
+    ...fromLogin,
+    act: signedIn(
+      "adminlisterror",
+      "/admin/experiments",
+      text("We couldn't load the experiments")
+    ),
+  },
+  {
+    name: "experiment page",
+    ...fromLogin,
+    act: signedIn(
+      "adminmixed",
+      "/admin/experiments/sim-aa-check",
+      text("Planned visitors")
+    ),
+  },
+  {
+    name: "experiment long-name",
+    ...fromLogin,
+    act: signedIn("admin", "/admin/experiments", async (page) => {
+      await checkPlan("x".repeat(200))(page);
+      await page.getByRole("button", { name: "Start experiment" }).click();
+      await page.waitForURL("/admin/experiments/price-display");
+      await text("Planned visitors")(page);
+    }),
+  },
+];

@@ -13,6 +13,7 @@ const LINK =
  * The header's right side (spec 011 R6): "Sign in" for a visitor with no
  * usable session (no API call when there is no cookie), "My trips", the
  * email and "Sign out" for a signed-in one, and nothing when the API fails.
+ * An admin also gets "Experiments" (spec 016 R10).
  */
 export async function AccountArea({ here }: { here: string }) {
   const session = await readSession();
@@ -26,6 +27,11 @@ export async function AccountArea({ here }: { here: string }) {
   if (me.kind !== "ok") return null;
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-2">
+      {me.data.data.role === "admin" && (
+        <Link href="/admin/experiments" className={LINK}>
+          Experiments
+        </Link>
+      )}
       <Link href="/trips" className={LINK}>
         My trips
       </Link>
