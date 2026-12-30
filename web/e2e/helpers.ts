@@ -112,6 +112,7 @@ type Call = {
   email?: string;
   key?: string;
   paymentMethod?: string;
+  body?: unknown;
 };
 /** The fake API's requests for one city (whole value), path, or signed-in email. */
 export async function apiCalls(

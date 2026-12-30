@@ -11,6 +11,12 @@ import {
 
 import { searchPage2, searchPage3 } from "../src/fixtures/e2e.ts";
 import {
+  experimentsMixed,
+  experimentsUsed,
+  makeExperiment,
+  planFixture,
+} from "../src/fixtures/experiments.ts";
+import {
   hotelAvailable,
   hotelNoDates,
   hotelNoFit,
@@ -33,6 +39,8 @@ type Call = {
   /** POST /holds and /bookings: the Idempotency-Key; bookings also the payment method (011 R8, R11, R12). */
   key?: string;
   paymentMethod?: string;
+  /** POST /admin/experiments and /plan: what was sent (016 R12, R13). */
+  body?: unknown;
 };
 const calls: Call[] = [];
 const flakyFailed = new Set<string>(); // Flaky cities whose first Load more already failed
@@ -147,6 +155,7 @@ function hotel(res: ServerResponse, id: string, q: Record<string, string>) {
 const PASSWORD = "correct horse battery";
 const sessions = new Map<string, string>(); // token → email
 const kindOf = (email: string) => email.split(/[-@]/)[0].toLowerCase();
+const isAdmin = (email: string) => kindOf(email).startsWith("admin");
 const SESSION_ATTRS = "Path=/; HttpOnly; SameSite=Lax";
 
 function readJSON(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -169,7 +178,12 @@ function sessionOf(req: IncomingMessage): string | undefined {
 }
 
 const user = (email: string) => ({
-  data: { id: 7, email, role: "guest", createdAt: "2026-12-01T09:00:00Z" },
+  data: {
+    id: 7,
+    email,
+    role: isAdmin(email) ? "admin" : "guest",
+    createdAt: "2026-12-01T09:00:00Z",
+  },
 });
 
 function signIn(
@@ -675,6 +689,93 @@ async function holdsAndBookings(
   send(res, 404, { error: "not_found" });
 }
 
+// ---- Spec 016: experiments, a list per admin. An email whose first word
+// starts with "admin" is an admin, and that word picks the behaviour:
+//   list:   adminmixed → running, stopped and simulated; adminused → two used
+//           price keys and another running experiment; adminrunning → the price
+//           experiment runs; adminlisterror → 500; adminonce → 500 the first
+//           time; adminlater → 500 from the second time; any other → empty
+//   plan:   adminplanerror → 500, adminrefused → 400 baselineBps,
+//           adminbadkey → 400 key
+//   create: admintaken → 409, admincreateerror → 500, adminhang → no answer
+const experimentsOf = new Map<string, ReturnType<typeof makeExperiment>[]>();
+const listed = new Map<string, number>(); // how often each admin asked for the list
+
+function listExperiments(res: ServerResponse, email: string) {
+  const kind = kindOf(email);
+  const times = (listed.get(email) ?? 0) + 1;
+  listed.set(email, times);
+  if (
+    kind === "adminlisterror" ||
+    (kind === "adminonce" && times === 1) ||
+    (kind === "adminlater" && times > 1)
+  )
+    return internal(res);
+  send(res, 200, { data: experimentsOf.get(email) });
+}
+
+async function experiments(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  call: Call
+) {
+  const email = sessionOf(req);
+  if (email === undefined) return send(res, 401, { error: "unauthorized" });
+  call.email = email;
+  if (!isAdmin(email)) return send(res, 403, { error: "forbidden" });
+  const kind = kindOf(email);
+  if (!experimentsOf.has(email)) {
+    const START: Record<string, ReturnType<typeof makeExperiment>[]> = {
+      adminmixed: experimentsMixed,
+      adminused: experimentsUsed,
+      adminrunning: [makeExperiment("price-display-2")],
+    };
+    experimentsOf.set(email, [...(START[kind] ?? [])]);
+  }
+  const mine = experimentsOf.get(email)!;
+  if (path === "/admin/experiments" && req.method === "GET")
+    return listExperiments(res, email);
+  if (req.method === "POST") {
+    const body = await readJSON(req);
+    call.body = body;
+    if (path === "/admin/experiments/plan") {
+      if (kind === "adminplanerror") return internal(res);
+      if (kind === "adminrefused")
+        return send(res, 400, invalid("baselineBps", "must be a whole number"));
+      if (kind === "adminbadkey")
+        return send(res, 400, invalid("key", "must be 3 to 50 characters"));
+      return send(res, 200, planFixture);
+    }
+    if (path !== "/admin/experiments")
+      return send(res, 404, { error: "not_found" });
+    if (kind === "adminhang") return;
+    if (kind === "admincreateerror") return internal(res);
+    if (kind === "admintaken") return conflict(res, "conflict");
+    const e = {
+      ...makeExperiment(String(body.key)),
+      description: String(body.description),
+    };
+    mine.unshift(e);
+    return send(res, 201, { data: e });
+  }
+  const m = /^\/admin\/experiments\/([^/]+)\/results$/.exec(path);
+  if (m && kind === "adminlisterror") return internal(res);
+  const e = mine.find((x) => x.key === m?.[1]);
+  if (!e) return send(res, 404, { error: "not_found" });
+  send(res, 200, {
+    data: {
+      experiment: e,
+      verdict: "collecting",
+      visitors: { control: 0, treatment: 0 },
+      booked: 0,
+      resultAt: null,
+      splitPValue: null,
+      test: null,
+    },
+  });
+}
+
 createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://mock");
   const query = Object.fromEntries(url.searchParams);
@@ -706,6 +807,8 @@ createServer((req, res) => {
     return void auth(req, res, url.pathname, call);
   if (url.pathname.startsWith("/holds") || url.pathname.startsWith("/bookings"))
     return void holdsAndBookings(req, res, url.pathname, call);
+  if (url.pathname.startsWith("/admin/experiments"))
+    return void experiments(req, res, url.pathname, call);
   if (url.pathname === "/hotels") return search(res, query);
   const m = /^\/hotels\/([^/]+)$/.exec(url.pathname);
   if (m) return hotel(res, decodeURIComponent(m[1]), query);

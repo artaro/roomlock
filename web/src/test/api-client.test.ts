@@ -54,6 +54,8 @@ describe("the API client", () => {
       "Availability",
       "Booking",
       "DetailResponse",
+      "Experiment",
+      "ExperimentResult",
       "Hold",
       "HotelDetail",
       "HotelSummary",
