@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006, 008, 011, 014, 015, 021 |
-| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#206](https://github.com/artaro/roomlock/pull/206), [#207](https://github.com/artaro/roomlock/pull/207), [#PRNUM](https://github.com/artaro/roomlock/pull/PRNUM) |
+| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#206](https://github.com/artaro/roomlock/pull/206), [#207](https://github.com/artaro/roomlock/pull/207), [#209](https://github.com/artaro/roomlock/pull/209) |
 
 ## 1. Summary
 
@@ -381,4 +381,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - 2026-12-30: Implementing (PR 1, #202). No requirement changed. The plan endpoint's `500` is written down (6.3), and R6 gains a test on the real API (section 8).
 - 2026-12-30: PR 3 (#206). No requirement changed. The experiment's page comes in PR 3 without its result (section 9), because the list links to it and a start opens it.
 - 2026-12-30: PR 2 (#207). No requirement changed. 017's middleware came first and runs for every page, so 6.1's matcher became a check in it, and a repeated cookie has one rule (section 5).
-- 2026-12-30: PR 4 (#PRNUM). No requirement changed. 6.4 says that a broken split counts as a verdict, for the dialog and for the line on a running experiment.
+- 2026-12-30: PR 4 (#209). No requirement changed. 6.4 says that a broken split counts as a verdict, for the dialog and for the line on a running experiment.
