@@ -426,9 +426,8 @@ The runbook's checklist. Every step is Art's:
 - **Claude's threads use Art's GitHub account.** One could approve a release. The rule in PR 2 forbids it, and GitHub logs each approval.
 - **Staging can set cookies for `roomlock.dev`,** because it is a subdomain. A bug there could sign production's visitors out, since repeated session cookies are refused (008).
 - **Many accounts could hold many rooms.** 021 allows an address 120 new accounts a day, and 009 limits the holds of each. The seed has 1.6 million room-nights.
-- **Between 016's PR 2 and PR 5, staging sets the visitor ID without asking.** Whether that is fine is Art's decision, and nothing here depends on it.
+- **Between 016's PR 2 and PR 5, staging sets the visitor ID without asking.** Art allowed that on 2026-12-30.
 
-- **[BLOCKING]** Does Art want a public production site now, on staging's server? The spec assumes yes. A separate server changes only 6.8 and the monthly cost.
 - **[BLOCKING]** May it use Art's Cloudflare account for backups (R14) and a Discord webhook for alerts (R16)? The spec assumes both.
 
 **Before review** ([prevention rules](../../CONTRIBUTING.md#prevention-rules) P9, P10, P11):
@@ -452,3 +451,4 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 ## Changelog
 
 - 2026-12-30: Draft created and opened for review.
+- 2026-12-30: Art chose a public production site beside staging.
