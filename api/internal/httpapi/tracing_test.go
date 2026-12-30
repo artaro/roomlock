@@ -100,6 +100,7 @@ func TestLogs_R7_EveryLineHasTheRequestID(t *testing.T) {
 			"GET /experiments/assignments":         {assignments(testVisitor), true},
 			"POST /experiments/{key}/exposures":    {expose("price-display", testVisitor), true},
 			"POST /admin/experiments":              {postExperiment(token, experimentBody), true},
+			"POST /admin/experiments/plan":         {postPlan(token, experimentBody), false}, // it asks the database for nothing
 			"GET /admin/experiments":               {authed("GET", "/admin/experiments", token), true},
 			"POST /admin/experiments/{key}/stop":   {authed("POST", "/admin/experiments/price-display/stop", token), true},
 			"GET /admin/experiments/{key}/results": {authed("GET", "/admin/experiments/price-display/results", token), true},

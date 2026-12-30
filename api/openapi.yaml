@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.10.0
+  version: 0.11.0
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -354,7 +354,7 @@ paths:
     post:
       operationId: recordExposure
       summary: Record that the visitor has seen their variant
-      description: "Only the first exposure counts; a repeat changes nothing and also answers 204 (spec 015 R4). Any body is ignored."
+      description: "Only the first exposure counts; a repeat changes nothing and also answers 204 (spec 015 R4). Any body is ignored. Every request first takes one token from the bucket of the client's address: 20 at once, then one every 5 minutes (spec 016 R6)."
       parameters:
         - { $ref: "#/components/parameters/VisitorId" }
         - { $ref: "#/components/parameters/ExperimentKey" }
@@ -364,6 +364,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/ExperimentStopped" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "500": { $ref: "#/components/responses/InternalError" }
   /admin/experiments:
     post:
@@ -401,6 +402,35 @@ paths:
                 required: [data]
                 properties:
                   data: { type: array, items: { $ref: "#/components/schemas/Experiment" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/experiments/plan:
+    post:
+      operationId: planExperiment
+      summary: How many visitors an experiment would need (admin only)
+      description: "Takes the body of POST /admin/experiments and checks it the same way, except whether the key was used. Stores nothing (spec 016 R12)."
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateExperimentRequest" }
+      responses:
+        "200":
+          description: The plan that a create with this body would store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [plannedVisitors]
+                    properties:
+                      plannedVisitors: { $ref: "#/components/schemas/PlannedVisitors" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/InternalError" }
@@ -607,16 +637,17 @@ components:
         treatmentPercent: { type: integer, minimum: 10, maximum: 90 }
         baselineBps:      { type: integer, minimum: 10, maximum: 9000 }
         minimumEffectBps: { type: integer, minimum: 10, maximum: 5000 }
-        plannedVisitors:
-          type: object
-          description: "How many visitors each variant needs, fixed when the experiment was created (spec 015 R8)"
-          required: [control, treatment]
-          properties:
-            control:   { type: integer, minimum: 1 }
-            treatment: { type: integer, minimum: 1 }
+        plannedVisitors:  { $ref: "#/components/schemas/PlannedVisitors" }
         simulated: { type: boolean, description: "True when the visitors are invented, which the key's sim- prefix marks (spec 015 R17)" }
         startedAt: { type: string, format: date-time }
         stoppedAt: { type: [string, "null"], format: date-time, description: "null while the experiment runs" }
+    PlannedVisitors:
+      type: object
+      description: "How many visitors each variant needs, fixed once the experiment is created (spec 015 R8)"
+      required: [control, treatment]
+      properties:
+        control:   { type: integer, minimum: 1 }
+        treatment: { type: integer, minimum: 1 }
     ExperimentResponse:
       type: object
       required: [data]
@@ -742,7 +773,7 @@ components:
       description: Authenticated user lacks the required role
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     TooManyRequests:
-      description: "Too many attempts from this client's address (spec 021 R4, R5). Counted before the body is read; no details."
+      description: "Too many requests from this client's address (spec 021 R4, R5; spec 016 R6). Counted before anything else is checked; no details."
       headers:
         Retry-After:
           description: Whole seconds until the next attempt is allowed

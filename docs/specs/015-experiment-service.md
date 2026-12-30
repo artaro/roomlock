@@ -75,7 +75,7 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md):
 | R1 | Migration `000008` SHALL make the changes in 6.1. `seed -reset` SHALL leave experiments, exposures and visitors' bookings unchanged, because staging runs it every night. |
 | R2 | THE variant SHALL depend only on the experiment's key, its `treatmentPercent` and the visitor ID, as in 6.2. Over 1,000,000 random visitors, treatment's share SHALL be within 0.2 percentage points of `treatmentPercent`, and of the visitors in one experiment's treatment, 50% ± 0.3 points SHALL be in the treatment of a second 50% experiment. |
 | R3 | `GET /experiments/assignments` SHALL return the visitor's variant for every running experiment, sorted by the key's bytes, and `[]` when none runs. It SHALL write nothing. |
-| R4 | `POST /experiments/{key}/exposures` SHALL store the visitor's variant and the time, and answer `204`. Only the first exposure counts: a repeat, or 50 at once, SHALL also answer `204` and leave one unchanged row. For an unknown key it SHALL answer `404`, and for a stopped experiment `409 experiment_stopped`, storing nothing, also when the visitor is already recorded. |
+| R4 | `POST /experiments/{key}/exposures` SHALL store the visitor's variant and the time, and answer `204`. Only the first exposure counts: a repeat, or 50 at once, SHALL also answer `204` and leave one unchanged row. For an unknown key it SHALL answer `404`, and for a stopped experiment `409 experiment_stopped`, storing nothing, also when the visitor is already recorded. Since [016](016-experiments-in-the-product.md) R6, an address that sends too many gets `429` before any of this. |
 | R5 | `POST /bookings` SHALL store the visitor ID with a new booking, also when the reconciler confirms it later. A missing, repeated or malformed `X-Visitor-Id` SHALL be stored as `NULL`, and SHALL never change the response. A replay (010 R7) SHALL keep the first request's visitor. |
 | R6 | THE worker's new `experiments` consumer SHALL store one row in `visitor_bookings` for each `booking.confirmed` event whose booking has a visitor, and nothing for any other event. 012's R10 and R13 (retries, duplicates, unreadable messages) SHALL hold for it. |
 | R7 | `POST /admin/experiments` SHALL check its body as in 6.3, store the experiment as running and answer `201`. WHEN the key was ever used, IT SHALL answer `409 conflict`. No endpoint SHALL change an experiment other than by stopping it. |
@@ -388,7 +388,7 @@ These are the defaults, except `-key`, which is required. The first two make the
 Local API and Postgres, default seed after `ANALYZE`, three running experiments, sequential HTTP requests, 5 uncounted first:
 
 - **(a)** 100 `GET /experiments/assignments`, a new visitor each time.
-- **(b)** 100 `POST /experiments/{key}/exposures`, a new visitor each time.
+- **(b)** 100 `POST /experiments/{key}/exposures`, a new visitor each time. Since 016 R6, each also needs its own `X-Real-Ip`.
 - **(c)** 50 `GET /admin/experiments/{key}/results` for an experiment with plans of 16,792, 100,000 exposures and 18,000 visitors' bookings. In the prototype, the SQL alone took 185 ms at p50 and 194 ms at p95.
 
 ## 7. Alternatives and trade-offs

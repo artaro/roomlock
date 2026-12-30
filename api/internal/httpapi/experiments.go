@@ -123,17 +123,42 @@ type createExperimentRequest struct {
 	MinimumEffectBps *float64 `json:"minimumEffectBps"`
 }
 
+// readCreateInput reads and checks the body that a create and a plan share.
+// When it isn't valid, it answers 400 and returns false.
+func readCreateInput(w http.ResponseWriter, r *http.Request) (experiment.CreateInput, bool) {
+	var req createExperimentRequest
+	if fe := decodeJSONObject(w, r, &req, "must be a JSON object with only key and description (strings), and treatmentPercent, baselineBps and minimumEffectBps (whole numbers)"); fe != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", fe)
+		return experiment.CreateInput{}, false
+	}
+	in, err := experiment.ValidateCreate(req.Key, req.Description, req.TreatmentPercent, req.BaselineBps, req.MinimumEffectBps)
+	if err != nil {
+		writeValidationError(w, err)
+		return experiment.CreateInput{}, false
+	}
+	return in, true
+}
+
+type planJSON struct {
+	PlannedVisitors variantCountsJSON `json:"plannedVisitors"`
+}
+
+// planExperiment is POST /admin/experiments/plan (spec 016 R12): the plan that
+// a create with this body would store. It reads and writes no experiment.
+func planExperiment(w http.ResponseWriter, r *http.Request) {
+	in, ok := readCreateInput(w, r)
+	if !ok {
+		return
+	}
+	plan := experiment.Plan(in.TreatmentPercent, in.BaselineBps, in.MinimumEffectBps)
+	writeJSON(w, http.StatusOK, dataBody{Data: planJSON{PlannedVisitors: variantCountsJSON(plan)}})
+}
+
 // createExperiment is POST /admin/experiments (R7).
 func createExperiment(logger *slog.Logger, svc ExperimentService, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req createExperimentRequest
-		if fe := decodeJSONObject(w, r, &req, "must be a JSON object with only key and description (strings), and treatmentPercent, baselineBps and minimumEffectBps (whole numbers)"); fe != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", fe)
-			return
-		}
-		in, err := experiment.ValidateCreate(req.Key, req.Description, req.TreatmentPercent, req.BaselineBps, req.MinimumEffectBps)
-		if err != nil {
-			writeValidationError(w, err)
+		in, ok := readCreateInput(w, r)
+		if !ok {
 			return
 		}
 		e, err := svc.Create(r.Context(), in, now())

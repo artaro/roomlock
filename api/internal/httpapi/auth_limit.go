@@ -16,9 +16,12 @@ func NewSignInLimit() *ratelimit.Limiter { return ratelimit.New(time.Minute, 10)
 // NewSignUpLimit is spec 021 R5: 5 sign-ups in a burst, then one every 12 minutes.
 func NewSignUpLimit() *ratelimit.Limiter { return ratelimit.New(12*time.Minute, 5) }
 
+// NewExposureLimit is spec 016 R6: 20 exposures in a burst, then one every 5 minutes.
+func NewExposureLimit() *ratelimit.Limiter { return ratelimit.New(5*time.Minute, 20) }
+
 // limit answers 429 once a client's bucket in l is empty, before the handler
 // reads the body or hashes a password. A nil l means no limit, for tests about
-// other things; cmd/api always sets both limiters.
+// other things; cmd/api always sets every limiter.
 func limit(l *ratelimit.Limiter, now func() time.Time) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if l == nil {

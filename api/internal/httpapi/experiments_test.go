@@ -69,6 +69,12 @@ func postExperiment(token, body string) req {
 	return q
 }
 
+func postPlan(token, body string) req {
+	q := postExperiment(token, body)
+	q.path += "/plan"
+	return q
+}
+
 // An unequal split, so that a test notices a wrong percentage or swapped
 // variants.
 const experimentBody = `{"key":"price-display","description":"Total first","treatmentPercent":10,"baselineBps":1000,"minimumEffectBps":200}`
@@ -89,6 +95,7 @@ func experimentContractCases(t *testing.T) []contractCase {
 		assignmentsPath = "/experiments/assignments"
 		exposures       = "/experiments/{key}/exposures"
 		admin           = "/admin/experiments"
+		plan            = "/admin/experiments/plan"
 		stop            = "/admin/experiments/{key}/stop"
 		stopURL         = "/admin/experiments/price-display/stop"
 		results         = "/admin/experiments/{key}/results"
@@ -120,6 +127,10 @@ func experimentContractCases(t *testing.T) []contractCase {
 		{"create: bad body", admin, h, postExperiment(token, `{}`), 400},
 		{"create: no cookie", admin, h, postExperiment("", experimentBody), 401},
 		{"create: guest", admin, h, postExperiment(guest, experimentBody), 403},
+		{"plan: ok", plan, h, postPlan(token, experimentBody), 200},
+		{"plan: bad body", plan, h, postPlan(token, `{}`), 400},
+		{"plan: no cookie", plan, h, postPlan("", experimentBody), 401},
+		{"plan: guest", plan, h, postPlan(guest, experimentBody), 403},
 		{"experiments: two", admin, h, authed("GET", admin, token), 200},
 		{"experiments: none", admin, hEmpty, authed("GET", admin, tokenEmpty), 200},
 		{"experiments: no cookie", admin, h, authed("GET", admin, ""), 401},
@@ -135,6 +146,24 @@ func experimentContractCases(t *testing.T) []contractCase {
 		{"results: no cookie", results, h, authed("GET", resultsURL, ""), 401},
 		{"results: guest", results, h, authed("GET", resultsURL, guest), 403},
 	}
+	// Spec 016: an empty bucket, and a session lookup that fails.
+	empty := NewExposureLimit()
+	for range 20 {
+		empty.Allow("192.0.2.1", authNow) // httptest's address
+	}
+	limited := NewRouter(Deps{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), DB: fakePinger{}, Hotels: &fakeSearcher{},
+		Now: func() time.Time { return authNow }, Experiments: &fakeExperiments{}, ExposureLimit: empty,
+	})
+	down := newFakeAuth()
+	down.err = errDBDown
+	hDown := NewRouter(Deps{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), DB: fakePinger{}, Hotels: &fakeSearcher{},
+		Now: func() time.Time { return authNow }, Auth: down, Experiments: &fakeExperiments{},
+	})
+	cases = append(cases,
+		contractCase{"exposure: too many", exposures, limited, expose("price-display", testVisitor), 429},
+		contractCase{"plan: database error", plan, hDown, postPlan(token, experimentBody), 500})
 	failing := func(err error) (http.Handler, string) {
 		h, _, admin := experimentRouter(t, &fakeExperiments{err: err})
 		return h, admin
@@ -158,13 +187,13 @@ func experimentContractCases(t *testing.T) []contractCase {
 		contractCase{"results: database error", results, h, authed("GET", resultsURL, token), 500})
 }
 
-// Spec 015 section 6.3: the endpoints match the contract (0.10.0), never let
+// Spec 015 section 6.3: the endpoints match the contract (0.11.0), never let
 // an answer be cached, and the contract rejects drift in them.
 func TestContract_R7_ExperimentEndpoints(t *testing.T) {
 	c := loadContract(t)
 	info, _ := c.doc["info"].(map[string]any)
-	if info["version"] != "0.10.0" {
-		t.Errorf("info.version = %v, want 0.10.0", info["version"])
+	if info["version"] != "0.11.0" {
+		t.Errorf("info.version = %v, want 0.11.0", info["version"])
 	}
 	for _, tc := range experimentContractCases(t) {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,6 +208,7 @@ func TestContract_R7_ExperimentEndpoints(t *testing.T) {
 	for _, tc := range []struct{ name, method, path, body string }{
 		{"null list", "GET", "/admin/experiments", `{"data":null}`},
 		{"null assignments", "GET", "/experiments/assignments", `{"data":null}`},
+		{"plan without the treatment", "POST", "/admin/experiments/plan", `{"data":{"plannedVisitors":{"control":3841}}}`},
 		{"unknown variant", "GET", "/experiments/assignments", `{"data":[{"experimentKey":"price-display","variant":"b"}]}`},
 		{"visitor returned", "GET", "/experiments/assignments", `{"data":[{"experimentKey":"price-display","variant":"control","visitorId":"x"}]}`},
 		{"simulated missing", "POST", "/admin/experiments/{key}/stop", `{"data":{` + good + `,"stoppedAt":null}}`},
@@ -195,4 +225,66 @@ func TestContract_R7_ExperimentEndpoints(t *testing.T) {
 			}
 		})
 	}
+}
+
+// recordedExposures keeps the visitors whose exposure reached the service.
+type recordedExposures struct {
+	fakeExperiments
+	visitors []string
+}
+
+func (r *recordedExposures) Expose(_ context.Context, _, visitor string, _ time.Time) error {
+	r.visitors = append(r.visitors, visitor)
+	return nil
+}
+
+// Spec 016 R6: an address gets 20 exposures in a burst, then one every 5
+// minutes. The limit comes before every other check, a refused exposure never
+// reaches the service, and no bucket is shared with sign-in or sign-up. The
+// address itself is 021 R7's, tested in auth_limit_test.go.
+func TestExposure_R6_LimitedPerAddress(t *testing.T) {
+	svc := &recordedExposures{}
+	c := &limitClient{t: t, now: authNow}
+	c.h = NewRouter(Deps{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), DB: fakePinger{}, Hotels: &fakeSearcher{},
+		Now: func() time.Time { return c.now }, Auth: newFakeAuth(), Experiments: svc,
+		SignInLimit: NewSignInLimit(), SignUpLimit: NewSignUpLimit(), ExposureLimit: NewExposureLimit(),
+	})
+	me, other := realIP("203.0.113.7"), realIP("203.0.113.8")
+	const path = "/experiments/price-display/exposures"
+	recorded := 0
+	exposed := func(address http.Header, n int) {
+		t.Helper()
+		for i := range n {
+			q := expose("price-display", newVisitor()) // a new visitor each time: the address is what counts
+			q.header.Set("X-Real-Ip", address.Get("X-Real-Ip"))
+			if rec := q.do(c.h); rec.Code != http.StatusNoContent {
+				t.Fatalf("exposure %d of %d: %d %s", i+1, n, rec.Code, rec.Body)
+			}
+		}
+		if recorded += n; len(svc.visitors) != recorded {
+			t.Fatalf("%d exposures recorded, want %d", len(svc.visitors), recorded)
+		}
+	}
+
+	c.served("/auth/login", me, 10)
+	c.refused("/auth/login", me, "")
+	exposed(me, 19)            // the empty sign-in bucket isn't theirs
+	c.served(path, me, 1)      // without a visitor: a 400, which counts too
+	c.refused(path, me, "300") // before the visitor is checked
+	q := expose("price-display", testVisitor)
+	q.header.Set("X-Real-Ip", me.Get("X-Real-Ip"))
+	if rec := q.do(c.h); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("a valid exposure after 20: %d, want 429", rec.Code)
+	}
+	c.served("/auth/signup", me, 5) // nor is the exposures' bucket sign-up's
+	exposed(other, 20)
+	c.refused(path, other, "300")
+	c.served("/auth/login", other, 10)
+
+	c.now = c.now.Add(5*time.Minute - time.Second)
+	c.refused(path, me, "1")
+	c.now = c.now.Add(time.Second)
+	exposed(me, 1)
+	c.refused(path, me, "300")
 }
