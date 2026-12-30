@@ -142,7 +142,10 @@ func (f *fixture) cleanup() {
 			(SELECT 'refund-' || payment_key FROM bookings WHERE user_id = ANY($1))`},
 		{"charges", `DELETE FROM fake_provider_charges WHERE idempotency_key IN
 			(SELECT 'booking-' || payment_key FROM bookings WHERE user_id = ANY($1))`},
-		{"bookings", `DELETE FROM bookings WHERE user_id = ANY($1)`},
+		// An outbox relay in another package's test updates every booking's events, and this
+		// deletes them: wait for that test (its lock 20093), or the two can deadlock.
+		{"bookings", `WITH l AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(20093))
+			DELETE FROM bookings USING l WHERE user_id = ANY($1)`},
 		{"holds", `DELETE FROM holds WHERE user_id = ANY($1)`},
 		{"users", `DELETE FROM users WHERE id = ANY($1)`},
 	}

@@ -154,8 +154,11 @@ func (it *holdIntegration) cleanup() {
 			it.t.Errorf("cleanup %s: %v", table, err)
 		}
 	}
+	// An outbox relay in another package's test updates every booking's events, and this deletes
+	// them: wait for that test (its lock 20093), or the two can deadlock.
 	if _, err := it.pool.Exec(ctx, `
-		DELETE FROM holds WHERE user_id = ANY($1)
+		WITH l AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(20093))
+		DELETE FROM holds USING l WHERE user_id = ANY($1)
 		   OR room_type_id IN (SELECT id FROM room_types WHERE hotel_id = $2)`, ids, it.hotel); err != nil {
 		it.t.Errorf("cleanup holds: %v", err)
 	}

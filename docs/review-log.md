@@ -394,4 +394,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #207 | 016 | - | none | Review of the merge with `main` after #206: no findings | - | - |
 | #205 | 017 | should-fix | design-gap | `production/schema` is written before the migration, so after a migration that failed, an older tag is deployed without backup, migration or seed on a schema that never changed | `deploy.sh` asks the database for its migration number and stops when the status disagrees; the cluster check breaks a real release's migration | - |
 | #205 | 017 | nit | design-gap | Review 2: a rollback asks the database for its version before it applies Postgres's old manifest, so it can't repair a Postgres that is down | It stops with nothing changed; the production runbook of PR 3 will say how to restore that manifest by hand | - |
+| #210 | 012 | - | none | Review 1, light: no findings | - | - |
 <!-- review-log:end -->
