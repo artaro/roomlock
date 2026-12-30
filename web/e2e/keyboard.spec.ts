@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+
+import { test } from "./helpers";
 
 test("005 R13: sort select works with the keyboard", async ({ page }) => {
   await page.goto("/design#select");

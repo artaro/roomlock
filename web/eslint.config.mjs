@@ -65,6 +65,20 @@ export default tseslint.config(
     rules: { "sonarjs/no-clear-text-protocols": "off" },
   },
   {
+    // Only helpers.ts's `test` fails when a page breaks its policy (spec 017 R19).
+    files: ["e2e/*.spec.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          name: "@playwright/test",
+          importNames: ["test"],
+          message: "Import test from ./helpers.",
+        },
+      ],
+    },
+  },
+  {
     ignores: [
       ".next/**",
       "node_modules/**",

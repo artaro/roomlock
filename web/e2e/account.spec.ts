@@ -1,6 +1,6 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 
-import { apiCalls, D, searchUrl } from "./helpers";
+import { apiCalls, D, searchUrl, test } from "./helpers";
 
 // Spec 011 PR 1: accounts against the fake API (e2e/mock-api.ts). The
 // email's first word picks the fake API's behaviour; a random tail keeps

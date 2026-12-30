@@ -1,9 +1,10 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page } from "@playwright/test";
 
 import {
   axeViolations,
   type PageState,
   smallTargets,
+  test,
   THEMES,
   WIDTHS,
 } from "./helpers";
@@ -39,6 +40,9 @@ async function axeState(
   });
   const page = await context.newPage();
   await open(page, s);
+  // A client navigation sets the title a moment after the page renders, and axe checks it.
+  if (!s.axeSkip?.includes("document-title"))
+    await expect(page).toHaveTitle(/\S/);
   expect(await axeViolations(page, undefined, s.axeSkip)).toEqual([]);
   await page.screenshot({
     path: `e2e/screenshots/page-${s.name.replaceAll(" ", "-")}-${size.width}-${theme}.png`,

@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
-import { apiCalls, utcDay } from "./helpers";
+import { apiCalls, test, utcDay } from "./helpers";
 
 // The hotel page against the fake API (spec 006 R15–R21). The fake API
 // serves hotel 1's fixture for any id from 1 to 99, so each test takes its
