@@ -109,16 +109,17 @@ func (f *fixture) rolledBack(s experiment.Simulation, now time.Time, read func(p
 // that it believes to be empty, a plan of 100,000 took minutes to count.
 func TestSimulate_R16_CountsWithFreshStatistics(t *testing.T) {
 	f := newFixture(t)
-	f.rolledBack(defaults(f.key()), time.Now(), func(tx pgx.Tx) {
-		// ANALYZE keeps its lock until the rollback, so nobody else changes these.
-		var exposures, bookings int
-		if err := tx.QueryRow(context.Background(), `SELECT
-			(SELECT reltuples::int FROM pg_class WHERE oid = 'experiment_exposures'::regclass),
-			(SELECT reltuples::int FROM pg_class WHERE oid = 'visitor_bookings'::regclass)`).Scan(&exposures, &bookings); err != nil {
+	// No other row is from 2045, and a rollback undoes pg_stats, unlike the row
+	// counts in pg_class. So only this simulation's own ANALYZE knows the year.
+	f.rolledBack(defaults(f.key()), time.Date(2045, 7, 1, 0, 0, 0, 0, time.UTC), func(tx pgx.Tx) {
+		var known int
+		if err := tx.QueryRow(context.Background(), `SELECT count(*) FROM pg_stats
+			WHERE (tablename, attname) IN (('experiment_exposures', 'exposed_at'), ('visitor_bookings', 'occurred_at'))
+			  AND '2045-01-01' < ANY (histogram_bounds::text::timestamptz[])`).Scan(&known); err != nil {
 			t.Fatal(err)
 		}
-		if exposures < 1000 || bookings < 100 { // estimates; about 7,800 and 850 were stored
-			t.Errorf("Postgres expects %d exposures and %d bookings, far fewer than were just stored", exposures, bookings)
+		if known != 2 {
+			t.Errorf("Postgres has fresh statistics of %d of the 2 tables", known)
 		}
 	})
 }
