@@ -20,6 +20,7 @@ import (
 	"github.com/artaro/roomlock/api/internal/booking"
 	"github.com/artaro/roomlock/api/internal/config"
 	"github.com/artaro/roomlock/api/internal/db"
+	"github.com/artaro/roomlock/api/internal/experiment"
 	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/hotel"
 	"github.com/artaro/roomlock/api/internal/httpapi"
@@ -140,6 +141,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 		Holds:    holds,
 		Bookings: bookings,
+
+		Experiments: experiment.NewRepository(pool),
 
 		Telemetry: telemetry.HTTPRequests(reg, tracing),
 	})

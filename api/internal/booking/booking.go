@@ -85,6 +85,7 @@ type BookInput struct {
 	HoldID         int64
 	PaymentMethod  string
 	IdempotencyKey string
+	VisitorID      *string // for experiments; nil when unknown (spec 015 R5)
 }
 
 // Outcome says how Book ended, for the HTTP status (R3 to R7).

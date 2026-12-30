@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 008, 010, 012, 014 |
-| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182) |
+| Implementation PRs | [#182](https://github.com/artaro/roomlock/pull/182), [#184](https://github.com/artaro/roomlock/pull/184) |
 
 ## 1. Summary
 
@@ -441,7 +441,7 @@ Local API and Postgres, default seed after `ANALYZE`, three running experiments,
 ## 9. Tasks
 
 - [x] PR 1: migration `000008` and the statistics: `Assign`, the plan, both tests, the verdict (R1, R2, R8, R13 to R15). Tests of older down migrations run `000008`'s first.
-- [ ] PR 2: the endpoints except the results, OpenAPI first, and the visitor on `POST /bookings` (R3 to R5, R7, R9, R10, R17 and R18 for the API). 010's `POST /bookings` gets a pointer to R5.
+- [x] PR 2: the endpoints except the results, OpenAPI first, and the visitor on `POST /bookings` (R3 to R5, R7, R9, R10, R17 and R18 for the API). 010's `POST /bookings` gets a pointer to R5.
 - [ ] PR 3: the consumer, the lag rule and the results endpoint (R6, R11, R12, R14, R18 for the consumer, R20). 012's R1 and R10 get a pointer to R6.
 - [ ] PR 4: `cmd/simulate`, the runbook section and the measurements (R16, R17, R18 for `simulate`, R19). After merging, Art runs one simulation with an effect and one without on staging.
 
@@ -483,3 +483,4 @@ In [`docs/learn/015-experiment-service.md`](../learn/015-experiment-service.md).
 - 2026-12-28: Review 2 was clean. Status set to Approved; Art approves by merging.
 - 2026-12-28: Implementing (PR 1, #182). No requirement changed.
 - 2026-12-28: PR 1's review: migration `000008` changes `bookings` last (6.1), so it can't deadlock with the running worker. Section 8 gains its test.
+- 2026-12-30: PR 2 (#184). No requirement changed. `openapi.yaml` 0.10.0 gets the results endpoint in PR 3, with its handler.

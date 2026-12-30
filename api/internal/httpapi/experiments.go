@@ -1,0 +1,179 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/artaro/roomlock/api/internal/experiment"
+)
+
+// ExperimentService is what the experiment handlers need (spec 015);
+// *experiment.Repository implements it.
+type ExperimentService interface {
+	Assignments(ctx context.Context, visitorID string) ([]experiment.Assignment, error)
+	Expose(ctx context.Context, key, visitorID string, now time.Time) error
+	Create(ctx context.Context, in experiment.CreateInput, now time.Time) (experiment.Experiment, error)
+	List(ctx context.Context) ([]experiment.Experiment, error)
+	Stop(ctx context.Context, key string, now time.Time) (experiment.Experiment, error)
+}
+
+type assignmentJSON struct {
+	ExperimentKey string `json:"experimentKey"`
+	Variant       string `json:"variant"`
+}
+
+type variantCountsJSON struct {
+	Control   int `json:"control"`
+	Treatment int `json:"treatment"`
+}
+
+type experimentJSON struct {
+	Key              string            `json:"key"`
+	Description      string            `json:"description"`
+	TreatmentPercent int               `json:"treatmentPercent"`
+	BaselineBps      int               `json:"baselineBps"`
+	MinimumEffectBps int               `json:"minimumEffectBps"`
+	PlannedVisitors  variantCountsJSON `json:"plannedVisitors"`
+	Simulated        bool              `json:"simulated"`
+	StartedAt        string            `json:"startedAt"`
+	StoppedAt        *string           `json:"stoppedAt"`
+}
+
+func toExperimentJSON(e experiment.Experiment) experimentJSON {
+	return experimentJSON{
+		Key: e.Key, Description: e.Description, TreatmentPercent: e.TreatmentPercent,
+		BaselineBps: e.BaselineBps, MinimumEffectBps: e.MinimumEffectBps,
+		PlannedVisitors: variantCountsJSON(e.Planned), Simulated: e.Simulated(),
+		StartedAt: e.StartedAt.UTC().Format(time.RFC3339), StoppedAt: timestamp(e.StoppedAt),
+	}
+}
+
+// writeExperimentError answers an error of an ExperimentService. action is
+// the log line of an unexpected one.
+func writeExperimentError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, action string, err error) {
+	switch {
+	case errors.Is(err, experiment.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", nil)
+	case errors.Is(err, experiment.ErrStopped):
+		writeError(w, http.StatusConflict, "experiment_stopped", nil)
+	case errors.Is(err, experiment.ErrKeyTaken):
+		writeError(w, http.StatusConflict, "conflict", &FieldError{Field: "key", Message: "this key was already used; an experiment needs a new one"})
+	default:
+		logger.ErrorContext(r.Context(), action, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", nil)
+	}
+}
+
+// listAssignments is GET /experiments/assignments (R3).
+func listAssignments(logger *slog.Logger, svc ExperimentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		visitorID, err := experiment.ParseVisitorID(r.Header.Values(experiment.VisitorIDHeader))
+		if err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		assignments, err := svc.Assignments(r.Context(), visitorID)
+		if err != nil {
+			writeExperimentError(w, r, logger, "list assignments", err)
+			return
+		}
+		out := make([]assignmentJSON, 0, len(assignments))
+		for _, a := range assignments {
+			out = append(out, assignmentJSON{ExperimentKey: a.Key, Variant: a.Variant})
+		}
+		writeJSON(w, http.StatusOK, dataBody{Data: out})
+	}
+}
+
+// recordExposure is POST /experiments/{key}/exposures (R4). Any body is
+// ignored.
+func recordExposure(logger *slog.Logger, svc ExperimentService, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		visitorID, err := experiment.ParseVisitorID(r.Header.Values(experiment.VisitorIDHeader))
+		if err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		key := chi.URLParam(r, "key")
+		if err := experiment.ValidateKey(key); err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		if err := svc.Expose(r.Context(), key, visitorID, now()); err != nil {
+			writeExperimentError(w, r, logger, "record exposure", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// createExperimentRequest uses pointers so a missing field or JSON null fails
+// on its own field (section 6.3).
+type createExperimentRequest struct {
+	Key              *string  `json:"key"`
+	Description      *string  `json:"description"`
+	TreatmentPercent *float64 `json:"treatmentPercent"`
+	BaselineBps      *float64 `json:"baselineBps"`
+	MinimumEffectBps *float64 `json:"minimumEffectBps"`
+}
+
+// createExperiment is POST /admin/experiments (R7).
+func createExperiment(logger *slog.Logger, svc ExperimentService, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req createExperimentRequest
+		if fe := decodeJSONObject(w, r, &req, "must be a JSON object with only key and description (strings), and treatmentPercent, baselineBps and minimumEffectBps (whole numbers)"); fe != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", fe)
+			return
+		}
+		in, err := experiment.ValidateCreate(req.Key, req.Description, req.TreatmentPercent, req.BaselineBps, req.MinimumEffectBps)
+		if err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		e, err := svc.Create(r.Context(), in, now())
+		if err != nil {
+			writeExperimentError(w, r, logger, "create experiment", err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, dataBody{Data: toExperimentJSON(e)})
+	}
+}
+
+// listExperiments is GET /admin/experiments (R9).
+func listExperiments(logger *slog.Logger, svc ExperimentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		experiments, err := svc.List(r.Context())
+		if err != nil {
+			writeExperimentError(w, r, logger, "list experiments", err)
+			return
+		}
+		out := make([]experimentJSON, 0, len(experiments))
+		for _, e := range experiments {
+			out = append(out, toExperimentJSON(e))
+		}
+		writeJSON(w, http.StatusOK, dataBody{Data: out})
+	}
+}
+
+// stopExperiment is POST /admin/experiments/{key}/stop (R9). Any body is
+// ignored.
+func stopExperiment(logger *slog.Logger, svc ExperimentService, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := chi.URLParam(r, "key")
+		if err := experiment.ValidateKey(key); err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		e, err := svc.Stop(r.Context(), key, now())
+		if err != nil {
+			writeExperimentError(w, r, logger, "stop experiment", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dataBody{Data: toExperimentJSON(e)})
+	}
+}

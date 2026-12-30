@@ -11,6 +11,7 @@ import (
 
 	"github.com/artaro/roomlock/api/internal/auth"
 	"github.com/artaro/roomlock/api/internal/booking"
+	"github.com/artaro/roomlock/api/internal/experiment"
 	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/hotel"
 )
@@ -130,6 +131,10 @@ func createBooking(logger *slog.Logger, svc BookingService, now func() time.Time
 			return
 		}
 		in.UserID, in.IdempotencyKey = p.UserID, keys[0]
+		// Spec 015 R5: a bad visitor ID never refuses a booking.
+		if visitorID, err := experiment.ParseVisitorID(r.Header.Values(experiment.VisitorIDHeader)); err == nil {
+			in.VisitorID = &visitorID
+		}
 
 		res, err := svc.Book(r.Context(), in, now().UTC())
 		switch {

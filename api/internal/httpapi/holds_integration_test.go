@@ -19,6 +19,7 @@ import (
 
 	"github.com/artaro/roomlock/api/internal/auth"
 	"github.com/artaro/roomlock/api/internal/booking"
+	"github.com/artaro/roomlock/api/internal/experiment"
 	"github.com/artaro/roomlock/api/internal/hold"
 	"github.com/artaro/roomlock/api/internal/hotel"
 	"github.com/artaro/roomlock/api/internal/payment"
@@ -134,6 +135,7 @@ func (it *holdIntegration) router(logger *slog.Logger, books BookingService) htt
 	return NewRouter(Deps{
 		Logger: logger, DB: it.pool, Hotels: hotel.NewRepository(it.pool),
 		Now: it.clock, Auth: auth.Service{Repository: auth.NewRepository(it.pool)}, Holds: it.holds, Bookings: books,
+		Experiments: experiment.NewRepository(it.pool),
 	})
 }
 

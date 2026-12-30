@@ -132,11 +132,11 @@ func (s *Service) Book(ctx context.Context, in BookInput, now time.Time) (BookRe
 		st = &started{amount: total, method: in.PaymentMethod}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO bookings (user_id, hold_id, status, payment_method, total_price, free_cancellation,
-			                      idempotency_key, next_attempt_at, created_at)
-			VALUES ($1, $2, 'pending', $3, $4::numeric, $5, $6, $7, $8)
+			                      idempotency_key, next_attempt_at, created_at, visitor_id)
+			VALUES ($1, $2, 'pending', $3, $4::numeric, $5, $6, $7, $8, $9)
 			RETURNING id, payment_key::text AS payment_key_text`,
 			in.UserID, in.HoldID, in.PaymentMethod, total, freeCancellation, in.IdempotencyKey,
-			created.Add(PaymentGrace), created).Scan(&st.id, &st.paymentKey); err != nil {
+			created.Add(PaymentGrace), created, in.VisitorID).Scan(&st.id, &st.paymentKey); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE holds SET status = 'booked' WHERE id = $1 AND status = 'active'`, in.HoldID)
