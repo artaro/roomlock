@@ -172,7 +172,8 @@ metadata: {name: discord, namespace: outside}
 spec: {selector: {app: discord}, ports: [{port: 8080}]}
 EOY
 kubectl -n outside wait --for=condition=Ready pod --all --timeout=120s >/dev/null || die "storage or Discord isn't ready"
-age_key=$(kubectl -n outside exec storage -- age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-1') || die "age-keygen"
+until_ok 30 kubectl -n outside exec storage -- true # a new cluster can refuse the first ones
+age_key=$(kubectl -n outside exec storage -- age-keygen 2>"$work/keygen" | grep '^AGE-SECRET-KEY-1') || die "age-keygen: $(cat "$work/keygen")"
 age_public=$(kubectl -n outside exec -i storage -- age-keygen -y <<<"$age_key") || die "age-keygen -y"
 
 # The bootstrap as the server gets it, except for the address of the certificate authority.
