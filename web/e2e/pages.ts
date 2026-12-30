@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
+import { experimentResults } from "../src/fixtures/experiments";
 import { D, type PageState, searchUrl, utcDay } from "./helpers";
 import { visitorId } from "./visitors";
 
@@ -386,22 +387,49 @@ export const EXPERIMENT_STATES: PageState[] = [
     ),
   },
   {
-    name: "experiment page",
-    ...fromLogin,
-    act: signedIn(
-      "adminmixed",
-      "/admin/experiments/sim-aa-check",
-      text("Planned visitors")
-    ),
-  },
-  {
     name: "experiment long-name",
     ...fromLogin,
     act: signedIn("admin", "/admin/experiments", async (page) => {
       await checkPlan("x".repeat(200))(page);
       await page.getByRole("button", { name: "Start experiment" }).click();
       await page.waitForURL("/admin/experiments/price-display");
-      await text("Planned visitors")(page);
+      await text("No result yet")(page);
     }),
   },
+  {
+    name: "experiment stop-dialog",
+    ...fromLogin,
+    act: signedIn(
+      "adminresults",
+      "/admin/experiments/collecting",
+      async (page) => {
+        await page.getByRole("button", { name: "Stop", exact: true }).click();
+        await expect(
+          page.getByRole("dialog", { name: "Stop this experiment?" })
+        ).toBeVisible();
+      }
+    ),
+  },
+  {
+    name: "experiment error",
+    ...fromLogin,
+    act: signedIn(
+      "adminlisterror",
+      "/admin/experiments/price-display",
+      text("We couldn't load this experiment")
+    ),
+  },
+  // Each row of 6.4's table, and what can come with it.
+  ...[
+    ...Object.keys(experimentResults).filter((k) => !k.startsWith("sim-")),
+    "sim-better",
+  ].map((key) => ({
+    name: `experiment ${key}`,
+    ...fromLogin,
+    act: signedIn(
+      "adminresults",
+      `/admin/experiments/${key}`,
+      text(`Average price, ${key}`)
+    ),
+  })),
 ];

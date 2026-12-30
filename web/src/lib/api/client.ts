@@ -422,6 +422,18 @@ export function makeApi(
     );
   }
 
+  function stopExperiment(key: string, opts: CallOptions) {
+    return call<Json<"/admin/experiments/{key}/stop", "post", 200>>(
+      "stopExperiment",
+      (c, init) =>
+        c.POST("/admin/experiments/{key}/stop", {
+          ...init,
+          params: { path: { key } },
+        }),
+      opts
+    );
+  }
+
   function getExperimentResults(key: string, opts: CallOptions) {
     return call<Json<"/admin/experiments/{key}/results", "get", 200>>(
       "getExperimentResults",
@@ -453,6 +465,7 @@ export function makeApi(
     listExperiments,
     planExperiment,
     createExperiment,
+    stopExperiment,
     getExperimentResults,
   };
 }

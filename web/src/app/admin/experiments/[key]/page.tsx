@@ -7,13 +7,20 @@ import { AccountArea } from "@/components/roomlock/account-area";
 import { AdminsOnly } from "@/components/roomlock/admins-only";
 import { ExperimentBadges } from "@/components/roomlock/experiment-badges";
 import { ExperimentFacts } from "@/components/roomlock/experiment-facts";
+import {
+  ExperimentResult,
+  RESULT_HEADING,
+} from "@/components/roomlock/experiment-result";
 import { SiteHeader } from "@/components/roomlock/site-header";
 import { EmptyState, ErrorState } from "@/components/roomlock/states";
 import { Button } from "@/components/ui/button";
 import { experimentsApi } from "@/lib/api/experiments";
 import { readSession } from "@/lib/api/session";
+import { hasVerdict } from "@/lib/experiment-result";
 import { EXPERIMENT_KEY } from "@/lib/experiments";
 import { loginHref } from "@/lib/safe-next";
+
+import { StopDialog } from "./stop-dialog";
 
 export const metadata: Metadata = {
   title: "Experiment · Roomlock",
@@ -22,7 +29,7 @@ export const metadata: Metadata = {
 
 type Props = { params: Promise<{ key: string }> };
 
-/** One experiment (spec 016 R10). Its result and Stop come with PR 4. Never cached. */
+/** One experiment with its result and Stop (spec 016 R10, R14 to R17). Never cached. */
 export default async function ExperimentPage({ params }: Props) {
   const { key } = await params;
   if (!EXPERIMENT_KEY.test(key)) notFound();
@@ -92,7 +99,15 @@ async function ExperimentDetails({
         </h1>
         <ExperimentBadges experiment={experiment} />
       </div>
-      <ExperimentFacts experiment={experiment} />
+      <ExperimentFacts experiment={experiment} plan={false} />
+      <ExperimentResult result={got.data.data} />
+      {experiment.stoppedAt === null && (
+        <StopDialog
+          experimentKey={experimentKey}
+          hasVerdict={hasVerdict(got.data.data.verdict)}
+          focusAfter={RESULT_HEADING}
+        />
+      )}
     </>
   );
 }

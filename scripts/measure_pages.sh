@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Spec 006 R28 and 011 R23: server time of the pages under `next start`.
+# Spec 006 R28, 011 R23 and 016 R9: server time of the pages under `next start`.
 #
 # Start the stack first, on the default seed (500 hotels, 90 days):
 #   (cd api && go run ./cmd/seed -reset && go run ./cmd/api &)
@@ -8,7 +8,9 @@
 #   DATABASE_URL=postgres://... scripts/measure_pages.sh [base-url] [api-url]
 #   # defaults http://localhost:3000 and http://localhost:8080
 #
-# 006 R28 measures the search and hotel pages. For 011 R23 the script then
+# 006 R28 measures the search and hotel pages. For 016 R9 the script then
+# starts a price experiment with psql, measures the hotel page again as a
+# visitor with a cookie, and stops the experiment. For 011 R23 it then
 # sets room type 1's inventory for [today+7, today+13) to total 100, held 0,
 # booked 0 with psql, signs up one user through the API, books the 1-night
 # stays starting today+7 to today+11 with pm_card_ok, holds today+12, and
@@ -55,13 +57,38 @@ measure() {
 measure "/search?city=Bangkok&$STAY"
 measure "/hotels/1?$STAY"
 
+jar=$(mktemp)
+experiment="price-display-$(date +%s)" # new in each run: a key is used once
+sql() { psql "$DATABASE_URL" -qtA -v ON_ERROR_STOP=1 -c "$1"; }
+cleanup() {
+  rm -f "$jar"
+  sql "UPDATE experiments SET stopped_at = now() WHERE key = '$experiment' AND stopped_at IS NULL"
+}
+trap cleanup EXIT
+
+# 016 R9: the hotel page with a running experiment and one visitor.
+if [ "$(sql "SELECT count(*) FROM experiments WHERE key LIKE 'price-display%' AND stopped_at IS NULL")" != 0 ]; then
+  echo "a price experiment is already running: stop it first" >&2
+  exit 2
+fi
+sql "INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps,
+       planned_control, planned_treatment, started_at)
+     VALUES ('$experiment', 'scripts/measure_pages.sh', 50, 1000, 200, 3841, 3841, now())"
+visitor="roomlock_visitor=$(uuidgen -r 2>/dev/null || cat /proc/sys/kernel/random/uuid)"
+visitor=$(echo "$visitor" | tr '[:upper:]' '[:lower:]')
+# Both variants have the average in their HTML, so its absence means no experiment.
+if ! curl -s -H "Cookie: $visitor" "$BASE/hotels/1?$STAY" | grep -c 'avg ' >/dev/null; then
+  echo "/hotels/1 shows no price experiment" >&2
+  exit 2
+fi
+echo "with the price experiment running:"
+measure "/hotels/1?$STAY" -H "Cookie: $visitor"
+
 # 011 R23: one user with 5 confirmed bookings and one active hold.
 psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -c "
   UPDATE inventory SET total = 100, held = 0, booked = 0
   WHERE room_type_id = 1 AND night >= '$(day 7)' AND night < '$(day 13)'"
 
-jar=$(mktemp)
-trap 'rm -f "$jar"' EXIT
 # post PATH JSON: a signed-in JSON POST to the API with a fresh Idempotency-Key; prints the body.
 post() {
   curl -sf -b "$jar" -c "$jar" -H 'Content-Type: application/json' \
