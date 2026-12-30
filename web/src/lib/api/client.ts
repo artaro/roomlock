@@ -31,7 +31,7 @@ export type Outcome<T> =
 export type CallOptions = {
   /** The browser's roomlock_session token, from readSession() only. */
   session?: string;
-  /** The visitor's address as Traefik sent it; for signUp and logIn only (021 R7). */
+  /** The visitor's address as Traefik sent it; for signUp, logIn (021 R7) and recordExposure (016 R6) only. */
   clientAddress?: string;
   /** Sees the raw response, e.g. to relay its Set-Cookie (011 R2). */
   onResponse?: (r: Response) => void;
@@ -115,7 +115,8 @@ export function makeApi(
         cache: "no-store",
         signal: AbortSignal.timeout(opts.timeoutMs ?? timeoutMs()),
         // Of the browser's headers, only the session cookie (011 R1) and, for
-        // sign-up and sign-in, the visitor's address (021 R7).
+        // sign-up, sign-in and exposures, the visitor's address (021 R7, 016
+        // R6). The calls that need the visitor's ID set it themselves (016 R7).
         headers: {
           ...traceHeaders,
           ...(opts.session
@@ -313,14 +314,18 @@ export function makeApi(
   function createBooking(
     body: { holdId: number; paymentMethod: string },
     key: string,
-    opts: CallOptions
+    opts: CallOptions,
+    visitor?: string
   ) {
     return call<BookingResponse>(
       "createBooking",
       (c, init) =>
         c.POST("/bookings", {
           ...init,
-          params: { header: { "Idempotency-Key": key } },
+          // Without a visitor, no X-Visitor-Id is sent (016 R7).
+          params: {
+            header: { "Idempotency-Key": key, "X-Visitor-Id": visitor },
+          },
           body,
         }),
       opts
@@ -356,6 +361,31 @@ export function makeApi(
     );
   }
 
+  // Experiments (spec 016 R2, R5). Keys match PRICE_KEY.
+  function listAssignments(visitor: string, opts: CallOptions = {}) {
+    return call<Json<"/experiments/assignments", "get", 200>>(
+      "listAssignments",
+      (c, init) =>
+        c.GET("/experiments/assignments", {
+          ...init,
+          params: { header: { "X-Visitor-Id": visitor } },
+        }),
+      opts
+    );
+  }
+
+  function recordExposure(key: string, visitor: string, opts: CallOptions) {
+    return call<undefined>(
+      "recordExposure",
+      (c, init) =>
+        c.POST("/experiments/{key}/exposures", {
+          ...init,
+          params: { header: { "X-Visitor-Id": visitor }, path: { key } },
+        }),
+      opts
+    );
+  }
+
   return {
     searchHotels,
     getHotel,
@@ -370,6 +400,8 @@ export function makeApi(
     listBookings,
     getBooking,
     cancelBooking,
+    listAssignments,
+    recordExposure,
   };
 }
 

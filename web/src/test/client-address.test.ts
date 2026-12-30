@@ -1,7 +1,8 @@
 import { expect, test, vi } from "vitest";
 
 // Spec 021 R7: the sign-in and sign-up actions pass the visitor's address,
-// which Traefik wrote into X-Real-Ip, to the API. Nothing else does.
+// which Traefik wrote into X-Real-Ip, to the API. Of the other calls, only
+// POST /exposures does (016 R6, e2e/price-experiment.spec.ts).
 const state = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(state.headers),

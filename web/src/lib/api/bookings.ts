@@ -24,19 +24,25 @@ export async function withOneRetry<T>(
   return first.kind === "error" ? run() : first;
 }
 
-/** POST /bookings for the pay action (R11, R12): 10 s, one same-key retry. */
+/**
+ * POST /bookings for the pay action (R11, R12): 10 s, one same-key retry. Both
+ * tries carry the visitor's ID, if there is one (016 R7).
+ */
 export function payForHold(
   holdId: string,
   paymentMethod: string,
   key: string,
   session: string,
+  visitor?: string,
   api: Pick<ReturnType<typeof makeApi>, "createBooking"> = bookingsApi
 ) {
   return withOneRetry(() =>
-    api.createBooking({ holdId: Number(holdId), paymentMethod }, key, {
-      session,
-      timeoutMs: PAYMENT_TIMEOUT_MS,
-    })
+    api.createBooking(
+      { holdId: Number(holdId), paymentMethod },
+      key,
+      { session, timeoutMs: PAYMENT_TIMEOUT_MS },
+      visitor
+    )
   );
 }
 

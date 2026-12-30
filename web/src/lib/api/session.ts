@@ -2,6 +2,8 @@ import "server-only";
 
 import { cookies, headers } from "next/headers";
 
+import { cookieValues, VISITOR_COOKIE, VISITOR_ID } from "@/lib/visitor";
+
 // The session between the browser, this server and the API (spec 011 R1, R2).
 // The Go API is internal, so Next.js carries its HttpOnly cookie both ways
 // and no script in the page ever sees the token.
@@ -11,11 +13,7 @@ export const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /** The token values of every roomlock_session cookie in a Cookie header. */
 export function sessionValues(cookieHeader: string): string[] {
-  return cookieHeader
-    .split(";")
-    .map((p) => p.trim())
-    .filter((p) => p.startsWith(`${SESSION_COOKIE}=`))
-    .map((p) => p.slice(SESSION_COOKIE.length + 1));
+  return cookieValues(cookieHeader, SESSION_COOKIE);
 }
 
 /**
@@ -27,6 +25,21 @@ export function sessionValues(cookieHeader: string): string[] {
 export async function readSession(): Promise<string | undefined> {
   const values = sessionValues((await headers()).get("cookie") ?? "");
   return values.length === 1 && TOKEN.test(values[0]) ? values[0] : undefined;
+}
+
+/**
+ * The visitor's ID, or undefined when the browser sent none, several or a
+ * malformed one (spec 016 section 6.1). Never a prop: it must not reach the
+ * page (R8).
+ */
+export async function readVisitor(): Promise<string | undefined> {
+  const values = cookieValues(
+    (await headers()).get("cookie") ?? "",
+    VISITOR_COOKIE
+  );
+  return values.length === 1 && VISITOR_ID.test(values[0])
+    ? values[0]
+    : undefined;
 }
 
 type ParsedCookie = { value: string; maxAge?: number; secure: boolean };
