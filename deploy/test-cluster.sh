@@ -139,7 +139,7 @@ spec:
   containers:
     - name: storage
       image: ghcr.io/artaro/roomlock-backup:$sha
-      command: ["sh", "-c", "mkdir -p /tmp/s3/backups && exec rclone serve s3 --addr :9000 --auth-key right-id,right-key /tmp/s3"]
+      command: ["sh", "-c", "mkdir -p /tmp/s3/backups && exec rclone serve s3 --addr :9000 --dir-cache-time 1s --auth-key right-id,right-key /tmp/s3"]
 ---
 apiVersion: v1
 kind: Service
@@ -806,7 +806,7 @@ restorable_only() {
   }
   not_stored "'9 f f'" no_hotels check-no-hotels
   not_stored "'9 t t'" dirty check-dirty
-  not_stored "pg_restore: error" good check-cut 'pg_dump() { command pg_dump "$@" && truncate -s 40% /work/db.dump; }; export -f pg_dump'
+  not_stored "pg_restore: error" good check-cut 'pg_dump() { command pg_dump "$@" && f=/work/db.dump && head -c $(($(stat -c %s $f) * 4 / 10)) $f >$f.cut && mv $f.cut $f; }; export -f pg_dump'
   storage_key wrong-key
   not_stored Forbidden good check-refused
   storage_key right-key
