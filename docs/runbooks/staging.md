@@ -168,3 +168,18 @@ $k rollout status statefulset/tempo --timeout=120s
 ```
 
 The drill passes when the search and the hold work. Record the result in the spec's section 11. The dashboards keep their data from before the drill and show a gap for it. A deploy sets `replicas` back to 1, so don't merge during the drill.
+
+## 11. Simulate an experiment
+
+This is spec 015 R16. It invents visitors who book at rates you choose, and prints what the results endpoint answers. It shows whether the method finds a known difference. **It says nothing about Roomlock's visitors, so never quote its numbers as a result of the site.** On the server, one with a real difference (10% and 12%, the defaults) and one without:
+
+```sh
+k="sudo k3s kubectl -n roomlock-staging exec deploy/api --"
+$k /simulate -key sim-price-display
+$k /simulate -key sim-no-difference -treatment-bps 1000
+```
+
+- **How to read it:** expect `treatment_better` for the first and `no_clear_difference` for the second, but not always. With these defaults, about one simulation in five misses the real difference, because the plan aims for 80% power. About one in twenty finds a difference that isn't there. About one in a thousand says `invalid_split`.
+- **Other keys and seeds:** the same flags always give the same counts. Another key, or `-seed 2`, invents other visitors. Don't try seeds until one gives the answer you like.
+- **It exits with status 1 and changes nothing** when the key was used before, doesn't start with `sim-`, a flag is out of range, or the plan is over 100,000 visitors. `/simulate -h` lists the flags.
+- **It stays:** the experiment is listed as simulated and stopped, and no endpoint deletes it. The site never shows it to a visitor.

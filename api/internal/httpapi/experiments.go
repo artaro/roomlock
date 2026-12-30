@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -229,6 +231,28 @@ type variantResultJSON struct {
 	Rate     float64 `json:"rate"`
 }
 
+func toExperimentResultJSON(res experiment.Result) experimentResultJSON {
+	out := experimentResultJSON{
+		Experiment: toExperimentJSON(res.Experiment), Verdict: res.Verdict, Visitors: variantCountsJSON(res.Visitors),
+		Booked: res.Booked, ResultAt: timestamp(res.ResultAt), SplitPValue: res.SplitPValue,
+	}
+	if t := res.Test; t != nil {
+		out.Test = &experimentTestJSON{
+			Control: variantResultJSON(t.Control), Treatment: variantResultJSON(t.Treatment),
+			Difference: t.Difference, Low: t.Low, High: t.High, PValue: t.PValue,
+		}
+	}
+	return out
+}
+
+// PrintExperimentResult writes the body that the results endpoint answers
+// with, indented for a person to read. cmd/simulate uses it (R16).
+func PrintExperimentResult(w io.Writer, res experiment.Result) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(dataBody{Data: toExperimentResultJSON(res)})
+}
+
 // getExperimentResults is GET /admin/experiments/{key}/results (R11 to R14).
 func getExperimentResults(logger *slog.Logger, svc ExperimentService, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -242,16 +266,6 @@ func getExperimentResults(logger *slog.Logger, svc ExperimentService, now func()
 			writeExperimentError(w, r, logger, "read experiment results", err)
 			return
 		}
-		out := experimentResultJSON{
-			Experiment: toExperimentJSON(res.Experiment), Verdict: res.Verdict, Visitors: variantCountsJSON(res.Visitors),
-			Booked: res.Booked, ResultAt: timestamp(res.ResultAt), SplitPValue: res.SplitPValue,
-		}
-		if t := res.Test; t != nil {
-			out.Test = &experimentTestJSON{
-				Control: variantResultJSON(t.Control), Treatment: variantResultJSON(t.Treatment),
-				Difference: t.Difference, Low: t.Low, High: t.High, PValue: t.PValue,
-			}
-		}
-		writeJSON(w, http.StatusOK, dataBody{Data: out})
+		writeJSON(w, http.StatusOK, dataBody{Data: toExperimentResultJSON(res)})
 	}
 }
