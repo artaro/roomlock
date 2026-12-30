@@ -40,15 +40,22 @@ export function ExperimentForm() {
     INITIAL_EXPERIMENT
   );
   const { plan } = state;
-  // The pressed button is gone after a change of step, so the focus moves to
-  // the new step's heading.
+  // Each answer re-mounts the fields, and a new step has other buttons, so the
+  // focus moves: to the first wrong field, or to the new step's heading.
   const heading = useRef<HTMLHeadingElement>(null);
   const planned = plan !== undefined;
   const shown = useRef(planned);
   useEffect(() => {
-    if (shown.current !== planned) heading.current?.focus();
+    if (state.n === 0) return; // nothing was pressed yet
+    const wrong = FIELDS.find((f) => state.fieldErrors[f]);
+    if (wrong) document.getElementById(wrong)?.focus();
+    else if (
+      shown.current !== planned ||
+      document.activeElement === document.body
+    )
+      heading.current?.focus();
     shown.current = planned;
-  }, [planned]);
+  }, [state, planned]);
 
   return (
     <Card className="p-4 sm:p-6">

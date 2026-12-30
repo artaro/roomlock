@@ -388,4 +388,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #196 | 017 | nit | design-gap | A deploy that changes two middlewares can still answer 404 when the Ingress follows within Traefik's 2-second throttle | `deploy.sh` waits 3 seconds between the two, and the check now changes two middlewares | - |
 | #202 | 016 | - | none | Review 1, light and security: no findings | - | - |
 | #204 | 007 | - | none | Light review: no findings | - | - |
+| #206 | 016 | nit | missing-edge-test | No test presses a form button with a session that the API answers `401`, so the action's redirect to sign in can be removed unnoticed | The test of each button has a third case: a session that expired under the open form | P10 |
+| #206 | 016 | nit | design-gap | After Enter in a field with a mistake, the fields are made again and the keyboard focus falls to the page's body | The focus moves to the first wrong field, and a test presses Enter | - |
 <!-- review-log:end -->

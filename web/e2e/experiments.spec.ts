@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { apiCalls, test } from "./helpers";
 
@@ -24,6 +24,15 @@ async function signIn(page: Page, address: string, path = LIST) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(path);
 }
+
+/** Well formed, but the API answers it with a 401. */
+const EXPIRED = [
+  {
+    name: "roomlock_session",
+    value: "x".repeat(43),
+    url: "http://localhost:3123",
+  },
+];
 
 const header = (page: Page) => page.getByRole("banner");
 const alert = (page: Page) => page.getByRole("main").getByRole("alert");
@@ -77,13 +86,7 @@ test.describe("016 R10", () => {
       await expect(page.getByText("No experiments yet")).toHaveCount(0);
       // An expired session goes to sign in too, though its cookie is well formed.
       await context.clearCookies();
-      await context.addCookies([
-        {
-          name: "roomlock_session",
-          value: "x".repeat(43),
-          url: "http://localhost:3123",
-        },
-      ]);
+      await context.addCookies(EXPIRED);
       await page.goto(path);
       await expect(page).toHaveURL(loginFor(path));
     }
@@ -109,12 +112,6 @@ test.describe("016 R10", () => {
     ).toBeVisible();
   });
 
-  /** Puts another visitor's session, or none, under an open admin page. */
-  async function become(context: BrowserContext, other?: BrowserContext) {
-    await context.clearCookies();
-    if (other) await context.addCookies(await other.cookies());
-  }
-
   for (const step of ["Check the plan", "Start experiment"])
     test(`016 R10: admins only (${step})`, async ({
       page,
@@ -126,16 +123,19 @@ test.describe("016 R10", () => {
       });
       const guest = email("user");
       await signIn(await other.newPage(), guest);
-      for (const who of [other, undefined]) {
+      // Someone else's session, none, and one that expired under the open form.
+      const guestCookies = await other.cookies();
+      for (const cookies of [guestCookies, [], EXPIRED]) {
         const admin = email("admin");
         if (step === "Start experiment") await toPlan(page, admin);
         else {
           await signIn(page, admin);
           await fill(page, { description: "First try" });
         }
-        await become(context, who);
+        await context.clearCookies();
+        await context.addCookies(cookies);
         await press(page, step);
-        if (who) {
+        if (cookies === guestCookies) {
           await expect(
             page.getByRole("heading", { level: 1, name: ADMINS_ONLY })
           ).toBeVisible();
@@ -374,6 +374,11 @@ test.describe("016 R12", () => {
   test("016 R12: the focus follows the step", async ({ page }) => {
     await signIn(page, email("admin"));
     await fill(page, { description: "First try" });
+    // To the first wrong field, wherever Enter was pressed.
+    await fill(page, { rate: "x", rise: "x" });
+    await page.getByLabel(LABELS.rise).press("Enter");
+    await expect(page.getByLabel(LABELS.rate)).toBeFocused();
+    await fill(page, { rate: "10", rise: "2" });
     await page.getByLabel(LABELS.rise).press("Enter");
     await expect(page.getByRole("heading", { name: "The plan" })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -382,6 +387,10 @@ test.describe("016 R12", () => {
     await expect(
       page.getByRole("heading", { name: "Start a price experiment" })
     ).toBeFocused();
+    // A new page leaves the focus alone.
+    await page.reload();
+    await expect(checkButton(page)).toBeVisible();
+    await expect(page.locator(":focus")).toHaveCount(0);
   });
 });
 
