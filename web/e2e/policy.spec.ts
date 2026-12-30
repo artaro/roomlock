@@ -15,24 +15,28 @@ const PAGE_POLICY =
 const FILE_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 test("017 R19: injected scripts do not run", async ({ page, violations }) => {
-  await page.goto(searchUrl("Bangkok"));
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  expect(violations).toEqual([]);
-  await page.evaluate(() => {
-    const box = document.createElement("div");
-    box.innerHTML = `<img src="/photos/none.webp" onerror="window.name += 'handler'">
-      <a href="javascript:void(window.name += 'link')">x</a>`;
-    document.body.append(box);
-    box.querySelector("a")!.click();
+  // What an injection bug would send: the server's own response and policy, with
+  // an attacker's HTML in it.
+  const url = searchUrl("Bangkok");
+  await page.route(`**${url}`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(
+      /<body[^>]*>/,
+      `$&<script>window.name += "inline"</script>
+      <script src="/photos/none.js"></script>
+      <img src="/photos/none.webp" onerror="window.name += 'handler'">`
+    );
+    await route.fulfill({ response, body });
   });
-  await expect.poll(() => violations.length).toBe(2);
-  // Only now: writing starts a new document, which would stop the image's request.
+  await page.goto(url);
+  // Made and pressed at once, because React removes elements it doesn't know.
   await page.evaluate(() => {
-    // As the HTML parser would meet it: a script that a script creates may run.
-    document.write("<script>window.name += 'inline'</script>");
-    document.write("<script src='/photos/none.js'></script>");
+    const link = document.createElement("a");
+    link.href = "javascript:void(window.name += 'link')";
+    document.body.append(link);
+    link.click();
   });
-  // The handler and the link, then the inline script and the file.
+  // The inline script, the file, the handler and the link.
   await expect.poll(() => violations.length).toBe(4);
   expect(await page.evaluate(() => window.name)).toBe("");
   violations.length = 0;
