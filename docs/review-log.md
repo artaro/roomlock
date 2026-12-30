@@ -355,4 +355,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #183 | 016 | nit | design-gap | The experiment form's ranges and error texts aren't stated, nor which field shows the sum rule | Table in 6.3 | P2 |
 | #183 | 016 | nit | spec-accuracy | Without JavaScript the hotel page shows only its skeleton, not the variant | Section 5 corrected | - |
 | #183 | 016 | nit | reproducibility | 015's exposure measurement sends 100 from one address, which R6 now refuses after 20 | PR 1 gives each request its own address (6.2) | P4 |
+| #183 | 016 | nit | spec-accuracy | Review 2: 6.2 says Reserve wraps today between 640 and 853 px, but that stops between 800 and 810 px | 6.2 says from 640 to about 800 px | - |
+| #183 | 016 | nit | spec-accuracy | Review 2: section 8 still calls the page without an experiment the control, which R2 now makes today's page | Section 8 says today's page | - |
 <!-- review-log:end -->

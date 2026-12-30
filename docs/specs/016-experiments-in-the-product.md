@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | In review |
+| Status | Approved |
 | Depends on | 006, 008, 011, 014, 015, 021 |
 | Implementation PRs | (filled in later) |
 
@@ -210,7 +210,7 @@ Another site can't send exposures for a visitor, because a `SameSite=Lax` cookie
 
 This was checked on the real API and the default seed: 83 rooms in 40 hotels, stays of 2, 3, 7 and 30 nights, at 16 widths from 320 to 1280 px. The position and size of the price, Reserve and the row were the same in both variants in all 1,328 comparisons. An earlier version put the average into the existing line. It matched at 375 and 1280 px, but review 1 found that it moved the price in 37 of 124 hotels at 820 px.
 
-The extra line makes a row at most 36 px taller than today. Between 640 and 853 px, Reserve already sits under the price for some rooms. That gets more common at two of the measured widths, in both variants: 68 rooms and not 51 at 640 px, and 22 and not 8 at 800 px. A page without the experiment keeps today's layout.
+The extra line makes a row at most 36 px taller than today. From 640 to about 800 px, Reserve already sits under the price for some rooms. That gets more common at two of the measured widths, in both variants: 68 rooms and not 51 at 640 px, and 22 and not 8 at 800 px. A page without the experiment keeps today's layout.
 
 **Bots and floods.** A visitor is counted only with a cookie, JavaScript and a price scrolled into view, which already excludes simple bots. R1 excludes the ones that say what they are. R6 is for the rest. One address can add at most 20 visitors at once and 288 a day, against 7,682 in the default plan. That slows an attacker down and doesn't stop one with many addresses. A person who opens 30 hotels loses nothing, because their first exposure is the one that counts.
 
@@ -320,12 +320,12 @@ PR 2 can go out with nothing running: everyone sees today's price. After PR 4, A
 
 ## 8. Test plan
 
-"Fake API" is `web/e2e/mock-api.ts`. It picks its answer from the visitor ID, and has no running experiment for an ID it doesn't know, so the other tests always see the control.
+"Fake API" is `web/e2e/mock-api.ts`. It picks its answer from the visitor ID, and has no running experiment for an ID it doesn't know, so the other tests always see today's page.
 
 | Requirement | How it is proven | Test name or measurement | Fails when |
 | --- | --- | --- | --- |
 | R1 | Playwright: none, valid, each malformed kind, `https`, bot and missing `User-Agent`; the exposure after a first visit has the cookie's ID | `'016 R1: a visitor gets one lasting ID'`, `'016 R1: bots get no ID'` | A valid ID is replaced, the first page uses another ID than the cookie, or a bot gets one |
-| R2 | Fake API: both variants, no experiment, another key, two running, `500`, no answer, one night, stale dates | `'016 R2: the variant is in the first HTML'`, `'016 R2: control when in doubt'` | The variant arrives late, or a failure shows the treatment |
+| R2 | Fake API: both variants, no experiment, another key, two running, `500`, no answer, one night, stale dates | `'016 R2: the variant is in the first HTML'`, `'016 R2: unchanged page when in doubt'` | The variant arrives late, or a failure shows the treatment |
 | R3 | Vitest: exact, half and `.99` totals, 2 to 30 nights. Playwright: R3's positions and sizes of every room, in both variants, at 320, 375, 640, 700, 820, 1024 and 1280 px, with 2 and 30 nights and a room with every perk; the control's third line is invisible | `'016 R3: average per night'`, `'016 R3: both variants take the same space'` | Rounding uses floating point, the variants differ in size at any of the widths, or the control shows the average |
 | R4 | Playwright: before scrolling, after, scrolling twice, another stay; Reserve pressed while the exposure hangs; an exposure that answers `502`, and one that never arrives | `'016 R4: counted once the price is seen'`, `'016 R4: Reserve does not wait'`, `'016 R4: a failed exposure stays silent'` | It fires on load or twice, Reserve waits, or a failure is shown or sent again |
 | R5 | Each row of 6.2's table, with the fake API's calls | `'016 R5: exposure answers'` | A variant that wasn't shown is recorded, or a bad request reaches the API |
@@ -344,7 +344,7 @@ PR 2 can go out with nothing running: everyone sees today's price. After PR 4, A
 | R16 | Vitest: formatting; borderline in both directions, at exactly 0, and with `null` | `'016 R16: borderline'`, `'016 R16: numbers'` | A borderline result looks certain, or a tiny p-value reads 0 |
 | R17 | A simulated experiment on both pages, for every verdict | `'016 R17: simulated is labelled'` | A screenshot of the headline could pass for a real result |
 | R18 | 6.5's states | `'016 R18: no axe violations'`, `'016 R18: layout and origins'`, `check_first_load_js.py` | A state isn't accessible, or a page is over budget |
-| R5 | On the real stack, with R2, R13 and R14 on the way: an admin starts it, a visitor sees a price, the page counts 1 visitor, the admin stops it, the price is the control again | `'016 R5: one visitor on the real stack'` | The web and the API disagree about keys, variants or the header |
+| R5 | On the real stack, with R2, R13 and R14 on the way: an admin starts it, a visitor sees a price, the page counts 1 visitor, the admin stops it, and the page is today's again | `'016 R5: one visitor on the real stack'` | The web and the API disagree about keys, variants or the header |
 
 **Isolation (P11).**
 
@@ -391,3 +391,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 
 - 2026-12-30: Draft created and opened for review.
 - 2026-12-30: Review 1's finding and 4 nits fixed ([PR #183](https://github.com/artaro/roomlock/pull/183)): both variants now take the same space at every width (R3, 6.2), the form's ranges and texts (6.3), tests for a silent failure, log lines and caching (section 8), what happens without JavaScript (section 5), and 015's measurement (6.2).
+- 2026-12-30: Review 2 was clean; its 2 wording nits are fixed. Status set to Approved; merging approves it.
