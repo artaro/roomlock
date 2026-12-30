@@ -392,4 +392,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #206 | 016 | nit | design-gap | After Enter in a field with a mistake, the fields are made again and the keyboard focus falls to the page's body | The focus moves to the first wrong field, and a test presses Enter | - |
 | #207 | 016 | nit | test-robustness | `'016 R2: unchanged page when in doubt'` never has a price on screen, so its check that no exposure is sent can't fail | The test's window is tall enough to show every price, and it now fails when the page reports without a variant | P10 |
 | #207 | 016 | - | none | Review of the merge with `main` after #206: no findings | - | - |
+| #209 | 016 | - | none | Review 1, light and security: no findings | - | - |
 <!-- review-log:end -->
