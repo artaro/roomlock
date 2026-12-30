@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 
 import { bookingsApi, payForHold } from "@/lib/api/bookings";
-import { readSession } from "@/lib/api/session";
+import { readSession, readVisitor } from "@/lib/api/session";
 import {
   readPayFields,
   readReleaseFields,
@@ -39,7 +39,13 @@ export async function payAction(
   const session = await readSession();
   if (!session) redirect(loginHref(checkout));
 
-  const out = await payForHold(f.holdId, f.paymentMethod, f.key, session);
+  const out = await payForHold(
+    f.holdId,
+    f.paymentMethod,
+    f.key,
+    session,
+    await readVisitor()
+  );
   // Same key unless the bank said no: a retry of this attempt must not pay twice.
   // The card stays chosen too: the same key with another card is a conflict (010 R7).
   const same = { n, key: f.key, paymentMethod: f.paymentMethod };

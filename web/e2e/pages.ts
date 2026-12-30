@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import { D, type PageState, searchUrl, utcDay } from "./helpers";
+import { visitorId } from "./visitors";
 
 const text = (t: string | RegExp) => async (page: Page) => {
   await expect(page.getByText(t).first()).toBeVisible();
@@ -296,6 +297,30 @@ export const BOOKING_STATES: PageState[] = [
     act: signedIn("user", "/trips", text("No trips yet")),
   },
 ];
+
+/** The hotel page in one variant of the price experiment (spec 016 section 6.5). */
+const inVariant = (variant: "control" | "treatment"): PageState => ({
+  name: `hotel price-${variant}`,
+  url: () => "/login",
+  ready: text("New to Roomlock?"),
+  act: async (page) => {
+    await page.context().addCookies([
+      {
+        name: "roomlock_visitor",
+        value: visitorId(variant),
+        domain: "localhost",
+        path: "/",
+      },
+    ]);
+    await page.goto(`/hotels/1?${STAY}`);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByText("Only 2 left")).toBeVisible();
+    await expect(page.getByText(/^avg ฿/).first()).toBeVisible({
+      visible: variant === "treatment",
+    });
+  },
+});
+export const PRICE_STATES = [inVariant("control"), inVariant("treatment")];
 
 // ---- Spec 016: the admin's experiments (R18, section 6.5) ----
 

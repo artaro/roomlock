@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 006, 008, 011, 014, 015, 021 |
-| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#206](https://github.com/artaro/roomlock/pull/206) |
+| Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#206](https://github.com/artaro/roomlock/pull/206), [#207](https://github.com/artaro/roomlock/pull/207) |
 
 ## 1. Summary
 
@@ -93,7 +93,7 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 **The cookie**
 
 - **Empty, malformed, uppercase or too long:** replaced (R1).
-- **Repeated:** Next.js looks at only one of them, so it may be replaced or not. The page and `POST /exposures` read the whole header and take several values as no visitor. Only someone who edits their own cookies gets here.
+- **Repeated:** left alone when one of them is valid, else replaced. The page and `POST /exposures` read the whole header and take several values as no visitor. Only someone who edits their own cookies gets here.
 - **Several hotels opened at once on a first visit:** each response makes its own ID, and the browser keeps the last. In the prototype, 5 of 8 such visits had a tab showing the other variant. R5 refuses those tabs. The visitor may then have seen both variants, which hides a little of a real difference and never invents one. `/search` sets the cookie too, so this needs a visit that starts on hotel pages.
 - **Deleted, or expired after 180 days:** a new visitor (015).
 
@@ -154,24 +154,9 @@ sequenceDiagram
 
 A page can't set a cookie while it renders, and the variant must be in the first HTML, or the price would change in front of the visitor. So Next.js middleware makes the ID before the page runs, sets it on the response, and puts it in the request's `Cookie` header for the page to read.
 
-```ts
-// web/src/middleware.ts. A valid cookie never gets here.
-const visitor = {
-  type: "cookie",
-  key: "roomlock_visitor",
-  value: "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
-};
-export const config = {
-  matcher: [
-    { source: "/search", missing: [visitor] },
-    { source: "/hotels/:path*", missing: [visitor] },
-  ],
-};
-```
+`web/src/middleware.ts` is one middleware for this spec and [017](017-production-release.md) (its 6.5), so it runs for every page and looks at the path and the cookie itself. It makes an ID only when the cookie holds no valid one, and leaves the other cookies as they are.
 
-(Next.js reads `config` at build time, so the real file repeats the object.) The prototype confirmed that `missing` compares the whole value: an ID with one more character, or in uppercase, is replaced.
-
-**Why only when it is missing.** Next.js gives the middleware a trace of its own, beside the page's. It can't be dropped by 014's sampler, because both start with the same name and attributes. With `missing`, that extra trace appears only for a request without a valid cookie, and not on every page. The page's own trace still holds all its API calls, so 014 R7 holds. No span in the prototype had the ID, the cookie or the address.
+**Traces.** The middleware adds no trace of its own (017 R20). The page's trace holds all its API calls, so 014 R7 holds. No span has the ID, the cookie or the address.
 
 `readVisitor()` sits beside `readSession()` and works like it: it reads the raw `Cookie` header and returns the ID only when there is exactly one valid value. The page, `POST /exposures` and the pay action use it. The ID is never a prop, so it can't reach the HTML.
 
@@ -351,12 +336,12 @@ PR 2 can go out with nothing running: everyone sees today's price. After PR 4, A
 - **Real stack:** a running experiment changes the hotel page for every test. So this test is a Playwright project of its own that `depends` on the other stack tests, and starts when they are done. It stops the experiment at the end, also when it fails, and R13's next key lets it run again on the same database. CI makes its admin with `/promote` before the tests.
 - **Fake API:** each test uses its own visitor ID, admin and experiment key.
 - **Go:** as in 015. R6 gives each test its own limiter and clock.
-- 014 R8 and R12's stack tests send a visitor cookie, so that each page has one trace.
+- 014 R12's stack test visits as a visitor with an ID. No experiment runs there, so it sends the exposure itself.
 
 ## 9. Tasks
 
 - [x] PR 1: the API: the plan endpoint and the exposure limit, OpenAPI first (R6, and R12 for the API). 015 R4 gets a pointer to R6, and 015's measurement (b) an address per request.
-- [ ] PR 2: the visitor, the two prices, the exposure and the booking header (R1 to R5, R7 to R9, and R6 and R18 for these pages). 021 R7 gets a pointer to R6.
+- [x] PR 2: the visitor, the two prices, the exposure and the booking header (R1 to R5, R7 to R9, and R6 and R18 for these pages). 021 R7 gets a pointer to R6.
 - [x] PR 3: the list, the form, the header link, and the experiment's page without its result (R10 to R13, R17 and R18 for these pages). 011 R6 gets a pointer to R10.
 - [ ] PR 4: the results page, Stop, the real-stack test and the measurements (R9, R10 and R14 to R18). A runbook section says how to start, read and stop an experiment.
 
@@ -394,3 +379,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - 2026-12-30: Review 2 was clean; its 2 wording nits are fixed. Status set to Approved; merging approves it.
 - 2026-12-30: Implementing (PR 1, #202). No requirement changed. The plan endpoint's `500` is written down (6.3), and R6 gains a test on the real API (section 8).
 - 2026-12-30: PR 3 (#206). No requirement changed. The experiment's page comes in PR 3 without its result (section 9), because the list links to it and a start opens it.
+- 2026-12-30: PR 2 (#207). No requirement changed. 017's middleware came first and runs for every page, so 6.1's matcher became a check in it, and a repeated cookie has one rule (section 5).

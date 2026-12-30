@@ -26,6 +26,7 @@ import {
   searchLastPage,
   searchResults,
 } from "../src/fixtures/search.ts";
+import { VISITOR_KINDS } from "./visitors.ts";
 
 const PORT = Number(process.env.MOCK_API_PORT ?? 3124);
 type Call = {
@@ -39,6 +40,9 @@ type Call = {
   /** POST /holds and /bookings: the Idempotency-Key; bookings also the payment method (011 R8, R11, R12). */
   key?: string;
   paymentMethod?: string;
+  /** X-Visitor-Id and X-Real-Ip, on any call (016 R6, R7). */
+  visitor?: string;
+  address?: string;
   /** POST /admin/experiments and /plan: what was sent (016 R12, R13). */
   body?: unknown;
 };
@@ -114,6 +118,9 @@ function search(res: ServerResponse, q: Record<string, string>) {
   }
 }
 
+const nightsOf = (q: Record<string, string>) =>
+  (Date.parse(q.checkOut) - Date.parse(q.checkIn)) / 86_400_000;
+
 function hotel(res: ServerResponse, id: string, q: Record<string, string>) {
   if (id === "404") return send(res, 404, { error: "not_found" });
   if (id === "500") return send(res, 500, { error: "internal_error" });
@@ -141,9 +148,68 @@ function hotel(res: ServerResponse, id: string, q: Record<string, string>) {
   send(
     res,
     200,
-    { ...base, data: { ...base.data, id: n, roomTypes } },
+    {
+      data: { ...base.data, id: n, roomTypes },
+      meta: {
+        nights: base === hotelAvailable ? nightsOf(q) : base.meta.nights,
+      },
+    },
     slow ? 1500 : 0
   );
+}
+
+// ---- Spec 016: experiments. The first 8 digits of the visitor's ID pick the
+// answer (e2e/helpers.ts, visitorId); any other visitor has no experiment.
+const RUNNING: Record<string, [key: string, variant: string][]> = {
+  control: [["price-display", "control"]],
+  treatment: [["price-display", "treatment"]],
+  other: [["photo-size", "treatment"]],
+  lookalike: [
+    ["a-price-display", "treatment"],
+    ["price-display-02", "treatment"],
+    ["price-display-1", "treatment"],
+    ["price-display-x", "treatment"],
+    ["price-displays", "treatment"],
+  ],
+  two: [
+    ["photo-size", "treatment"],
+    ["price-display-10", "control"],
+    ["price-display-2", "treatment"],
+  ],
+};
+async function visitorExperiments(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string
+) {
+  const visitor = String(req.headers["x-visitor-id"] ?? "");
+  if (!visitor) return send(res, 400, invalid("X-Visitor-Id", "is required"));
+  const kind = VISITOR_KINDS[Number.parseInt(visitor.slice(0, 8), 16) - 1];
+  if (path === "/experiments/assignments") {
+    if (kind === "broken") return internal(res);
+    if (kind === "hanging") return; // never answers
+    const running = RUNNING[kind] ?? (kind ? RUNNING.treatment : []);
+    return send(res, 200, {
+      data: running.map(([experimentKey, variant]) => ({
+        experimentKey,
+        variant,
+      })),
+    });
+  }
+  switch (kind) {
+    case "limited":
+      return send(res, 429, { error: "too_many_requests" });
+    case "gone":
+      return send(res, 404, { error: "not_found" });
+    case "stopped":
+      return conflict(res, "experiment_stopped");
+    case "unrecorded":
+      return internal(res);
+    case "slow":
+      return; // never answers
+  }
+  res.writeHead(204);
+  res.end();
 }
 
 // ---- Spec 011: accounts. The email's first word (before "-" or "@") picks
@@ -784,12 +850,14 @@ createServer((req, res) => {
     const city = url.searchParams.get("city");
     const path = url.searchParams.get("path");
     const email = url.searchParams.get("email");
+    const visitor = url.searchParams.get("visitor");
     return send(
       res,
       200,
       calls.filter((c) => {
         if (city !== null) return c.query.city === city;
         if (email !== null) return c.email === email;
+        if (visitor !== null) return c.visitor === visitor;
         if (path !== null) return c.path === path;
         return true;
       })
@@ -801,8 +869,12 @@ createServer((req, res) => {
     search: url.search,
     method: req.method ?? "GET",
     cookie: req.headers.cookie ?? "",
+    visitor: req.headers["x-visitor-id"] as string | undefined,
+    address: req.headers["x-real-ip"] as string | undefined,
   };
   calls.push(call);
+  if (url.pathname.startsWith("/experiments/"))
+    return void visitorExperiments(req, res, url.pathname);
   if (url.pathname.startsWith("/auth/"))
     return void auth(req, res, url.pathname, call);
   if (url.pathname.startsWith("/holds") || url.pathname.startsWith("/bookings"))

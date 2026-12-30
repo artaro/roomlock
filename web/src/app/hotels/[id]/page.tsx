@@ -10,9 +10,11 @@ import { HotelOverview, RoomList } from "@/components/roomlock/hotel-overview";
 import { HotelPhoto } from "@/components/roomlock/hotel-photo";
 import { SiteHeader } from "@/components/roomlock/site-header";
 import { Alert } from "@/components/ui/alert";
+import { priceVariant } from "@/lib/api/experiments";
 import { loadHotel } from "@/lib/api/hotels";
+import { readVisitor } from "@/lib/api/session";
 import { RESERVE } from "@/lib/booking-messages";
-import { fromISODate } from "@/lib/dates";
+import { fromISODate, nightsBetween } from "@/lib/dates";
 import { pathWithQuery } from "@/lib/safe-next";
 import {
   guestsOrDefault,
@@ -44,6 +46,26 @@ async function load({ params, searchParams }: Props) {
     stay,
     result: await loadHotel(id, stay.checkIn, stay.checkOut, stay.guests),
   };
+}
+
+/** A sick API may delay the page this long for the experiment (016 R2). */
+const VARIANT_TIMEOUT_MS = 300;
+
+/**
+ * The visitor's variant in the price experiment, asked for only when the page
+ * can show an average: a stay of at least 2 nights (016 R2). When in doubt
+ * it is undefined, and the page is as without an experiment.
+ */
+async function loadVariant({ params, searchParams }: Props) {
+  const stay = readStay(await searchParams);
+  const checkIn = fromISODate(stay.checkIn);
+  const checkOut = fromISODate(stay.checkOut);
+  if (!HOTEL_ID.test((await params).id) || !checkIn || !checkOut) return;
+  if (nightsBetween(checkIn, checkOut) < 2) return;
+  const visitor = await readVisitor();
+  if (!visitor) return;
+  const out = await priceVariant(visitor, { timeoutMs: VARIANT_TIMEOUT_MS });
+  return out.kind === "ok" ? out.data : undefined;
 }
 
 /** The URL without `notice`: the page's own links don't carry it on (011 R8). */
@@ -110,7 +132,10 @@ export default async function HotelPage(props: Props) {
 }
 
 async function Hotel(props: Props) {
-  const { id, stay, result } = await load(props);
+  const [{ id, stay, result }, experiment] = await Promise.all([
+    load(props),
+    loadVariant(props),
+  ]);
   const rawNotice = (await props.searchParams).notice;
   const notice = typeof rawNotice === "string" ? rawNotice : undefined;
   if (isNotFound(result)) notFound();
@@ -186,6 +211,7 @@ async function Hotel(props: Props) {
                 ? { hotelId: hotel.id, checkIn, checkOut, guests }
                 : undefined
             }
+            experiment={experiment}
           />
         </section>
       </main>

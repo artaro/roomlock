@@ -78,7 +78,7 @@ describe("011 R12", () => {
       API_URL: "http://api.test",
       API_TIMEOUT_MS: "5000",
     } as never);
-    await payForHold("17", "pm_card_ok", KEY, "s", api);
+    await payForHold("17", "pm_card_ok", KEY, "s", undefined, api);
     expect(PAYMENT_TIMEOUT_MS).toBe(10_000);
     expect(timeout).toHaveBeenLastCalledWith(10_000);
     // Other calls keep API_TIMEOUT_MS.
@@ -88,7 +88,7 @@ describe("011 R12", () => {
 
   test("011 R12: pay retries once with the same key", async () => {
     const { api, sent } = fakeApi([500, 201]);
-    const out = await payForHold("17", "pm_card_ok", KEY, "s", api);
+    const out = await payForHold("17", "pm_card_ok", KEY, "s", undefined, api);
     expect(out.kind).toBe("ok");
     expect(sent).toHaveLength(2);
     expect(sent[1]).toEqual(sent[0]);
@@ -99,7 +99,8 @@ describe("011 R12", () => {
     // Only once: a second failure is the answer.
     const twice = fakeApi([500, 500, 201]);
     expect(
-      (await payForHold("17", "pm_card_ok", KEY, "s", twice.api)).kind
+      (await payForHold("17", "pm_card_ok", KEY, "s", undefined, twice.api))
+        .kind
     ).toBe("error");
     expect(twice.sent).toHaveLength(2);
     // A known answer is never retried.

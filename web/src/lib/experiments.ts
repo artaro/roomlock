@@ -1,3 +1,5 @@
+import type { components } from "@/lib/api/schema";
+
 // Experiments that the site's code knows about (spec 016 section 6.3). A key is
 // used only once, so running the price experiment again takes the next number.
 
@@ -14,3 +16,6 @@ export function nextPriceKey(used: readonly string[]): string {
 
 /** Any experiment's key, as api/openapi.yaml has it. */
 export const EXPERIMENT_KEY = /^[a-z][a-z0-9-]{2,49}$/;
+
+/** The price variant to show, and the experiment it belongs to (R2). */
+export type PriceVariant = components["schemas"]["Assignment"];
