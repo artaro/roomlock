@@ -183,3 +183,35 @@ $k /simulate -key sim-no-difference -treatment-bps 1000
 - **Other keys and seeds:** the same flags always give the same counts. Another key, or `-seed 2`, invents other visitors. Don't try seeds until one gives the answer you like.
 - **It exits with status 1 and changes nothing** when the key was used before, doesn't start with `sim-`, a flag is out of range, or the plan is over 100,000 visitors. `/simulate -h` lists the flags.
 - **It stays:** the experiment is listed as simulated and stopped, and no endpoint deletes it. The site never shows it to a visitor.
+
+## 12. Run an experiment
+
+This is spec 016. The price experiment asks whether an average price per night under the total makes more visitors book. You need an admin account ("Make someone an admin" in [section 4](#4-fix-things)). Everything happens on the site, under **Experiments** in the header.
+
+**Start.**
+
+1. Under "Start a price experiment", write a description. Keep the other values unless you have a reason: half of the visitors see the treatment, a usual booking rate of 10%, and a rise of 2 points.
+2. Press **Check the plan**. It says how many visitors each variant needs, 3,841 with those values.
+3. Press **Start experiment**. It can't be changed afterwards, only stopped, and a stop is for good.
+4. Check it as a visitor: in a private window, open a hotel with dates at least 2 nights apart and scroll to the first price. Reload the experiment's page: one variant has one more visitor. A browser counts once, and an address can add 20 visitors at once, then one every 5 minutes.
+
+**Read.** The headline is the answer. Don't work out who is ahead before it has one.
+
+| Headline | What to do |
+| --- | --- |
+| No result yet | Wait. With few visitors, this can take months. |
+| Result on (a date) | Wait until then. The last visitors have 7 days to book. |
+| The treatment did better, or worse | Decide, then stop it. "Borderline" means that it is a hint and not proof. |
+| No clear difference | Keep today's price, then stop it. It doesn't show that both are equal. |
+| No result: the split is broken | Stop it, find out why one variant loses visitors, and start again. |
+
+"The split looks wrong" is an early warning of the last row. Look for the bug now: compare the two variants' visitors, and search the web logs for `recordExposure`.
+
+**Stop.** Press **Stop**, then **Stop experiment**. Everyone sees today's price again on their next page. Before there is a verdict, a stop means that this experiment never gets one. To try again, start another: it gets the next key, such as `price-display-2`.
+
+**If the site doesn't answer,** stop it in the database. This does the same as the button:
+
+```sh
+sudo k3s kubectl -n roomlock-staging exec postgres-0 -- psql -U roomlock -c \
+  "UPDATE experiments SET stopped_at = now() WHERE key LIKE 'price-display%' AND stopped_at IS NULL"
+```

@@ -145,6 +145,20 @@ describe("fixtures against the API contract", () => {
     expect(problems("bad", list, { data: [{ key: "x" }] })).not.toEqual([]);
   });
 
+  test("016 R15: result fixtures validate against the OpenAPI schemas", () => {
+    const results = ok200("/admin/experiments/{key}/results");
+    const all = Object.entries(experiments.experimentResults);
+    expect(all.flatMap(([n, data]) => problems(n, results, { data }))).toEqual(
+      []
+    );
+    expect(
+      problems("bad", results, { data: { ...all[0][1], verdict: "won" } })
+    ).not.toEqual([]);
+    // Numbers come with a verdict, and only then.
+    for (const [n, r] of all)
+      expect(r.test !== null, n).toBe(/^(treatment_|no_clear)/.test(r.verdict));
+  });
+
   test("005 R10: fixtures obey the cross-field rules", () => {
     const all = { ...SEARCH_FIXTURES, ...DETAIL_FIXTURES };
     expect(

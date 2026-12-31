@@ -281,6 +281,13 @@ jobs:
           nohup /tmp/roomlock-api > /tmp/api.log 2>&1 &
           for _ in $(seq 60); do node -e "fetch('http://localhost:8080/readyz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && exit 0; sleep 1; done
           cat /tmp/api.log; exit 1
+      # The one test that starts an experiment signs in with it (spec 016 R5). The
+      # API and its database are gone with this job, so the password is no secret.
+      - name: Make an admin for the experiment test
+        working-directory: api
+        run: |
+          node -e "fetch('http://localhost:8080/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'stack-admin@example.com', password: 'correct horse battery' }) }).then(r => process.exit(r.status === 201 ? 0 : 1), () => process.exit(1))"
+          go run ./cmd/promote -email stack-admin@example.com -role admin
       - run: npm ci
         working-directory: web
       - name: Build

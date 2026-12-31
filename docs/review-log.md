@@ -392,6 +392,7 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #206 | 016 | nit | design-gap | After Enter in a field with a mistake, the fields are made again and the keyboard focus falls to the page's body | The focus moves to the first wrong field, and a test presses Enter | - |
 | #207 | 016 | nit | test-robustness | `'016 R2: unchanged page when in doubt'` never has a price on screen, so its check that no exposure is sent can't fail | The test's window is tall enough to show every price, and it now fails when the page reports without a variant | P10 |
 | #207 | 016 | - | none | Review of the merge with `main` after #206: no findings | - | - |
+| #209 | 016 | - | none | Review 1, light and security: no findings | - | - |
 | #205 | 017 | should-fix | design-gap | `production/schema` is written before the migration, so after a migration that failed, an older tag is deployed without backup, migration or seed on a schema that never changed | `deploy.sh` asks the database for its migration number and stops when the status disagrees; the cluster check breaks a real release's migration | - |
 | #205 | 017 | nit | design-gap | Review 2: a rollback asks the database for its version before it applies Postgres's old manifest, so it can't repair a Postgres that is down | It stops with nothing changed; `docs/runbooks/production.md` (PR 3) says how to restore that manifest by hand | - |
 | #210 | 012 | - | none | Review 1, light: no findings | - | - |
