@@ -20,7 +20,22 @@ The contract is [spec 016](../specs/016-experiments-in-the-product.md). This fil
 
 ## Interview notes
 
-Written when the spec is Done.
+"I had an experiment service, but nothing on the site used it. So I ran the first real test: does an average price per night under the total make more people book?
+
+"The interesting part is everything that can bias the answer before the statistics start. The server picks the variant before it writes the HTML, so nobody sees the price change. A visitor counts only once a price has been on their screen, because someone who never scrolled that far can't have been influenced. And both variants take exactly the same space, or one of them would push its price down and lose its less patient visitors.
+
+"I also chose not to test the design that might win by more. A big price per night with a small total can make a stay look cheaper than it is, and US rules want the total to be the most prominent price for hotels. I only test what I would keep.
+
+"The admin page has one headline. Until the planned visitors have come and had time to book, it says 'No result yet' and shows no variant's bookings. The experiment is ready to start, but my site has few visitors, so I don't have a result to quote, and I say so."
+
+**Questions to expect**
+
+- **Why not pick the variant in the browser?** The page would load with one price and swap it. Visitors see that, and the flicker itself can change what they do.
+- **How do you know that both layouts are the same?** The control has the third line too, invisible. A test compares the position and size of every room at seven widths. My first design passed at a phone's and a laptop's width and failed at 820 px.
+- **What stops someone from faking visitors?** Not everything. Bots that say what they are get no ID, and one address can add 20 visitors at once and then one every 5 minutes. An attacker with many addresses could still do it. The limit doesn't know the variant, so it can't favour one.
+- **Several tabs on the first visit?** Each response makes its own ID and the browser keeps the last. The server records an exposure only when the variant shown is the one that this visitor gets now, so the wrong tabs aren't counted.
+- **What if the experiment API is slow?** The page waits at most 300 ms, then shows today's price and counts nobody. That limit doesn't depend on the variant.
+- **Why is stopping early so final?** Because the reason to stop is often the number you just saw. A stop before the verdict means that there never is one.
 
 ## Further reading
 

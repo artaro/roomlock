@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Implementing |
+| Status | Done |
 | Depends on | 006, 008, 011, 014, 015, 021 |
 | Implementation PRs | [#202](https://github.com/artaro/roomlock/pull/202), [#206](https://github.com/artaro/roomlock/pull/206), [#207](https://github.com/artaro/roomlock/pull/207), [#209](https://github.com/artaro/roomlock/pull/209) |
 
@@ -23,7 +23,7 @@
 **At a glance**
 
 - **Key decision:** The total stays the biggest price in both variants, and the treatment only adds the average per night. The alternative, a big price per night, might change more bookings. But US rules for hotels want the total to be the most prominent price, so we couldn't keep that design if it won.
-- **Result:** Filled in when the spec is Done.
+- **Result:** Ready to start; no real result yet. With the experiment running, the hotel page takes 20 ms at p95 (limit 300 ms), and both variants put every price in the same place (section 11).
 - **Read first:** 6.2 From page to exposure.
 
 ## 2. Why
@@ -361,13 +361,48 @@ No [BLOCKING] questions.
 - [x] P10: every row says when its test fails. The implementation PRs break the code once per new test.
 - [x] P11: see "Isolation" in section 8.
 
-## 11. Outcome (filled in when Done)
+## 11. Outcome
 
-What shipped, measured results, what surprised us, and what we would do differently.
+Shipped in four PRs, merged on 2026-12-30 and 31: [#202](https://github.com/artaro/roomlock/pull/202) (the plan endpoint and the exposure limit), [#207](https://github.com/artaro/roomlock/pull/207) (the visitor, the two prices and the exposure), [#206](https://github.com/artaro/roomlock/pull/206) (the list and the form) and [#209](https://github.com/artaro/roomlock/pull/209) (the results page, Stop, the real-stack test and the measurements). No requirement changed after approval.
+
+**The first experiment hasn't started.** 6.7 leaves that to Art, from the new page; the runbook's section 12 has the steps. So this spec has no booking result to report, and staging's few visitors may not give one for a long time.
+
+**Speed (R9),** as in 6.6, local, Postgres 16, #209:
+
+| Hotel page, 3 nights | p50 | p95 | Limit for p95 |
+| --- | --- | --- | --- |
+| No experiment | 18 ms | 22 ms | 300 ms |
+| The experiment running, one visitor | 17 ms | 20 ms | 300 ms |
+| Assignments never answer (3 requests) | | 324 to 331 ms, all three | 1 second |
+
+The second row isn't faster in any real sense: the difference is noise. The point is that the extra call costs nothing that this measurement can see.
+
+**Same place in both variants (R3):** in #207, 756 comparisons on the real API (40 hotels, 9 widths, stays of 2 to 30 nights) found the same position and size for every price, Reserve button and row.
+
+**Page weight (R18):** `/admin/experiments` has 122 kB of First Load JS, `/admin/experiments/[key]` 136 kB, `/hotels/[id]` 151 kB and `/search` 169 kB, all under 170 kB.
+
+**The whole path (R5):** one test on the real stack starts the experiment, sees a price as a visitor, finds exactly 1 visitor on the results page, stops the experiment, and gets today's page back. In #209's review it passed 14 times in a row, with 10 visitors in the treatment and 4 in the control.
+
+**What surprised us**
+
+- **Two screen widths weren't enough.** The first design looked the same at 375 and 1280 px, and moved the price in 37 of 124 hotels at 820 px. Spec review found it, and both variants now hold the same three lines (6.2).
+- **Tests can pass without meeting the page.** A default headless browser looks like a bot, so it gets no visitor and no variant. And on a normal window the first price is below the fold, so "no exposure was sent" was true for the wrong reason. Review 1 of #207 found the second one.
+- **"Try again" could do nothing.** A Next.js `Link` to the page's own address sent no request right after signing in. The admin pages use a plain link. My trips (011) still has the bug.
+
+**Reviews ([ADR 0008](../adr/0008-two-reviews-at-most.md))**
+
+| | PRs | Reviews per PR | Blockers | Should-fix | Third reviews |
+| --- | --- | --- | --- | --- | --- |
+| 015's code PRs | 4 | 2, 2, 2, 1 | 0 | 3 | none |
+| 016's code PRs | 4 | 1, 1, 1, 1 | 0 | 0 | none |
+
+#207 had one more, of its merge with `main`, which doesn't count towards the two. The spec PR (#183) took two reviews.
+
+**What we would do differently:** compare layouts at many widths from the first draft, because the widths between the usual ones are where they break. Still open: consent for the cookie comes with 017. When the browser loses its connection during a form action, any page on the site becomes Next.js's "Application error", Stop included; an `error.tsx` would fix them all.
 
 ## 12. Interview notes
 
-In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-the-product.md), written when the spec is Done.
+In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-the-product.md).
 
 ## 13. Further reading
 
@@ -382,3 +417,4 @@ In [`docs/learn/016-experiments-in-the-product.md`](../learn/016-experiments-in-
 - 2026-12-30: PR 3 (#206). No requirement changed. The experiment's page comes in PR 3 without its result (section 9), because the list links to it and a start opens it.
 - 2026-12-30: PR 2 (#207). No requirement changed. 017's middleware came first and runs for every page, so 6.1's matcher became a check in it, and a repeated cookie has one rule (section 5).
 - 2026-12-30: PR 4 (#209). No requirement changed. 6.4 says that a broken split counts as a verdict, for the dialog and for the line on a running experiment.
+- 2026-12-31: Done. Section 11 has the results. No requirement changed.
