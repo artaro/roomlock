@@ -2,7 +2,12 @@ import "server-only";
 
 import { cookies, headers } from "next/headers";
 
-import { cookieValues, VISITOR_COOKIE, VISITOR_ID } from "@/lib/visitor";
+import {
+  cookieValues,
+  readConsent,
+  VISITOR_COOKIE,
+  VISITOR_ID,
+} from "@/lib/visitor";
 
 // The session between the browser, this server and the API (spec 011 R1, R2).
 // The Go API is internal, so Next.js carries its HttpOnly cookie both ways
@@ -28,18 +33,29 @@ export async function readSession(): Promise<string | undefined> {
 }
 
 /**
- * The visitor's ID, or undefined when the browser sent none, several or a
- * malformed one (spec 016 section 6.1). Never a prop: it must not reach the
- * page (R8).
+ * The visitor's ID, or undefined when the visitor didn't allow one (spec 017
+ * R21) or the browser sent none, several or a malformed one (spec 016 section
+ * 6.1). Never a prop: it must not reach the page (R8).
  */
 export async function readVisitor(): Promise<string | undefined> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  if (readConsent(cookie) !== "allow") return undefined;
+  const values = cookieValues(cookie, VISITOR_COOKIE);
+  return values.length === 1 && VISITOR_ID.test(values[0])
+    ? values[0]
+    : undefined;
+}
+
+/**
+ * Every visitor ID that the browser still has, whatever the visitor chose: only
+ * to remove them (017 R23). A browser has at most one, unless someone edits it.
+ */
+export async function leftVisitors(): Promise<string[]> {
   const values = cookieValues(
     (await headers()).get("cookie") ?? "",
     VISITOR_COOKIE
   );
-  return values.length === 1 && VISITOR_ID.test(values[0])
-    ? values[0]
-    : undefined;
+  return [...new Set(values)].filter((v) => VISITOR_ID.test(v));
 }
 
 type ParsedCookie = { value: string; maxAge?: number; secure: boolean };

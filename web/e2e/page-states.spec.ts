@@ -16,6 +16,7 @@ import {
 import {
   ACCOUNT_STATES,
   BOOKING_STATES,
+  CONSENT_STATES,
   EXPERIMENT_STATES,
   HOTEL_STATES,
   PRICE_STATES,
@@ -76,6 +77,11 @@ for (const theme of THEMES) {
         browser,
       }) => axeState(browser, s, size, theme));
     }
+    for (const s of CONSENT_STATES) {
+      test(`017 R25: no axe violations (${s.name}, ${size.name}, ${theme})`, ({
+        browser,
+      }) => axeState(browser, s, size, theme));
+    }
   }
 }
 
@@ -130,7 +136,12 @@ test("016 R18: layout and origins with an exposure", async ({
   expect(elsewhere).toEqual([]);
 });
 
-test("016 R18: layout and origins", async ({ browser, baseURL }) => {
+/** The same, and no request to another origin. */
+async function noForeignRequests(
+  browser: Browser,
+  baseURL: string | undefined,
+  states: PageState[]
+) {
   const foreign: string[] = [];
   const watch = (context: BrowserContext) =>
     context.on("request", (r) => {
@@ -139,7 +150,64 @@ test("016 R18: layout and origins", async ({ browser, baseURL }) => {
         foreign.push(r.url());
     });
   browser.on("context", watch);
-  await noScrollSmallTargets(browser, EXPERIMENT_STATES);
+  await noScrollSmallTargets(browser, states);
   browser.off("context", watch);
   expect(foreign).toEqual([]);
+}
+
+test("016 R18: layout and origins", ({ browser, baseURL }) =>
+  noForeignRequests(browser, baseURL, EXPERIMENT_STATES));
+
+test("017 R25: layout and origins", ({ browser, baseURL }) =>
+  noForeignRequests(browser, baseURL, CONSENT_STATES));
+
+// Spec 017 R5: the notice ends every page, in every state.
+for (const [name, states] of Object.entries({
+  search: SEARCH_STATES,
+  hotel: HOTEL_STATES,
+  account: ACCOUNT_STATES,
+  booking: BOOKING_STATES,
+  admin: EXPERIMENT_STATES,
+  consent: CONSENT_STATES,
+  other: ["/design", "/unknown", "/checkout/x", "/trips/x"].map((url) => ({
+    name: url,
+    url: () => url,
+    ready: async () => {},
+  })),
+}))
+  test(`017 R5: demo notice (${name})`, async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    for (const s of states) {
+      await context.clearCookies();
+      await open(page, s);
+      // The last thing on the page, below its content.
+      const end = await page.evaluate(() => {
+        const footer = document.querySelector("body > footer")!;
+        // Next.js's own page for an unknown address has no <main>.
+        const main = document.querySelector("main, h1")!;
+        return {
+          text: footer.textContent,
+          link: footer.querySelector("a")!.getAttribute("href"),
+          below:
+            footer.getBoundingClientRect().top >=
+            main.getBoundingClientRect().bottom,
+        };
+      });
+      expect(end, s.name).toEqual({
+        text: "Roomlock is a portfolio demo. The hotels are invented, and no real money moves. Privacy",
+        link: "/privacy",
+        below: true,
+      });
+    }
+    await context.close();
+  });
+
+test("017 R5: demo notice (sign-up form)", async ({ page }) => {
+  await page.goto("/signup");
+  await expect(page.getByLabel("Email")).toHaveAccessibleDescription(
+    "Use a made-up email. We never send real ones."
+  );
+  await page.goto("/login");
+  await expect(page.getByLabel("Email")).toHaveAccessibleDescription("");
 });

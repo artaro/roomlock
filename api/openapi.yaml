@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Roomlock API
-  version: 0.11.0
+  version: 0.12.0
   license: { name: MIT, identifier: MIT }
 servers:
   - { url: "http://localhost:8080", description: Local development }
@@ -348,6 +348,18 @@ paths:
                 required: [data]
                 properties:
                   data: { type: array, items: { $ref: "#/components/schemas/Assignment" } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /experiments/visitor:
+    delete:
+      operationId: unlinkVisitor
+      summary: Cut a visitor's ID off from everything it did
+      description: "Their exposures and bookings get one new random ID that nobody has, so no experiment's numbers change. An unknown ID also answers 204 (spec 017 R24)."
+      parameters:
+        - { $ref: "#/components/parameters/VisitorId" }
+      responses:
+        "204":
+          description: No record has this ID now
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "500": { $ref: "#/components/responses/InternalError" }
   /experiments/{key}/exposures:

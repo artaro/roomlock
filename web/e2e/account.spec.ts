@@ -137,7 +137,7 @@ test.describe("011 R3", () => {
       "true"
     );
     await expect(page.getByLabel("Email")).toHaveAccessibleDescription(
-      "Email must be a valid email address"
+      "Use a made-up email. We never send real ones. Email must be a valid email address"
     );
     await page.getByLabel("Email").fill(email());
     await page.getByLabel("Password").fill("short");

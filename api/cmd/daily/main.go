@@ -1,9 +1,11 @@
-// Command daily is the nightly job of staging and production (spec 017 R4). It adds
-// the nights that are missing from the inventory, and never changes an existing one:
+// Command daily is the nightly job of staging and production (spec 017). It adds the
+// nights that are missing from the inventory, and never changes an existing one (R4). It
+// unlinks the visitor IDs that were first seen over 180 days ago (R24):
 //
 //	DATABASE_URL=... go run ./cmd/daily
 //
-// Running it twice, or after days without a run, is safe.
+// Running it twice, or after days without a run, is safe. When one step fails, the others
+// still run, and the command fails.
 package main
 
 import (
@@ -15,6 +17,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/artaro/roomlock/api/internal/experiment"
 )
 
 // daysAhead is the last night that /daily adds, counted from today.
@@ -40,12 +44,26 @@ func run(ctx context.Context, databaseURL string, now time.Time, logger *slog.Lo
 	}
 	defer func() { _ = conn.Close(ctx) }()
 
-	start := time.Now()
-	added, err := addMissingNights(ctx, conn, now)
-	if err != nil {
-		return fmt.Errorf("add missing nights: %w", err)
+	var failed []error
+	for _, step := range []struct {
+		name string
+		do   func(context.Context, *pgx.Conn, time.Time) (int64, error)
+	}{
+		{"add missing nights", addMissingNights},
+		{"unlink old visitors", unlinkOldVisitors},
+	} {
+		start := time.Now()
+		n, err := step.do(ctx, conn, now)
+		if err != nil {
+			logger.Error(step.name, "err", err)
+			failed = append(failed, fmt.Errorf("%s: %w", step.name, err))
+			continue
+		}
+		logger.Info(step.name, "count", n, "took", time.Since(start).Round(time.Millisecond))
 	}
-	logger.Info("nights added", "rows", added, "took", time.Since(start).Round(time.Millisecond))
+	if len(failed) > 0 {
+		return errors.Join(failed...)
+	}
 
 	// Last, so the row's time means that everything above worked.
 	tag, err := conn.Exec(ctx, `UPDATE job_runs SET last_success_at = $1 WHERE job = 'daily'`, now)
@@ -73,4 +91,8 @@ func addMissingNights(ctx context.Context, conn *pgx.Conn, now time.Time) (int64
 		            FROM generate_series(0, $2::int) g) d
 		ON CONFLICT (room_type_id, night) DO NOTHING`, now, daysAhead)
 	return tag.RowsAffected(), err
+}
+
+func unlinkOldVisitors(ctx context.Context, conn *pgx.Conn, now time.Time) (int64, error) {
+	return experiment.UnlinkOld(ctx, conn, now)
 }

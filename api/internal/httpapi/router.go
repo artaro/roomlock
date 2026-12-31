@@ -100,6 +100,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Route("/experiments", func(r chi.Router) {
 		r.Use(noStore)
 		r.Get("/assignments", listAssignments(logger, d.Experiments))
+		r.Delete("/visitor", unlinkVisitor(logger, d.Experiments)) // spec 017
 		r.With(limit(d.ExposureLimit, d.Now)).Post("/{key}/exposures", recordExposure(logger, d.Experiments, d.Now))
 	})
 

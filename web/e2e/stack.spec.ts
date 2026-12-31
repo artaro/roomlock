@@ -486,6 +486,9 @@ test("014 R12: web spans hold no private values", async ({ page, context }) => {
   await expect(page.getByRole("link", { name: "My trips" })).toBeVisible();
   // A visitor with an ID, on every path that carries it (016 R8).
   await go(page, "/search");
+  await page.getByRole("button", { name: "Allow" }).click();
+  await expect(page.getByText("Can we count your visit?")).toHaveCount(0);
+  await go(page, "/search");
   const cookie = async (name: string) =>
     (await context.cookies()).find((c) => c.name === name)!;
   const session = await cookie("roomlock_session");

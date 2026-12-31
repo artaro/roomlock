@@ -389,6 +389,18 @@ export function makeApi(
     );
   }
 
+  function unlinkVisitor(visitor: string, opts: CallOptions = {}) {
+    return call<undefined>(
+      "unlinkVisitor",
+      (c, init) =>
+        c.DELETE("/experiments/visitor", {
+          ...init,
+          params: { header: { "X-Visitor-Id": visitor } },
+        }),
+      opts
+    );
+  }
+
   // The admin's experiments (spec 016 R10 to R13). The API checks the role.
   type ExperimentBody = {
     key: string;
@@ -462,6 +474,7 @@ export function makeApi(
     cancelBooking,
     listAssignments,
     recordExposure,
+    unlinkVisitor,
     listExperiments,
     planExperiment,
     createExperiment,

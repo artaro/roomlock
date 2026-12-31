@@ -49,7 +49,7 @@ type Call = {
 };
 const calls: Call[] = [];
 const flakyFailed = new Set<string>(); // Flaky cities whose first Load more already failed
-const onceFailed = new Set<string>(); // Onceerror cities whose first search already failed
+const onceFailed = new Set<string>(); // Onceerror cities and stuck visitors whose first request already failed
 
 const send = (
   res: ServerResponse,
@@ -186,6 +186,14 @@ async function visitorExperiments(
   const visitor = String(req.headers["x-visitor-id"] ?? "");
   if (!visitor) return send(res, 400, invalid("X-Visitor-Id", "is required"));
   const kind = VISITOR_KINDS[Number.parseInt(visitor.slice(0, 8), 16) - 1];
+  if (path === "/experiments/visitor") {
+    if (kind === "stuck" && !onceFailed.has(visitor)) {
+      onceFailed.add(visitor);
+      return internal(res);
+    }
+    res.writeHead(204);
+    return res.end();
+  }
   if (path === "/experiments/assignments") {
     if (kind === "broken") return internal(res);
     if (kind === "hanging") return; // never answers

@@ -326,6 +326,13 @@ func TestTelemetry_R12_NoPrivateValues(t *testing.T) {
 	if stored != 2 {
 		t.Errorf("the visitor ID is in %d rows, want a booking and an exposure, or this test checks nothing", stored)
 	}
+	if code, answer := v.send(http.MethodDelete, "/experiments/visitor", ""); code != http.StatusBadRequest { // spec 017 R24
+		t.Fatalf("unlink two visitors: %d %s", code, answer)
+	}
+	v.header.Set("X-Visitor-Id", person)
+	if code, answer := v.send(http.MethodDelete, "/experiments/visitor", ""); code != http.StatusNoContent {
+		t.Fatalf("unlink: %d %s", code, answer)
+	}
 	for name, text := range map[string]string{"events": eventText, "responses": v.answers.String()} {
 		if text == "" || strings.Contains(text, person) {
 			t.Errorf("the %s are empty or contain the visitor ID", name)

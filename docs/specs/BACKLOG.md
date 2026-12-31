@@ -38,7 +38,7 @@ Each milestone ends with something demoable. Statuses use the lifecycle in [READ
 
 Items that came up while writing a spec and need a home in the order above. Each gets a number when Art picks its place. A number is never reused or shifted: an item picked up out of order gets the next free number and its row sits where it is built (020 sits in M2, after 007).
 
-None right now.
+- **Deleting your own account**, with its bookings and mailbox (from 017, section 4).
 
 ## How the old GitHub issues map here
 

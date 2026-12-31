@@ -98,6 +98,7 @@ func TestLogs_R7_EveryLineHasTheRequestID(t *testing.T) {
 			"POST /bookings/{id}/cancel": {authed("POST", "/bookings/11/cancel", token), true},
 
 			"GET /experiments/assignments":         {assignments(testVisitor), true},
+			"DELETE /experiments/visitor":          {unlink(testVisitor), true},
 			"POST /experiments/{key}/exposures":    {expose("price-display", testVisitor), true},
 			"POST /admin/experiments":              {postExperiment(token, experimentBody), true},
 			"POST /admin/experiments/plan":         {postPlan(token, experimentBody), false}, // it asks the database for nothing
