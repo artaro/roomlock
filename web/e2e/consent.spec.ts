@@ -474,3 +474,38 @@ test("017 R23: change your mind (several IDs)", async ({
   expect(res.headers()["location"]).toBe("/privacy");
   expect([await unlinked(one), await unlinked(two)]).toEqual([1, 1]);
 });
+
+test("017 R23: change your mind (several IDs, one fails)", async ({
+  request,
+  baseURL,
+}) => {
+  const [works, fails] = [visitorId("control"), visitorId("stuck")];
+  const headers = {
+    Origin: baseURL!,
+    Cookie: `roomlock_visitor=${works}; roomlock_visitor=${fails}`,
+  };
+  const stop = async () => {
+    const res = await request.post("/consent", {
+      headers,
+      form: { consent: "no" },
+      maxRedirects: 0,
+    });
+    const names = res
+      .headersArray()
+      .filter((h) => /^set-cookie$/i.test(h.name))
+      .map((h) => h.value.split(";")[0])
+      .sort();
+    return [res.headers()["location"], ...names];
+  };
+  // The cookie stays until every ID is gone, and trying again repeats both.
+  expect(await stop()).toEqual([
+    "/privacy?notice=failed",
+    "roomlock_consent=no",
+  ]);
+  expect(await stop()).toEqual([
+    "/privacy",
+    "roomlock_consent=no",
+    "roomlock_visitor=",
+  ]);
+  expect([await unlinked(works), await unlinked(fails)]).toEqual([2, 2]);
+});
