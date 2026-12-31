@@ -11,6 +11,7 @@ import {
 
 import { searchPage2, searchPage3 } from "../src/fixtures/e2e.ts";
 import {
+  experimentResults,
   experimentsMixed,
   experimentsUsed,
   makeExperiment,
@@ -764,7 +765,12 @@ async function holdsAndBookings(
 //   plan:   adminplanerror → 500, adminrefused → 400 baselineBps,
 //           adminbadkey → 400 key
 //   create: admintaken → 409, admincreateerror → 500, adminhang → no answer
+//   stop:   adminstoponce → no answer the first time; adminstopfail → the
+//           connection is cut, every time
+//   result: adminresults, adminstoponce and adminstopfail have one experiment
+//           for each key of experimentResults; the others' have no visitors
 const experimentsOf = new Map<string, ReturnType<typeof makeExperiment>[]>();
+const stops = new Map<string, number>(); // how often each admin pressed Stop
 const listed = new Map<string, number>(); // how often each admin asked for the list
 
 function listExperiments(res: ServerResponse, email: string) {
@@ -780,6 +786,23 @@ function listExperiments(res: ServerResponse, email: string) {
   send(res, 200, { data: experimentsOf.get(email) });
 }
 
+/** Stops like the API: for good, and a second time changes nothing (015 R9). */
+function stopExperiment(res: ServerResponse, email: string, key: string) {
+  const kind = kindOf(email);
+  const times = (stops.get(email) ?? 0) + 1;
+  stops.set(email, times);
+  if (kind === "adminstopfail") return void res.destroy();
+  if (kind === "adminstoponce" && times === 1) return; // never answers
+  const mine = experimentsOf.get(email)!;
+  const i = mine.findIndex((e) => e.key === key);
+  if (i < 0) return send(res, 404, { error: "not_found" });
+  mine[i] = {
+    ...mine[i],
+    stoppedAt: mine[i].stoppedAt ?? new Date().toISOString(),
+  };
+  send(res, 200, { data: mine[i] });
+}
+
 async function experiments(
   req: IncomingMessage,
   res: ServerResponse,
@@ -792,16 +815,22 @@ async function experiments(
   if (!isAdmin(email)) return send(res, 403, { error: "forbidden" });
   const kind = kindOf(email);
   if (!experimentsOf.has(email)) {
+    const results = Object.values(experimentResults).map((r) => r.experiment);
     const START: Record<string, ReturnType<typeof makeExperiment>[]> = {
       adminmixed: experimentsMixed,
       adminused: experimentsUsed,
       adminrunning: [makeExperiment("price-display-2")],
+      adminresults: results,
+      adminstoponce: results,
+      adminstopfail: results,
     };
     experimentsOf.set(email, [...(START[kind] ?? [])]);
   }
   const mine = experimentsOf.get(email)!;
   if (path === "/admin/experiments" && req.method === "GET")
     return listExperiments(res, email);
+  const stop = /^\/admin\/experiments\/([^/]+)\/stop$/.exec(path);
+  if (stop && req.method === "POST") return stopExperiment(res, email, stop[1]);
   if (req.method === "POST") {
     const body = await readJSON(req);
     call.body = body;
@@ -829,15 +858,16 @@ async function experiments(
   if (m && kind === "adminlisterror") return internal(res);
   const e = mine.find((x) => x.key === m?.[1]);
   if (!e) return send(res, 404, { error: "not_found" });
+  const r = experimentResults[e.key] ?? experimentResults["no-visitors"];
+  // Stopped before its verdict: there will never be one (015 R11).
+  const early = r.verdict === "collecting" && e.stoppedAt !== null;
   send(res, 200, {
     data: {
+      ...r,
+      ...(early && !e.simulated
+        ? { verdict: "stopped_early", resultAt: null }
+        : {}),
       experiment: e,
-      verdict: "collecting",
-      visitors: { control: 0, treatment: 0 },
-      booked: 0,
-      resultAt: null,
-      splitPValue: null,
-      test: null,
     },
   });
 }

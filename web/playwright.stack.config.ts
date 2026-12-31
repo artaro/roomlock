@@ -9,7 +9,16 @@ const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
 export default defineConfig({
   testDir: "e2e",
-  testMatch: "stack.spec.ts",
+  projects: [
+    { name: "stack", testMatch: "/stack.spec.ts" },
+    // A running experiment changes the hotel page for every test, so its test
+    // starts when the others are done (spec 016 section 8).
+    {
+      name: "experiment",
+      testMatch: "experiment-stack.spec.ts",
+      dependencies: ["stack"],
+    },
+  ],
   fullyParallel: true,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   use: {

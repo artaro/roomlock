@@ -2,6 +2,7 @@ import "server-only";
 
 import { PRICE_KEY, type PriceVariant } from "@/lib/experiments";
 
+import { withOneRetry } from "./bookings";
 import { type CallOptions, makeApi, type Outcome } from "./client";
 
 // Experiments for the hotel page and POST /exposures (spec 016 section 6.2), and
@@ -17,4 +18,13 @@ export async function priceVariant(
   if (out.kind !== "ok") return out;
   const first = out.data.data.find((a) => PRICE_KEY.test(a.experimentKey));
   return { ...out, data: first };
+}
+
+/** Stops an experiment, with one retry: stopping twice is harmless (R14, 015 R9). */
+export function stopExperiment(
+  key: string,
+  session: string,
+  api: Pick<ReturnType<typeof makeApi>, "stopExperiment"> = experimentsApi
+) {
+  return withOneRetry(() => api.stopExperiment(key, { session }));
 }
