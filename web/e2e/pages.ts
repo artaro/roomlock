@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 import { experimentResults } from "../src/fixtures/experiments";
 import { D, type PageState, searchUrl, utcDay } from "./helpers";
-import { visitorId } from "./visitors";
+import { visitorCookies, visitorId } from "./visitors";
 
 const text = (t: string | RegExp) => async (page: Page) => {
   await expect(page.getByText(t).first()).toBeVisible();
@@ -305,14 +305,7 @@ const inVariant = (variant: "control" | "treatment"): PageState => ({
   url: () => "/login",
   ready: text("New to Roomlock?"),
   act: async (page) => {
-    await page.context().addCookies([
-      {
-        name: "roomlock_visitor",
-        value: visitorId(variant),
-        domain: "localhost",
-        path: "/",
-      },
-    ]);
+    await page.context().addCookies(visitorCookies(visitorId(variant)));
     await page.goto(`/hotels/1?${STAY}`);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByText("Only 2 left")).toBeVisible();
@@ -432,4 +425,46 @@ export const EXPERIMENT_STATES: PageState[] = [
       text(`Average price, ${key}`)
     ),
   })),
+];
+
+// ---- Spec 017: consent (R25, section 6.6) ----
+
+const PRIVACY = { url: () => "/privacy", ready: text("What we keep") };
+
+export const CONSENT_STATES: PageState[] = [
+  {
+    name: "consent search",
+    url: () => searchUrl("Bangkok"),
+    ready: text("Can we count your visit?"),
+  },
+  {
+    name: "consent hotel",
+    url: () => `/hotels/1?${D()}&guests=2`,
+    ready: text("Can we count your visit?"),
+  },
+  {
+    name: "privacy off",
+    ...PRIVACY,
+    act: text("Your visits don't count in our design tests."),
+  },
+  {
+    name: "privacy on",
+    ...PRIVACY,
+    act: async (page) => {
+      await page.getByRole("button", { name: "Count my visits" }).click();
+      await text("Your visits count in our design tests.")(page);
+    },
+  },
+  {
+    name: "privacy id-left",
+    ...PRIVACY,
+    act: async (page) => {
+      await page.context().addCookies(visitorCookies(visitorId("stuck")));
+      await page.reload();
+      await page
+        .getByRole("button", { name: "Stop counting my visits" })
+        .click();
+      await text("We couldn't remove your ID. Please try again.")(page);
+    },
+  },
 ];

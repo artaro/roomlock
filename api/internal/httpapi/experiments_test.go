@@ -39,6 +39,7 @@ func (f *fakeExperiments) Stop(context.Context, string, time.Time) (experiment.E
 func (f *fakeExperiments) Results(context.Context, string, time.Time) (experiment.Result, error) {
 	return f.result, f.err
 }
+func (f *fakeExperiments) Unlink(context.Context, string) error { return f.err }
 
 // experimentRouter is a router with a fake guest and a fake admin session.
 func experimentRouter(t *testing.T, svc ExperimentService) (h http.Handler, guest, admin string) {
@@ -61,6 +62,12 @@ func expose(key string, ids ...string) req {
 
 func assignments(ids ...string) req {
 	return req{method: "GET", path: "/experiments/assignments", header: visitorHeader(ids...)}
+}
+
+const unlinkPath = "/experiments/visitor"
+
+func unlink(ids ...string) req {
+	return req{method: "DELETE", path: unlinkPath, header: visitorHeader(ids...)}
 }
 
 func postExperiment(token, body string) req {
@@ -123,6 +130,8 @@ func experimentContractCases(t *testing.T) []contractCase {
 		{"assignments: no visitor", assignmentsPath, h, assignments(), 400},
 		{"exposure: recorded", exposures, h, expose("price-display", testVisitor), 204},
 		{"exposure: bad key", exposures, h, expose("Price", testVisitor), 400},
+		{"unlink: done", unlinkPath, h, unlink(testVisitor), 204},
+		{"unlink: no visitor", unlinkPath, h, unlink(), 400},
 		{"create: ok", admin, h, postExperiment(token, experimentBody), 201},
 		{"create: bad body", admin, h, postExperiment(token, `{}`), 400},
 		{"create: no cookie", admin, h, postExperiment("", experimentBody), 401},
@@ -181,19 +190,20 @@ func experimentContractCases(t *testing.T) []contractCase {
 	return append(cases,
 		contractCase{"assignments: database error", assignmentsPath, h, assignments(testVisitor), 500},
 		contractCase{"exposure: database error", exposures, h, expose("price-display", testVisitor), 500},
+		contractCase{"unlink: database error", unlinkPath, h, unlink(testVisitor), 500},
 		contractCase{"create: database error", admin, h, postExperiment(token, experimentBody), 500},
 		contractCase{"experiments: database error", admin, h, authed("GET", admin, token), 500},
 		contractCase{"stop: database error", stop, h, authed("POST", stopURL, token), 500},
 		contractCase{"results: database error", results, h, authed("GET", resultsURL, token), 500})
 }
 
-// Spec 015 section 6.3: the endpoints match the contract (0.11.0), never let
+// Spec 015 section 6.3: the endpoints match the contract (0.12.0), never let
 // an answer be cached, and the contract rejects drift in them.
 func TestContract_R7_ExperimentEndpoints(t *testing.T) {
 	c := loadContract(t)
 	info, _ := c.doc["info"].(map[string]any)
-	if info["version"] != "0.11.0" {
-		t.Errorf("info.version = %v, want 0.11.0", info["version"])
+	if info["version"] != "0.12.0" {
+		t.Errorf("info.version = %v, want 0.12.0", info["version"])
 	}
 	for _, tc := range experimentContractCases(t) {
 		t.Run(tc.name, func(t *testing.T) {

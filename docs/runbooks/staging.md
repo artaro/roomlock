@@ -193,7 +193,7 @@ This is spec 016. The price experiment asks whether an average price per night u
 1. Under "Start a price experiment", write a description. Keep the other values unless you have a reason: half of the visitors see the treatment, a usual booking rate of 10%, and a rise of 2 points.
 2. Press **Check the plan**. It says how many visitors each variant needs, 3,841 with those values.
 3. Press **Start experiment**. It can't be changed afterwards, only stopped, and a stop is for good.
-4. Check it as a visitor: in a private window, open a hotel with dates at least 2 nights apart and scroll to the first price. Reload the experiment's page: one variant has one more visitor. A browser counts once, and an address can add 20 visitors at once, then one every 5 minutes.
+4. Check it as a visitor: in a private window, open a hotel with dates at least 2 nights apart, press **Allow** in the banner and scroll to the first price. Reload the experiment's page: one variant has one more visitor. A browser counts once, and an address can add 20 visitors at once, then one every 5 minutes.
 
 **Read.** The headline is the answer. Don't work out who is ahead before it has one.
 

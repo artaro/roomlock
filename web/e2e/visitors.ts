@@ -14,6 +14,7 @@ export const VISITOR_KINDS = [
   "stopped", // 409
   "unrecorded", // 500
   "slow", // no answer
+  "stuck", // removing the ID fails the first time (017 R23)
 ] as const;
 export type VisitorKind = (typeof VISITOR_KINDS)[number];
 
@@ -21,3 +22,17 @@ export type VisitorKind = (typeof VISITOR_KINDS)[number];
 export const visitorId = (kind: VisitorKind) =>
   (VISITOR_KINDS.indexOf(kind) + 1).toString(16).padStart(8, "0") +
   crypto.randomUUID().slice(8);
+
+/** The browser's cookies of a visitor who has allowed an ID (017 R21). */
+export const ALLOWED = "roomlock_consent=allow";
+export const visitorCookies = (id: string) =>
+  [
+    ["roomlock_consent", "allow"],
+    ["roomlock_visitor", id],
+  ].map(([name, value]) => ({
+    name,
+    value,
+    domain: "localhost",
+    path: "/",
+    httpOnly: true,
+  }));

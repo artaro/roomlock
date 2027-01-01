@@ -59,9 +59,14 @@ test("016 R5: one visitor on the real stack", async ({ page, browser }) => {
     .getByRole("link", { name: /^See rooms at / })
     .first()
     .getAttribute("href");
-  const answered = visitor.waitForResponse("**/exposures");
-  await visitor.goto(hotel!);
   const total = visitor.getByText("total, 2 nights");
+  // Nobody is in the experiment before they allow it (017 R21).
+  await visitor.goto(hotel!);
+  await expect(total.first()).toBeVisible();
+  await expect(average(visitor)).toHaveCount(0);
+  const answered = visitor.waitForResponse("**/exposures");
+  await visitor.getByRole("button", { name: "Allow" }).click();
+  await expect(visitor.getByText("Can we count your visit?")).toHaveCount(0);
   await expect(total.first()).toBeVisible();
   const prices = await total.count();
   // Both variants have the line; only the treatment shows it.

@@ -6,7 +6,12 @@ import {
 } from "@playwright/test";
 
 import { apiCalls, randomAddress, test, utcDay } from "./helpers";
-import { visitorId, type VisitorKind } from "./visitors";
+import {
+  ALLOWED,
+  visitorCookies,
+  visitorId,
+  type VisitorKind,
+} from "./visitors";
 
 // Spec 016, PR 2: the visitor's ID, the two prices and the exposure, against
 // the fake API. It picks its answer from the visitor's ID (e2e/visitors.ts).
@@ -17,20 +22,15 @@ const VISITOR =
 const hotel = (nights = 2, from = 14) =>
   `/hotels/31?checkIn=${utcDay(from)}&checkOut=${utcDay(from + nights)}&guests=2`;
 const AVERAGE = /^avg ฿/;
+const CONSENT = visitorCookies("").slice(0, 1);
 const rooms = (page: Page) => page.locator("[data-slot=room-type-row]");
-const cookie = (value: string) => ({ Cookie: `roomlock_visitor=${value}` });
+const cookie = (value: string) => ({
+  Cookie: `${ALLOWED}; roomlock_visitor=${value}`,
+});
 
 async function visitAs(context: BrowserContext, kind: VisitorKind) {
   const id = visitorId(kind);
-  await context.addCookies([
-    {
-      name: "roomlock_visitor",
-      value: id,
-      domain: "localhost",
-      path: "/",
-      httpOnly: true,
-    },
-  ]);
+  await context.addCookies(visitorCookies(id));
   return id;
 }
 
@@ -70,7 +70,10 @@ test("016 R1: a visitor gets one lasting ID", async ({ playwright, page }) => {
       baseURL: test.info().project.use.baseURL,
       userAgent: test.info().project.use.userAgent,
     });
-    const line = await givenVisitor(request, url, headers);
+    const line = await givenVisitor(request, url, {
+      Cookie: ALLOWED,
+      ...headers,
+    });
     await request.dispose();
     return line;
   };
@@ -91,7 +94,7 @@ test("016 R1: a visitor gets one lasting ID", async ({ playwright, page }) => {
 
   const valid = crypto.randomUUID();
   expect(await get(hotel(), cookie(valid))).toBeUndefined();
-  const repeated = `roomlock_visitor=x; roomlock_visitor=${valid}`;
+  const repeated = `${ALLOWED}; roomlock_visitor=x; roomlock_visitor=${valid}`;
   expect(await get(hotel(), { Cookie: repeated })).toBeUndefined();
   const malformed = [
     "",
@@ -114,6 +117,7 @@ test("016 R1: a visitor gets one lasting ID", async ({ playwright, page }) => {
   expect(await get(hotel(), { "X-Forwarded-Proto": "http" })).toMatch(LINE);
 
   // A first visit: its page, its exposure and its cookie have the same ID.
+  await page.context().addCookies(CONSENT);
   await page.goto(hotel());
   const id = (await page.context().cookies()).find(
     (c) => c.name === "roomlock_visitor"
@@ -136,6 +140,7 @@ test("016 R1: a visitor gets one lasting ID", async ({ playwright, page }) => {
 });
 
 test("016 R1: the new ID leaves the other cookies alone", async ({ page }) => {
+  await page.context().addCookies(CONSENT);
   await page.goto("/login");
   await page
     .getByLabel("Email")
@@ -159,7 +164,7 @@ test("016 R1: bots get no ID", async ({ request, baseURL }) => {
     "", // no name at all
   ])
     for (const headers of [
-      { "User-Agent": agent },
+      { "User-Agent": agent, Cookie: ALLOWED },
       { "User-Agent": agent, ...cookie("malformed") },
     ])
       expect(
@@ -169,7 +174,7 @@ test("016 R1: bots get no ID", async ({ request, baseURL }) => {
   // Node's own client sends exactly the headers it is given.
   const { get } = await import("node:http");
   const missing = await new Promise<string[] | undefined>((resolve, reject) =>
-    get(baseURL + hotel(), (res) => {
+    get(baseURL + hotel(), { headers: { Cookie: ALLOWED } }, (res) => {
       res.resume();
       resolve(res.headers["set-cookie"]);
     }).on("error", reject)
@@ -215,9 +220,7 @@ test("016 R2: unchanged page when in doubt", async ({ page, context }) => {
     await expect(page.getByText(AVERAGE)).toHaveCount(0);
     return layout();
   };
-  await context.addCookies([
-    { name: "roomlock_visitor", value: "x", domain: "localhost", path: "/" },
-  ]);
+  await context.addCookies(visitorCookies("x"));
   const today = await open(hotel()); // a visitor without an experiment
   for (const kind of ["other", "lookalike", "broken", "hanging"] as const) {
     await visitAs(context, kind);
@@ -236,7 +239,7 @@ test("016 R2: unchanged page when in doubt", async ({ page, context }) => {
   const other = visitorId("treatment");
   await context.clearCookies();
   await context.setExtraHTTPHeaders({
-    Cookie: `roomlock_visitor=${id}x; roomlock_visitor=${other}`,
+    Cookie: `${ALLOWED}; roomlock_visitor=${id}x; roomlock_visitor=${other}`,
   });
   expect(await open(hotel())).toEqual(today);
   expect(await apiCalls({ visitor: other })).toEqual([]);
@@ -469,7 +472,11 @@ test("016 R5: exposure answers", async ({ request }) => {
     });
   // Then the visitor.
   const valid = `roomlock_visitor=${visitorId("treatment")}`;
-  for (const Cookie of ["", "roomlock_visitor=x", `${valid}; ${valid}`])
+  for (const Cookie of [
+    ALLOWED,
+    `${ALLOWED}; roomlock_visitor=x`,
+    `${ALLOWED}; ${valid}; ${valid}`,
+  ])
     expect((await post("treatment", SHOWN, { Cookie })).status, Cookie).toBe(
       400
     );
@@ -551,6 +558,7 @@ test("016 R7: a booking carries the visitor", async ({ page, context }) => {
     await expect(page).toHaveURL(/\/checkout\/\d+$/);
     // The paths make a repeated cookie: a browser keeps one for each.
     await context.clearCookies({ name: "roomlock_visitor" });
+    await context.addCookies(CONSENT);
     await context.addCookies(
       visitors.map((value, i) => ({
         name: "roomlock_visitor",
@@ -605,6 +613,7 @@ test("016 R8: the visitor ID stays private", async ({ page, context }) => {
     await expect(page).toHaveURL(/guests=3/);
     await page.waitForLoadState("networkidle");
   };
+  await context.addCookies(CONSENT);
   await visit(); // a new visitor
   const made = (await context.cookies()).find(
     (c) => c.name === "roomlock_visitor"

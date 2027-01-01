@@ -74,7 +74,7 @@ fi
 sql "INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps,
        planned_control, planned_treatment, started_at)
      VALUES ('$experiment', 'scripts/measure_pages.sh', 50, 1000, 200, 3841, 3841, now())"
-visitor="roomlock_visitor=$(uuidgen -r 2>/dev/null || cat /proc/sys/kernel/random/uuid)"
+visitor="roomlock_consent=allow; roomlock_visitor=$(uuidgen -r 2>/dev/null || cat /proc/sys/kernel/random/uuid)"
 visitor=$(echo "$visitor" | tr '[:upper:]' '[:lower:]')
 # Both variants have the average in their HTML, so its absence means no experiment.
 if ! curl -s -H "Cookie: $visitor" "$BASE/hotels/1?$STAY" | grep -c 'avg ' >/dev/null; then
