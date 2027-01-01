@@ -28,16 +28,16 @@ export default async function Home() {
         </div>
         <SearchBox values={{ city: "", guests: 2 }} />
         <PopularCities now={new Date()} />
+        <p className="text-muted-foreground text-center text-sm">
+          Built spec by spec.{" "}
+          <Link
+            href="/design"
+            className="text-primary focus-visible:ring-ring inline-flex min-h-6 items-center rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px]"
+          >
+            See the design system
+          </Link>
+        </p>
       </main>
-      <footer className="text-muted-foreground mx-auto max-w-6xl px-4 pb-10 text-center text-sm">
-        Built spec by spec.{" "}
-        <Link
-          href="/design"
-          className="text-primary focus-visible:ring-ring inline-flex min-h-6 items-center rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px]"
-        >
-          See the design system
-        </Link>
-      </footer>
     </>
   );
 }

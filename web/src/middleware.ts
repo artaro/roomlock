@@ -3,6 +3,8 @@ import { type NextRequest, NextResponse, userAgent } from "next/server";
 import { pagePolicy } from "@/lib/page-policy";
 import {
   cookieValues,
+  COUNTED_PAGE_HEADER,
+  readConsent,
   VISITOR_COOKIE,
   VISITOR_ID,
   VISITOR_MAX_AGE,
@@ -20,15 +22,23 @@ const isProbe = ({ pathname, search }: URL) =>
 
 const BOT = /bot|crawl|spider|headless/i;
 
-/** True for a request that gets a visitor ID (016 R1). */
-function needsVisitor(request: NextRequest, cookie: string): boolean {
+/** True on the pages, and for the browsers, that 016 R1 counts. */
+function isCounted(request: NextRequest): boolean {
   const { pathname } = request.nextUrl;
   if (pathname !== "/search" && !pathname.startsWith("/hotels/")) return false;
-  // A valid ID is never replaced, also when the cookie is repeated.
-  if (cookieValues(cookie, VISITOR_COOKIE).some((v) => VISITOR_ID.test(v)))
-    return false;
   const agent = request.headers.get("user-agent");
   return !!agent && !BOT.test(agent) && !userAgent(request).isBot;
+}
+
+/** True when this counted request gets a new visitor ID (016 R1, 017 R21). */
+function needsVisitor(request: NextRequest, cookie: string): boolean {
+  if (readConsent(cookie) !== "allow") return false;
+  // After a Server Action's redirect, Next.js 15.5 asks for the new page itself
+  // and drops the cookies of the answer. An ID made here would choose the page's
+  // variant and then be lost, so the visitor could see the other one next.
+  if (request.headers.has("x-action-redirect")) return false;
+  // A valid ID is never replaced, also when the cookie is repeated.
+  return !cookieValues(cookie, VISITOR_COOKIE).some((v) => VISITOR_ID.test(v));
 }
 
 export function middleware(request: NextRequest) {
@@ -41,9 +51,15 @@ export function middleware(request: NextRequest) {
     headers.set("traceparent", `00-${id}-${id.slice(0, 16)}-01`);
   }
   const cookie = request.headers.get("cookie") ?? "";
-  const visitor = needsVisitor(request, cookie)
-    ? crypto.randomUUID()
-    : undefined;
+  const counted = isCounted(request);
+  // The page asks for consent there (017 R22), if the visitor hasn't chosen yet.
+  headers.delete(COUNTED_PAGE_HEADER);
+  if (counted) {
+    const { pathname, search } = request.nextUrl;
+    headers.set(COUNTED_PAGE_HEADER, pathname + search);
+  }
+  const visitor =
+    counted && needsVisitor(request, cookie) ? crypto.randomUUID() : undefined;
   // This same request's page already reads the new ID.
   if (visitor) headers.set("cookie", withVisitor(cookie, visitor));
   const response = NextResponse.next({ request: { headers } });

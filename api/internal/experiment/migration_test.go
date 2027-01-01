@@ -253,3 +253,77 @@ func TestMigration_R1_NoDeadlockWithTheWorker(t *testing.T) {
 		}
 	}
 }
+
+// Spec 017 R24: the migration numbers the exposures in the order that the results used
+// until now, by time and then visitor ID, and new ones come after them.
+func TestMigration_R24_KeepsTheOrder(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := pgx.Connect(ctx, url)
+	must(err)
+	t.Cleanup(func() { _ = admin.Close(ctx) })
+	name := fmt.Sprintf("roomlock_arrival_%d", time.Now().UnixNano())
+	_, err = admin.Exec(ctx, "CREATE DATABASE "+name)
+	must(err)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	})
+	cfg := admin.Config().Copy()
+	cfg.Database = name
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	must(err)
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	exec := func(sql string) {
+		t.Helper()
+		_, err := conn.Exec(ctx, sql)
+		must(err)
+	}
+	migrate := func(file string) {
+		t.Helper()
+		sql, err := os.ReadFile(file)
+		must(err)
+		exec(string(sql))
+	}
+	const up, down = "../../migrations/000010_exposure_arrival.up.sql", "../../migrations/000010_exposure_arrival.down.sql"
+	files, err := filepath.Glob("../../migrations/*.up.sql") // sorted
+	must(err)
+	for _, file := range files {
+		if file == up {
+			break
+		}
+		migrate(file)
+	}
+	migrate(up) // an empty table
+	migrate(down)
+	const expose = `INSERT INTO experiment_exposures (experiment_id, visitor_id, variant, exposed_at)
+		SELECT e.id, gen_random_uuid(), 'control', timestamptz '2031-01-01' + (random() * 5)::int * interval '1 second'
+		FROM experiments e, generate_series(1, 200)`
+	exec(`INSERT INTO experiments (key, description, treatment_percent, baseline_bps, minimum_effect_bps, planned_control, planned_treatment, started_at)
+		SELECT 'r24-' || g, 'd', 50, 1000, 200, 5, 5, '2030-12-31' FROM generate_series(1, 3) g`)
+	exec(expose)
+	exec(`CREATE TABLE before AS SELECT experiment_id, visitor_id, row_number() OVER (PARTITION BY experiment_id ORDER BY exposed_at, visitor_id) AS n FROM experiment_exposures`)
+	migrate(up)
+	exec(expose)
+	var moved, early int
+	must(conn.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM before b JOIN (
+		            SELECT experiment_id, visitor_id, row_number() OVER (PARTITION BY experiment_id ORDER BY exposed_at, arrival) AS n
+		            FROM experiment_exposures JOIN before USING (experiment_id, visitor_id)) a USING (experiment_id, visitor_id) WHERE a.n <> b.n),
+		       (SELECT count(*) FROM experiment_exposures x LEFT JOIN before b USING (experiment_id, visitor_id)
+		        WHERE b IS NULL AND x.arrival <= 600)`).Scan(&moved, &early))
+	if moved != 0 || early != 0 {
+		t.Errorf("%d exposures changed their place, and %d new ones have an old number; want 0 and 0", moved, early)
+	}
+	migrate(down)
+}

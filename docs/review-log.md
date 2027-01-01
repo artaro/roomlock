@@ -399,4 +399,6 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #211 | 017 | should-fix | security | A restore keeps the backup's sessions, so a cookie that signing out had ended works again for up to 7 days | `restore-cluster.sh` deletes every session in the copy, and the cluster test has one in the backup; the runbook also says to look at who is an admin | P16 |
 | #211 | 017 | nit | naming-style | The Discord message that an alert is over says "Over, since" with the time when it began | It says "Over since" with the time of the end, and the cluster test checks both times | - |
 | #211 | 017 | - | none | Review 2, the fixes of review 1: no findings | - | - |
+| #214 | 017 | nit | design-gap | With more than 5 visitor IDs, `/consent` unlinks 5 and deletes the cookie, so records keep the others while `/privacy` says that none is left | More than 5 counts as a failure, so the cookie stays and `/privacy` says so; a test sends 6 | - |
+| #214 | 017 | nit | concurrency | A booking event that the worker is saving while the visitor is unlinked keeps the old ID in `visitor_bookings` | Accepted and noted in 6.6: a booking or exposure in flight has the same gap, and `/daily` replaces the ID after 180 days | - |
 <!-- review-log:end -->

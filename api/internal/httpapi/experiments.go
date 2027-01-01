@@ -23,6 +23,7 @@ type ExperimentService interface {
 	List(ctx context.Context) ([]experiment.Experiment, error)
 	Stop(ctx context.Context, key string, now time.Time) (experiment.Experiment, error)
 	Results(ctx context.Context, key string, now time.Time) (experiment.Result, error)
+	Unlink(ctx context.Context, visitorID string) error
 }
 
 type assignmentJSON struct {
@@ -109,6 +110,23 @@ func recordExposure(logger *slog.Logger, svc ExperimentService, now func() time.
 		}
 		if err := svc.Expose(r.Context(), key, visitorID, now()); err != nil {
 			writeExperimentError(w, r, logger, "record exposure", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// unlinkVisitor is DELETE /experiments/visitor (spec 017 R24). An unknown ID
+// gets the same answer as a known one.
+func unlinkVisitor(logger *slog.Logger, svc ExperimentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		visitorID, err := experiment.ParseVisitorID(r.Header.Values(experiment.VisitorIDHeader))
+		if err != nil {
+			writeValidationError(w, err)
+			return
+		}
+		if err := svc.Unlink(r.Context(), visitorID); err != nil {
+			writeExperimentError(w, r, logger, "unlink visitor", err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

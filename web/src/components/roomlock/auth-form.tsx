@@ -69,8 +69,20 @@ export function AuthForm({
             autoComplete="email"
             defaultValue={state.email}
             aria-invalid={fieldErrors.email ? true : undefined}
-            aria-describedby={fieldErrors.email ? "email-error" : undefined}
+            aria-describedby={
+              [
+                mode === "signup" ? "email-hint" : "",
+                fieldErrors.email ? "email-error" : "",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
           />
+          {mode === "signup" && (
+            <p id="email-hint" className="text-muted-foreground text-sm">
+              Use a made-up email. We never send real ones.
+            </p>
+          )}
           {fieldErrors.email && (
             <p id="email-error" className="text-destructive text-sm">
               {fieldErrors.email}{" "}

@@ -196,13 +196,20 @@ func TestDaily_R4_FailureIsNotRecorded(t *testing.T) {
 	if _, err := conn.Exec(ctx, `ALTER TABLE inventory RENAME TO inventory_away`); err != nil {
 		t.Fatal(err)
 	}
-	// The step after the failed one still runs. Long ago, so that no other test's name matches.
-	replaced := replacedDatabase(t, conn, time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC))
-	if err := run(ctx, url, time.Date(2001, 1, 9, 0, 0, 0, 0, time.UTC), slog.New(slog.DiscardHandler)); err == nil {
+	// The steps after the failed one still run: an old visitor, and a replaced database.
+	if _, err := conn.Exec(ctx, `INSERT INTO visitor_bookings (event_id, visitor_id, occurred_at) VALUES (gen_random_uuid(), $1, now() - interval '1 year')`, newVisitor()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(time.Hour)
+	replaced := replacedDatabase(t, conn, now.Add(-8*24*time.Hour))
+	if err := run(ctx, url, now, slog.New(slog.DiscardHandler)); err == nil {
 		t.Error("run without an inventory table succeeded")
 	}
+	if id := one[string](t, conn, `SELECT visitor_id::text FROM visitor_bookings`); id[14] != '8' {
+		t.Error("the failed step stopped the next one: the old visitor ID is still there")
+	}
 	if exists(t, conn, replaced) {
-		t.Errorf("%s is still there: the failed step stopped the next one", replaced)
+		t.Errorf("%s is still there: the failed step stopped a later one", replaced)
 	}
 	if after := one[time.Time](t, conn, `SELECT last_success_at FROM job_runs WHERE job = 'daily'`); !after.Equal(before) {
 		t.Errorf("a failed run moved last_success_at from %v to %v", before, after)

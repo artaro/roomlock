@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
-| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192), [#205](https://github.com/artaro/roomlock/pull/205), [#211](https://github.com/artaro/roomlock/pull/211) |
+| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192), [#205](https://github.com/artaro/roomlock/pull/205), [#211](https://github.com/artaro/roomlock/pull/211), [#214](https://github.com/artaro/roomlock/pull/214) |
 
 ## 1. Summary
 
@@ -301,7 +301,7 @@ The banner, on `/search` and under `/hotels/`:
 >
 > [Allow] [No thanks]
 
-It is a form in the server's HTML. Its Server Action, which Next.js refuses from other sites, sets `roomlock_consent` (`allow` or `no`; `Path=/`, `HttpOnly`, `SameSite=Lax`, 180 days, `Secure` as in 016 R1). The ID comes with the next page. The banner doesn't float, because it could then hide the price that 016 R4 counts as seen.
+Its form posts to `/consent`, which refuses other sites by their `Origin` and sets `roomlock_consent` (`allow` or `no`; `Path=/`, `HttpOnly`, `SameSite=Lax`, 180 days, `Secure` as in 016 R1). With "Allow", the ID comes with the page it leads back to. The banner doesn't float, or it could hide the price that 016 R4 counts as seen.
 
 `/privacy` shows one of these, with its button:
 
@@ -311,9 +311,9 @@ It is a form in the server's HTML. Its Server Action, which Next.js refuses from
 | Not `allow` | None | "Your visits don't count in our design tests." | "Count my visits" |
 | Not `allow` | Present | "Your visits don't count, but our records still have your ID." | "Remove my ID" |
 
-The page also lists what is kept: the account, its bookings and mailbox until the site closes, the session cookie for 7 days, the visitor ID for 180, backups for 31, a database that a restore replaced for 7, and addresses only in memory. It says that an unlinked record keeps its time, which someone with the whole database could compare with a booking's.
+It also lists what is kept: the account, its bookings and mailbox until the site closes, the session cookie for 7 days, the visitor ID for 180, backups for 31, a database that a restore replaced for 7, and addresses only in memory. It says that an unlinked record keeps its time, which the whole database could tie to a booking's.
 
-**Unlinking (R24).** Deleting the rows would change final results (015 R12). So they stay, under a random ID that nobody has: a version 8 UUID, while a visitor's is version 4, so `/daily` can tell them apart:
+**Unlinking (R24).** Deleting the rows would change final results (015 R12). So they stay, under a random ID that nobody has: a version 8 UUID, while a visitor's is version 4, so `/daily` can tell them apart. A record being saved at that moment can keep the old ID, until `/daily` replaces it:
 
 ```sql
 CREATE TEMP TABLE old ON COMMIT DROP AS
@@ -426,7 +426,7 @@ The runbook's checklist. Every step is Art's:
 | R19 | Known and unknown files; a Server Action sent to them | `'017 R19: files run nothing'` | An unknown photo renders a page |
 | R20 | 014's fake trace receiver: a page, one with a visitor's `traceparent`, a file, the probe | `'017 R20: one trace per page'` | The middleware's extra trace is back, or a visitor chooses the ID |
 | R21 | Each value of the consent cookie with a valid ID, on 016's three paths | `'017 R21: no ID without consent'` | One of the three readers skips the check |
-| R22 | Both choices, with and without JavaScript, from another origin, as a bot; the buttons' size | `'017 R22: ask before counting'` | "No thanks" is harder to press, or the banner returns |
+| R22 | Both choices, with and without JavaScript, from another origin, as a bot; the buttons' size | `'017 R22: ask before counting'` | "No thanks" is harder to press, the banner returns, or it leads to another site |
 | R23 | Each row of 6.6's table; "No thanks" with an ID; the API failing, then working | `'017 R23: change your mind'` | The ID's cookie is deleted while its records remain |
 | R24 | HTTP: known, unknown, malformed and repeated IDs; a booking event delivered again | `TestUnlink_R24_Visitor` | A row keeps the ID, or the event brings it back |
 | R24 | 015's results before and after, with several visitors in the second that fills the sample; 179, 180 and 181 days; run twice; `sim-` experiments | `TestDaily_R24_ResultsStay` | A count changes, or old rows get a new ID every day |
@@ -440,7 +440,7 @@ The runbook's checklist. Every step is Art's:
 - [x] PR 2: the release workflow, the checks, the older version's tests, rollback (R7 to R12). CONTRIBUTING.md's Environments section says that only Art approves a production deploy.
 - [x] PR 3: backup, restore, alerts and the outside check, with the runbook (R13 to R17).
 - [x] PR 4: the middleware, the policy and the limit (R18 to R20). 021 R1 and 014 R10 get a pointer here.
-- [ ] PR 5: consent, `/privacy`, unlinking and the notice (R5, R21 to R25), after 016. 015 R12 and 016 R1 get a pointer here.
+- [x] PR 5: consent, `/privacy`, unlinking and the notice (R5, R21 to R25), after 016. 015 R12 and 016 R1 get a pointer here.
 - [ ] Art goes live with 6.8, and the Done PR fills in section 11.
 
 ## 10. Risks and open questions
@@ -449,7 +449,6 @@ The runbook's checklist. Every step is Art's:
 - **Losing the private key loses every backup.** 6.8 asks for two copies, and `--check` proves that the key works.
 - **Claude's threads use Art's GitHub account.** One could approve a release. The rule in PR 2 forbids it, and GitHub logs each approval.
 - **Staging can set cookies for `roomlock.dev`,** because it is a subdomain. A bug there could sign production's visitors out (008).
-- **Between 016's PR 2 and PR 5, staging sets the visitor ID without asking.** Art allowed that on 2026-12-30.
 
 No [BLOCKING] questions.
 
@@ -482,3 +481,5 @@ In [`docs/learn/017-production-release.md`](../learn/017-production-release.md).
 - 2026-12-30: PR 1 (#192). No requirement changed. The bootstrap also needs the server's SSH address and an email: `bootstrap.sh staging|production|both <ssh-target> <email>`. It makes a `PriorityClass` for each environment, so that the same Job templates serve both. Production's database role is created at every start of Postgres, not only the first, so a first start that broke off repairs itself (P14). The review found that cert-manager's annotations could give staging a certificate for production's host: 6.1 now lists the allowed annotations, and a deploy stops at once when the policy is missing. 6.2's row for `alertmanager` and the metric for `job_runs` come with the alerts, in PR 3.
 - 2026-12-30: PR 2 (#205). No requirement changed, and five things are stricter than 6.3 said. (1) After a rollback, or a release that failed after its migration, the database is newer than the live version. So each release writes the status `production/schema` just before it migrates, R10 tests against that version, R12 compares it too, and any version older than it is deployed without a migration. (2) The settings of R8 are also checked before the approval, because GitHub creates a missing environment without protection. (3) A failed release goes back to the live version's own manifests, not only its images, on staging too. (4) When the new version's Postgres doesn't start, the live one comes back. (5) The status is written before the migration, which may then fail. So a Job first asks the database for its migration number, and the release stops when that number and the status disagree, or when a migration broke off. So a rollback can't repair a Postgres that is down: PR 3's production runbook says how to restore its manifest by hand. Until PR 3 adds the `backup` job, a second release stops at its backup.
 - 2026-12-30: PR 3 (#211). No requirement changed. (1) `restore.sh` migrates an older backup beside the live database, before the site stops, so a failing migration harms nobody. (2) It takes the server's SSH address, and `--list` shows the backups. (3) Alertmanager drops staging's alerts, so its own tool tests that, not `promtool`. (4) `verify.sh production bucket` makes R14's check. It can't see how long the lock lasts, so the runbook asks Art to look. (5) A restore also resets the times in `job_runs`, or old ones would alert at once. (6) The scripts accept both kinds of `age` keys: since version 1.4, `age-keygen` makes post-quantum ones.
+- 2026-12-31: PR 5 (#214). No requirement changed. The banner's form posts to the route `/consent` instead of a Server Action (6.6): with JavaScript, Next.js 15.5 sometimes received the action's result without showing it, and the banner stayed (15 of 120 tries on the hotel page, 0 of 120 now). The route checks the `Origin` itself, and leads back only to a page that shows the banner, otherwise to `/privacy`. Smaller points: `/privacy` says when an unlinking failed; one press unlinks at most 5 IDs, because a normal browser has one, and with more the cookie stays; Next.js's own not-found page has no header, so it has no banner; and no ID is made on the request with which Next.js follows a Server Action's redirect, because it drops that answer's cookies. Unlinking 5,091 of 100,000 exposures took 115 ms, and the results' p95 with the new order was 235 ms (015 R19 allows 500), both on a local database. Section 10 no longer lists the time on staging without a banner, which this PR ends.
+- 2027-01-01: PR 5, review 1 was clean. Its 2 nits are fixed: more IDs than one press removes count as a failure, and 6.6 names the records that can keep the old ID.

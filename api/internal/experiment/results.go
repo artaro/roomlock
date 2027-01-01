@@ -33,14 +33,15 @@ type Result struct {
 
 // countsSQL counts each variant's visitors as of $2, or of the stop if that
 // was earlier (section 6.4). The sample is each variant's first planned
-// visitors, and sample_full_at is NULL until both have them.
+// visitors, and sample_full_at is NULL until both have them. arrival decides within
+// a second, because a visitor's ID changes when they withdraw (spec 017 R24).
 const countsSQL = `
 WITH e AS (
     SELECT id, planned_control, planned_treatment, LEAST($2::timestamptz, stopped_at) AS as_of
     FROM experiments WHERE id = $1
 ), ranked AS (
     SELECT x.variant, x.visitor_id, x.exposed_at,
-           row_number() OVER (PARTITION BY x.variant ORDER BY x.exposed_at, x.visitor_id) AS n
+           row_number() OVER (PARTITION BY x.variant ORDER BY x.exposed_at, x.arrival) AS n
     FROM e JOIN experiment_exposures x ON x.experiment_id = e.id AND x.exposed_at <= e.as_of
 ), sample AS (
     SELECT r.* FROM ranked r, e

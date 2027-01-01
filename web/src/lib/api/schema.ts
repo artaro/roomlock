@@ -273,6 +273,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/experiments/visitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cut a visitor's ID off from everything it did
+         * @description Their exposures and bookings get one new random ID that nobody has, so no experiment's numbers change. An unknown ID also answers 204 (spec 017 R24).
+         */
+        delete: operations["unlinkVisitor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments/{key}/exposures": {
         parameters: {
             query?: never;
@@ -1229,6 +1249,29 @@ export interface operations {
                         data: components["schemas"]["Assignment"][];
                     };
                 };
+            };
+            400: components["responses"]["InvalidRequest"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    unlinkVisitor: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The visitor's random ID: one lowercase version 4 UUID. No response, log line or trace contains it. */
+                "X-Visitor-Id": components["parameters"]["VisitorId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No record has this ID now */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidRequest"];
             500: components["responses"]["InternalError"];

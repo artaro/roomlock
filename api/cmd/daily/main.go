@@ -1,6 +1,7 @@
 // Command daily is the nightly job of staging and production (spec 017). It adds the
 // nights that are missing from the inventory, and never changes an existing one (R4). It
-// drops the databases that a restore replaced over 7 days ago (R15):
+// unlinks the visitor IDs that were first seen over 180 days ago (R24), and drops the
+// databases that a restore replaced over 7 days ago (R15):
 //
 //	DATABASE_URL=... go run ./cmd/daily
 //
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/artaro/roomlock/api/internal/experiment"
 )
 
 // daysAhead is the last night that /daily adds, counted from today.
@@ -56,6 +59,7 @@ func run(ctx context.Context, databaseURL string, now time.Time, logger *slog.Lo
 		do   func(context.Context, *pgx.Conn, time.Time) (int64, error)
 	}{
 		{"add missing nights", addMissingNights},
+		{"unlink old visitors", unlinkOldVisitors},
 		{"drop replaced databases", dropReplacedDatabases},
 	} {
 		start := time.Now()
@@ -97,6 +101,10 @@ func addMissingNights(ctx context.Context, conn *pgx.Conn, now time.Time) (int64
 		            FROM generate_series(0, $2::int) g) d
 		ON CONFLICT (room_type_id, night) DO NOTHING`, now, daysAhead)
 	return tag.RowsAffected(), err
+}
+
+func unlinkOldVisitors(ctx context.Context, conn *pgx.Conn, now time.Time) (int64, error) {
+	return experiment.UnlinkOld(ctx, conn, now)
 }
 
 // dropReplacedDatabases drops what a restore replaced over replacedKept ago. A database
