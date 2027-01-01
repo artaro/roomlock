@@ -1,5 +1,5 @@
 # The objectives and alerts of spec 014 (R17, R18, section 6.5). rules-test.yaml tests them.
-# Nobody is told when an alert fires; the Overview dashboard lists it.
+# The Overview dashboard lists what fires. Production also tells Discord (spec 017 R16).
 groups:
   # Over a week a point a minute is plenty, and each one reads the whole week.
   - name: objectives

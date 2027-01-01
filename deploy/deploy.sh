@@ -133,6 +133,8 @@ images:
     newTag: "$2"
   - name: $REG/roomlock-web
     newTag: "$3"
+  - name: $REG/roomlock-backup
+    newTag: "$2"
 patches:
   - target:
       kind: Deployment

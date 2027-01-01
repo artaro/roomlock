@@ -1,0 +1,71 @@
+# Spec 017 R13: a tested, encrypted backup every hour, stored outside the server. A release
+# starts the same Job before it migrates (deploy.sh). ../../backup/ has the image.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1 # a new pod starts from nothing, and a failed one has stored nothing
+      activeDeadlineSeconds: 540 # also ends a pod that can't start, which would block the next hour's
+      template:
+        metadata:
+          labels:
+            db: "true" # may connect to Postgres (section 6.2)
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # A new pod's connections are refused until its network rules are in place, up to
+            # a second after it starts (R3).
+            - name: wait-for-postgres
+              image: postgres:17-alpine
+              command: ["timeout", "60", "sh", "-c", "until pg_isready -q -t 2 -h postgres; do sleep 0.5; done"]
+              resources:
+                limits:
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          containers:
+            - name: backup
+              image: ghcr.io/artaro/roomlock-backup
+              command: ["backup"]
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres
+                      key: database-url
+              envFrom:
+                - secretRef:
+                    name: backup # bootstrap-cluster.sh asks for its values
+              resources:
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 2Gi

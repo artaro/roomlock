@@ -331,6 +331,11 @@ jobs:
           context: web
           push: false
           cache-from: type=gha,scope=web-amd64
+      - name: Build backup image
+        uses: docker/build-push-action@v7
+        with:
+          context: deploy/backup
+          push: false
 
   monitoring:
     name: Monitoring rules and configuration (spec 014 R18, R23)
@@ -344,7 +349,7 @@ jobs:
   cluster:
     name: Both environments on a cluster (spec 017)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
     steps:
@@ -418,7 +423,7 @@ jobs:
           echo "$RESULTS"
           echo "$RESULTS" | python3 -c 'import json,sys; r=json.load(sys.stdin); bad=[x for x in r if x not in ("success","skipped")]; sys.exit(1 if bad else 0)'
 
-  # Spec 007 R5: on main, push api, web and migrate for amd64 and arm64, each
+  # Spec 007 R5: on main, push api, web, migrate and backup for amd64 and arm64, each
   # built natively (no QEMU), tagged <sha>-<arch>; `manifests` joins them.
   publish:
     name: Publish images (${{ matrix.arch }})
@@ -478,6 +483,15 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=web-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }}
+      - name: Backup image (spec 017 section 6.4)
+        uses: docker/build-push-action@v7
+        with:
+          context: deploy/backup
+          push: true
+          tags: ghcr.io/artaro/roomlock-backup:${{ github.sha }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/artaro/roomlock
+            org.opencontainers.image.revision=${{ github.sha }}
 
   manifests:
     name: Publish multi-arch tags
@@ -497,7 +511,7 @@ jobs:
         env:
           SHA: ${{ github.sha }}
         run: |
-          for name in api web migrate; do
+          for name in api web migrate backup; do
             img=ghcr.io/artaro/roomlock-$name
             docker buildx imagetools create -t "$img:$SHA" "$img:$SHA-amd64" "$img:$SHA-arm64"
             docker buildx imagetools inspect "$img:$SHA" | grep -E 'Platform: +linux/(amd64|arm64)'

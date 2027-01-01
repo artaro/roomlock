@@ -3,7 +3,12 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
-rule_files: [rules.yaml]
+# rules-production.yaml and alertmanagers.yaml exist only in production (spec 017 R16).
+rule_files: [rules.yaml, /etc/prometheus-cluster/rules-*.yaml]
+alerting:
+  alertmanagers:
+    - file_sd_configs:
+        - files: [/etc/prometheus-cluster/alertmanagers.yaml]
 
 storage:
   tsdb:
@@ -12,7 +17,7 @@ storage:
       size: 1GB
 
 # The server adds prometheus-cluster.yaml here; in Docker Compose the folder doesn't exist.
-scrape_config_files: [/etc/prometheus-cluster/*.yaml]
+scrape_config_files: [/etc/prometheus-cluster/prometheus-*.yaml]
 
 scrape_configs:
   # Through DNS, so both pods of a rolling deploy are found.

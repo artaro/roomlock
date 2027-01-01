@@ -48,8 +48,8 @@ const (
 	TaskBookingReconciler = "booking-reconciler"
 )
 
-// outboxTimeout limits the outbox query, so a scrape stays under R5's 3 seconds.
-const outboxTimeout = 2 * time.Second
+// queryTimeout limits a query during a scrape, so that stays under R5's 3 seconds.
+const queryTimeout = 2 * time.Second
 
 // Serve opens the metrics port and answers GET /metrics from reg on it, and
 // GET /healthz when healthz isn't nil (R1, R6). It returns once the port is
@@ -247,7 +247,7 @@ func (outboxCollector) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (c outboxCollector) Collect(ch chan<- prometheus.Metric) {
-	ctx, cancel := context.WithTimeout(context.Background(), outboxTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 	defer cancel()
 	var count, age float64
 	if err := c.db.QueryRow(ctx, `
@@ -259,4 +259,40 @@ func (c outboxCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	ch <- prometheus.MustNewConstMetric(outboxEvents, prometheus.GaugeValue, count)
 	ch <- prometheus.MustNewConstMetric(outboxAge, prometheus.GaugeValue, age)
+}
+
+type jobCollector struct {
+	db     *pgxpool.Pool
+	logger *slog.Logger
+}
+
+var jobLastSuccess = prometheus.NewDesc("roomlock_job_last_success_timestamp_seconds",
+	"When a scheduled job last worked, or when its row was made.", []string{"name"}, nil)
+
+// RegisterJobs reports when the scheduled jobs last worked (spec 017 R16). Each one
+// writes that to job_runs itself, because it is gone before Prometheus could ask it.
+// It queries db on every scrape.
+func RegisterJobs(reg prometheus.Registerer, db *pgxpool.Pool, logger *slog.Logger) {
+	reg.MustRegister(jobCollector{db, logger})
+}
+
+func (jobCollector) Describe(ch chan<- *prometheus.Desc) { ch <- jobLastSuccess }
+
+func (c jobCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	rows, _ := c.db.Query(ctx, `SELECT job, EXTRACT(epoch FROM last_success_at)::float8 FROM job_runs`)
+	type run struct {
+		Job string
+		At  float64
+	}
+	runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[run])
+	if err != nil {
+		// As in outboxCollector. The alerts fire when the metric stays away.
+		c.logger.Warn("job metrics left out", "err", err)
+		return
+	}
+	for _, r := range runs {
+		ch <- prometheus.MustNewConstMetric(jobLastSuccess, prometheus.GaugeValue, r.At, r.Job)
+	}
 }

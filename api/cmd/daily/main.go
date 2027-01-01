@@ -1,6 +1,7 @@
 // Command daily is the nightly job of staging and production (spec 017). It adds the
 // nights that are missing from the inventory, and never changes an existing one (R4). It
-// unlinks the visitor IDs that were first seen over 180 days ago (R24):
+// unlinks the visitor IDs that were first seen over 180 days ago (R24), and drops the
+// databases that a restore replaced over 7 days ago (R15):
 //
 //	DATABASE_URL=... go run ./cmd/daily
 //
@@ -23,6 +24,14 @@ import (
 
 // daysAhead is the last night that /daily adds, counted from today.
 const daysAhead = 90
+
+// replacedKept is how long a database stays after deploy/restore-cluster.sh replaced it. The
+// script names it by the time of that: roomlock_before_20261230t020713z.
+const (
+	replacedKept   = 7 * 24 * time.Hour
+	replacedPrefix = "roomlock_before_"
+	replacedLayout = replacedPrefix + "20060102t150405z"
+)
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -51,6 +60,7 @@ func run(ctx context.Context, databaseURL string, now time.Time, logger *slog.Lo
 	}{
 		{"add missing nights", addMissingNights},
 		{"unlink old visitors", unlinkOldVisitors},
+		{"drop replaced databases", dropReplacedDatabases},
 	} {
 		start := time.Now()
 		n, err := step.do(ctx, conn, now)
@@ -95,4 +105,28 @@ func addMissingNights(ctx context.Context, conn *pgx.Conn, now time.Time) (int64
 
 func unlinkOldVisitors(ctx context.Context, conn *pgx.Conn, now time.Time) (int64, error) {
 	return experiment.UnlinkOld(ctx, conn, now)
+}
+
+// dropReplacedDatabases drops what a restore replaced over replacedKept ago. A database
+// whose name isn't exactly the script's stays.
+func dropReplacedDatabases(ctx context.Context, conn *pgx.Conn, now time.Time) (int64, error) {
+	rows, _ := conn.Query(ctx, `SELECT datname FROM pg_database WHERE starts_with(datname, $1) ORDER BY datname`, replacedPrefix)
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	var dropped int64
+	var failed []error
+	for _, name := range names {
+		replacedAt, err := time.Parse(replacedLayout, name)
+		if err != nil || now.Sub(replacedAt) <= replacedKept {
+			continue
+		}
+		if _, err := conn.Exec(ctx, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		dropped++
+	}
+	return dropped, errors.Join(failed...)
 }

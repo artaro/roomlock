@@ -2,6 +2,7 @@
 # Checks what a release does before anything is deployed (spec 017 R7, R8, R10): the checks,
 # on a small repository with a fake GitHub and a fake site, and the older version's tests, on
 # this repository with migrations made up for it. The deploy itself is in test-cluster.sh.
+# Also the check from outside (R17), which GitHub runs too, on another fake site.
 #
 #   deploy/test-release.sh    about 5 minutes
 #
@@ -214,6 +215,55 @@ EOS
   return $bad
 }
 check "017 R8: a changed setting is noticed" settings_noticed
+
+# --- R17: the check from outside --------------------------------------------------
+
+outside=$work/outside
+mkdir -p "$outside/bin"
+# This site fails as many requests for the page in $outside/page as $outside/failures says.
+# Its certificate is valid for as many days as the test asks for.
+cat >"$outside/bin/curl" <<EOC
+#!/usr/bin/env bash
+case "\${!#}" in
+  */search*) page=search body='<a href="/hotels/7?guests=2">' ;;
+  */hotels/7*) page=hotel body='Up to 2 guests' ;;
+  *) page=home body=home ;;
+esac
+left=\$(cat "$outside/failures")
+if [ "\$page" = "\$(cat "$outside/page")" ] && [ "\$left" -gt 0 ]; then
+  echo \$((left - 1)) >"$outside/failures"
+  echo "curl: (22) The requested URL returned error: 502" >&2
+  exit 22
+fi
+echo "\$body"
+EOC
+printf '#!/bin/sh\n[ "$1" != x509 ] || cat "%s"\n' "$outside/enddate" >"$outside/bin/openssl"
+printf '#!/bin/sh\necho "$1" >>"%s"\n' "$outside/slept" >"$outside/bin/sleep"
+chmod +x "$outside"/bin/*
+# outside <page> <failures> <days of the certificate>: runs the check on such a site.
+outside_check() {
+  echo "$1" >"$outside/page"
+  echo "$2" >"$outside/failures"
+  : >"$outside/slept"
+  # An hour more, because the days that are left are rounded down.
+  LC_ALL=C date -u -d "+$3 days +1 hour" "+notAfter=%b %e %T %Y GMT" >"$outside/enddate"
+  PATH=$outside/bin:$real_path "$here/verify.sh" production outside
+}
+
+outside_noticed() {
+  local bad=0 page
+  for page in home search hotel; do
+    outside_check "$page" 0 14 || { echo "a site that works is reported"; bad=1; }
+    [ ! -s "$outside/slept" ] || { echo "it tried again without a reason"; bad=1; }
+    outside_check "$page" 1 14 && outside_check "$page" 2 14 || { echo "$page: one or two lost answers are reported"; bad=1; }
+    if outside_check "$page" 99 14; then echo "$page: a page that is down isn't noticed"; bad=1; fi
+    # Three tries, and the waits between them leave time for the answers.
+    [ "$(xargs <"$outside/slept")" = "50 50" ] || { echo "$page: it waited $(xargs <"$outside/slept") s"; bad=1; }
+  done
+  if outside_check none 0 13; then echo "a certificate with 13 days isn't noticed"; bad=1; fi
+  return $bad
+}
+check "017 R17: outside check" outside_noticed
 
 # --- R10 --------------------------------------------------------------------------
 

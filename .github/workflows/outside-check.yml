@@ -1,0 +1,29 @@
+name: Outside check
+
+# Spec 017 R17: asks production from outside its server, which nothing on the server can do
+# when that is down. When a run fails, GitHub emails Art. It starts with the go-live, by the
+# repository variable PRODUCTION_LIVE. By hand it can check another address, to see that
+# the email arrives. GitHub may start it late, and stops it after 60 days without a commit.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "Host name to check instead, such as wrong.roomlock.dev"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Home, search, a hotel page and the certificate
+    if: github.event_name == 'workflow_dispatch' || vars.PRODUCTION_LIVE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          HOST: ${{ inputs.host }} # empty: the one in deploy/overlays/production
+        run: deploy/verify.sh production outside

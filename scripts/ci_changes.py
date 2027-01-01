@@ -4,8 +4,8 @@
 Reads changed file paths (one per line) on stdin and prints GitHub Actions
 outputs, one `name=true|false` per line:
 
-  api         api/**, and deploy/base/monitoring/**, whose metric names a Go
-              test checks (spec 014 R16)
+  api         api/**, and the two folders of monitoring files in deploy/, whose
+              metric names a Go test checks (spec 014 R16)
   web         web/**, api/openapi.yaml, which the web app's API types are
               generated from, and deploy/base/web.yaml, whose health check
               paths a web test reads (spec 014 R11)
@@ -44,7 +44,7 @@ def classify(paths):
     for p in paths:
         name = p.rsplit("/", 1)[-1]
         matched = False
-        if p.startswith(("api/", "deploy/base/monitoring/")):
+        if p.startswith(("api/", "deploy/base/monitoring/", "deploy/overlays/production/monitoring/")):
             out["api"] = matched = True
         if p.startswith("web/") or p in WEB_READS:
             out["web"] = matched = True

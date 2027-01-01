@@ -126,9 +126,33 @@ func healthz(base string) (code int, body string) {
 
 // Spec 014 R1, R6: the whole worker serves /metrics and /healthz on
 // METRICS_PORT, and an event moves each consumer's metrics. Each one
-// commits in its own group, which spec 014's lag alert names.
+// commits in its own group, which spec 014's lag alert names. The worker also
+// reports the scheduled jobs (spec 017 R16).
 func TestWorker_R1_ServesMetrics(t *testing.T) {
-	databaseURL := tablelessDatabase(t)
+	ctx := context.Background()
+	server := tablelessDatabase(t)
+	exec := func(databaseURL, sql string) {
+		t.Helper()
+		conn, err := pgx.Connect(ctx, databaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A database of its own, so that a second run doesn't find the first one's table.
+	exec(server, `DROP DATABASE IF EXISTS worker_metrics_test WITH (FORCE)`)
+	exec(server, `CREATE DATABASE worker_metrics_test`)
+	t.Cleanup(func() { exec(server, `DROP DATABASE worker_metrics_test WITH (FORCE)`) })
+	own, err := url.Parse(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own.Path = "/worker_metrics_test"
+	databaseURL := own.String()
+	exec(databaseURL, `CREATE TABLE job_runs AS SELECT 'daily' AS job, to_timestamp(1234) AS last_success_at`)
 	cluster, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, events.Topic))
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +178,7 @@ func TestWorker_R1_ServesMetrics(t *testing.T) {
 		visitors  = `roomlock_consumer_events_total{consumer="experiments",result="skipped"}`
 	)
 	got := scrape()
-	got.Want(t, telemetrytest.Samples{email: 0, analytics: 0, visitors: 0})
+	got.Want(t, telemetrytest.Samples{email: 0, analytics: 0, visitors: 0, `roomlock_job_last_success_timestamp_seconds{name="daily"}`: 1234})
 	if got[`roomlock_db_pool_connections{state="max"}`] == 0 {
 		t.Error("the pool isn't reported")
 	}
@@ -164,7 +188,6 @@ func TestWorker_R1_ServesMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer producer.Close()
-	ctx := context.Background()
 	if err := producer.ProduceSync(ctx, &kgo.Record{Topic: events.Topic, Value: []byte("{")}).FirstErr(); err != nil {
 		t.Fatal(err)
 	}

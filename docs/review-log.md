@@ -394,8 +394,12 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #207 | 016 | - | none | Review of the merge with `main` after #206: no findings | - | - |
 | #209 | 016 | - | none | Review 1, light and security: no findings | - | - |
 | #205 | 017 | should-fix | design-gap | `production/schema` is written before the migration, so after a migration that failed, an older tag is deployed without backup, migration or seed on a schema that never changed | `deploy.sh` asks the database for its migration number and stops when the status disagrees; the cluster check breaks a real release's migration | - |
-| #205 | 017 | nit | design-gap | Review 2: a rollback asks the database for its version before it applies Postgres's old manifest, so it can't repair a Postgres that is down | It stops with nothing changed; the production runbook of PR 3 will say how to restore that manifest by hand | - |
+| #205 | 017 | nit | design-gap | Review 2: a rollback asks the database for its version before it applies Postgres's old manifest, so it can't repair a Postgres that is down | It stops with nothing changed; `docs/runbooks/production.md` (PR 3) says how to restore that manifest by hand | - |
 | #210 | 012 | - | none | Review 1, light: no findings | - | - |
+| #211 | 017 | should-fix | security | A restore keeps the backup's sessions, so a cookie that signing out had ended works again for up to 7 days | `restore-cluster.sh` deletes every session in the copy, and the cluster test has one in the backup; the runbook also says to look at who is an admin | P16 |
+| #211 | 017 | nit | naming-style | The Discord message that an alert is over says "Over, since" with the time when it began | It says "Over since" with the time of the end, and the cluster test checks both times | - |
+| #211 | 017 | - | none | Review 2, the fixes of review 1: no findings | - | - |
 | #214 | 017 | nit | design-gap | With more than 5 visitor IDs, `/consent` unlinks 5 and deletes the cookie, so records keep the others while `/privacy` says that none is left | More than 5 counts as a failure, so the cookie stays and `/privacy` says so; a test sends 6 | - |
 | #214 | 017 | nit | concurrency | A booking event that the worker is saving while the visitor is unlinked keeps the old ID in `visitor_bookings` | Accepted and noted in 6.6: a booking or exposure in flight has the same gap, and `/daily` replaces the ID after 180 days | - |
+| #211 | 017 | - | none | Review of the merge with `main` after #214: no findings | - | - |
 <!-- review-log:end -->

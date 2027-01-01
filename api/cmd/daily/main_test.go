@@ -196,20 +196,80 @@ func TestDaily_R4_FailureIsNotRecorded(t *testing.T) {
 	if _, err := conn.Exec(ctx, `ALTER TABLE inventory RENAME TO inventory_away`); err != nil {
 		t.Fatal(err)
 	}
-	// The step after the failed one still runs.
+	// The steps after the failed one still run: an old visitor, and a replaced database.
 	if _, err := conn.Exec(ctx, `INSERT INTO visitor_bookings (event_id, visitor_id, occurred_at) VALUES (gen_random_uuid(), $1, now() - interval '1 year')`, newVisitor()); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, url, time.Now().Add(time.Hour), slog.New(slog.DiscardHandler)); err == nil {
+	now := time.Now().Add(time.Hour)
+	replaced := replacedDatabase(t, conn, now.Add(-8*24*time.Hour))
+	if err := run(ctx, url, now, slog.New(slog.DiscardHandler)); err == nil {
 		t.Error("run without an inventory table succeeded")
 	}
 	if id := one[string](t, conn, `SELECT visitor_id::text FROM visitor_bookings`); id[14] != '8' {
 		t.Error("the failed step stopped the next one: the old visitor ID is still there")
+	}
+	if exists(t, conn, replaced) {
+		t.Errorf("%s is still there: the failed step stopped a later one", replaced)
 	}
 	if after := one[time.Time](t, conn, `SELECT last_success_at FROM job_runs WHERE job = 'daily'`); !after.Equal(before) {
 		t.Errorf("a failed run moved last_success_at from %v to %v", before, after)
 	}
 	if err := run(ctx, "", time.Now(), slog.New(slog.DiscardHandler)); err == nil {
 		t.Error("run without DATABASE_URL succeeded")
+	}
+}
+
+// replacedDatabase creates an empty database with the name that a restore at that time
+// gives the one it replaces.
+func replacedDatabase(t *testing.T, conn *pgx.Conn, at time.Time) string {
+	t.Helper()
+	name := at.Format("roomlock_before_20060102t150405z")
+	create(t, conn, name)
+	return name
+}
+
+func create(t *testing.T, conn *pgx.Conn, name string) {
+	t.Helper()
+	ctx := context.Background()
+	quoted := pgx.Identifier{name}.Sanitize()
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+quoted) })
+}
+
+func exists(t *testing.T, conn *pgx.Conn, name string) bool {
+	t.Helper()
+	return one[bool](t, conn, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name)
+}
+
+// Spec 017 R15: /daily drops a database 7 days after a restore replaced it, not before,
+// and no other database.
+func TestDaily_R15_DropsReplacedDatabases(t *testing.T) {
+	conn, url := ownDatabase(t)
+	ctx := context.Background()
+	replaced := time.Date(2002, 3, 4, 5, 6, 7, 0, time.UTC) // another year than any other test's
+	old := replacedDatabase(t, conn, replaced)
+	newer := replacedDatabase(t, conn, replaced.Add(48*time.Hour))
+	others := []string{"roomlock_before_x", "roomlock_before_20020304t050607z_copy", "roomlock_beforehand_20020304t050607z"}
+	for _, name := range others {
+		create(t, conn, name)
+	}
+	const week = 7 * 24 * time.Hour
+	for _, tt := range []struct {
+		after    time.Duration
+		oldStays bool
+	}{{6 * 24 * time.Hour, true}, {week, true}, {week + time.Second, false}, {8 * 24 * time.Hour, false}} {
+		if err := run(ctx, url, replaced.Add(tt.after), slog.New(slog.DiscardHandler)); err != nil {
+			t.Fatal(err)
+		}
+		if got := exists(t, conn, old); got != tt.oldStays {
+			t.Errorf("%v after the restore the old database exists: %v, want %v", tt.after, got, tt.oldStays)
+		}
+	}
+	for _, name := range append(others, newer) {
+		if !exists(t, conn, name) {
+			t.Errorf("%s is gone", name)
+		}
 	}
 }

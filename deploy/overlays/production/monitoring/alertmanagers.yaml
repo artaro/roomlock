@@ -1,0 +1,2 @@
+# Where Prometheus sends its alerts, in production only (spec 017 R16).
+- targets: [alertmanager:9093]

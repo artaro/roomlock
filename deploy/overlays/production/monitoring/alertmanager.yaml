@@ -1,0 +1,32 @@
+# Which alert becomes which message on Discord (spec 017 R16, section 6.7). The runbook says
+# what to do about each: docs/runbooks/production.md, section 5.
+route:
+  receiver: discord
+  group_by: [alertname]
+  # A message within 2 minutes, for the end of an alert too: that one waits for the interval.
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 12h
+  routes:
+    # Prometheus sees the whole server, and nobody is told about the other environment.
+    - matchers: [namespace=~"roomlock-.+", namespace!="roomlock-production"]
+      receiver: nobody
+    # It always fires, so a day without this message means that alerting is broken.
+    - matchers: [alertname="AlertingWorks"]
+      receiver: discord-daily
+      repeat_interval: 1d
+
+receivers:
+  - name: nobody
+  - name: discord
+    discord_configs:
+      - webhook_url_file: /etc/alertmanager-discord/webhook-url
+        title: '{{ if eq .Status "firing" }}🔴 {{ .CommonLabels.alertname }}{{ else }}🟢 {{ .CommonLabels.alertname }} is over{{ end }}'
+        message: |-
+          {{ range .Alerts }}{{ if eq .Status "firing" }}Since {{ .StartsAt.UTC.Format "2006-01-02 15:04" }}{{ else }}Over since {{ .EndsAt.UTC.Format "2006-01-02 15:04" }}{{ end }} UTC{{ range (.Labels.Remove (stringSlice "alertname")).SortedPairs }}, {{ .Name }} {{ .Value }}{{ end }}
+          {{ end }}[What to do](https://github.com/artaro/roomlock/blob/main/docs/runbooks/production.md#5-alerts)
+  - name: discord-daily
+    discord_configs:
+      - webhook_url_file: /etc/alertmanager-discord/webhook-url
+        title: '{{ if eq .Status "firing" }}✅ Alerting works{{ else }}🔴 Prometheus has stopped sending alerts{{ end }}'
+        message: "This message comes once a day. A day without it means that alerting is broken."
