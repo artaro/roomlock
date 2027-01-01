@@ -475,6 +475,25 @@ test("017 R23: change your mind (several IDs)", async ({
   expect([await unlinked(one), await unlinked(two)]).toEqual([1, 1]);
 });
 
+test("017 R23: change your mind (more IDs than one press removes)", async ({
+  request,
+  baseURL,
+}) => {
+  const ids = Array.from({ length: 6 }, () => visitorId("control"));
+  const res = await request.post("/consent", {
+    headers: {
+      Origin: baseURL!,
+      Cookie: ids.map((id) => `roomlock_visitor=${id}`).join("; "),
+    },
+    form: { consent: "no" },
+    maxRedirects: 0,
+  });
+  // One is left in the records, so the cookie stays and /privacy says so.
+  expect(res.headers()["location"]).toBe("/privacy?notice=failed");
+  expect(res.headers()["set-cookie"]).not.toContain("roomlock_visitor");
+  expect(await Promise.all(ids.map(unlinked))).toEqual([1, 1, 1, 1, 1, 0]);
+});
+
 test("017 R23: change your mind (several IDs, one fails)", async ({
   request,
   baseURL,

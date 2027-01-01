@@ -52,7 +52,9 @@ export async function POST(request: Request) {
   // First the choice: it holds even if the rest fails.
   jar.set(CONSENT_COOKIE, choice, cookie);
   if (choice === "no") {
-    for (const id of (await leftVisitors()).slice(0, MAX_IDS))
+    const ids = await leftVisitors();
+    failed = ids.length > MAX_IDS;
+    for (const id of ids.slice(0, MAX_IDS))
       if ((await experimentsApi.unlinkVisitor(id)).kind !== "ok") {
         failed = true;
         break;
