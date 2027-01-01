@@ -401,4 +401,5 @@ Backfill note: spec 002 (#10) and its code (#6) were written before independent 
 | #211 | 017 | - | none | Review 2, the fixes of review 1: no findings | - | - |
 | #214 | 017 | nit | design-gap | With more than 5 visitor IDs, `/consent` unlinks 5 and deletes the cookie, so records keep the others while `/privacy` says that none is left | More than 5 counts as a failure, so the cookie stays and `/privacy` says so; a test sends 6 | - |
 | #214 | 017 | nit | concurrency | A booking event that the worker is saving while the visitor is unlinked keeps the old ID in `visitor_bookings` | Accepted and noted in 6.6: a booking or exposure in flight has the same gap, and `/daily` replaces the ID after 180 days | - |
+| #211 | 017 | - | none | Review of the merge with `main` after #214: no findings | - | - |
 <!-- review-log:end -->

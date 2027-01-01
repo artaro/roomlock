@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Implementing |
 | Depends on | 007, 008, 012, 013, 014, 015, 016, 021 |
-| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192), [#205](https://github.com/artaro/roomlock/pull/205), [#211](https://github.com/artaro/roomlock/pull/211), [#214](https://github.com/artaro/roomlock/pull/214) |
+| Implementation PRs | [#192](https://github.com/artaro/roomlock/pull/192), [#193](https://github.com/artaro/roomlock/pull/193), [#205](https://github.com/artaro/roomlock/pull/205), [#211](https://github.com/artaro/roomlock/pull/211), [#214](https://github.com/artaro/roomlock/pull/214) |
 
 ## 1. Summary
 
