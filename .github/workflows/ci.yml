@@ -93,7 +93,7 @@ jobs:
           go-version-file: api/go.mod
           cache-dependency-path: api/go.sum
       - name: Lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Pinned so a new linter release can't fail unrelated PRs. Bump it on purpose.
           version: v2.16.0
